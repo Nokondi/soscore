@@ -121,6 +121,10 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - **Announcements:** the status line is a live region, so selection changes and the results of edits are read out.
 - **Not color alone:** a selected symbol is highlighted with a tinted box as well as a color change.
 - **Descriptions in one place:** `core/layout/.../Descriptions.kt` produces all spoken text, so the screen, TalkBack and tests agree. They move to string resources when the app is localized.
+- **Pronunciation:** speech engines read the note "A 4" as "uh 4". Accessibility labels go through `Descriptions.spoken()`, which adds an invisible zero-width space after the note name A so it's read as the letter. TalkBack ignored speech tags (`TtsSpan`) in testing, and a comma showed up in braille, so neither is used. The screen and braille show plain "A 4".
+
+**Not yet verified:**
+- **Braille display.** Going by liblouis's English (UEB) tables, which TalkBack uses, the zero-width space after "A" is either dropped or shown as one blank cell, so braille shows "A 4", possibly with an extra blank. Check on a real braille display that "A 4" looks like the other notes. The project owner is getting a display to test with. If an extra blank cell appears, look for another way to fix the pronunciation.
 
 ### Phone layout (secondary)
 - Portrait: the palette becomes a bottom toolbar with an expandable sheet. The inspector becomes a bottom sheet.

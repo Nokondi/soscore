@@ -24,6 +24,8 @@ internal data class Context(
     val clefChanged: Boolean,
     val keyChanged: Boolean,
     val timeChanged: Boolean,
+    /** The key in force before this measure, so a key change can cancel accidentals it drops. */
+    val previousKey: KeySignature = KeySignature.C_MAJOR,
 )
 
 internal class NotePlan(
@@ -93,6 +95,7 @@ internal fun resolveContexts(measures: List<Measure>): List<Context> {
         val clefChanged = m.clef != null && (first || m.clef != clef)
         val keyChanged = m.key != null && (first || m.key != key)
         val timeChanged = first || (m.time != null && m.time != time)
+        val previousKey = key
         m.clef?.let {
             clef = it
             clefSrc = m
@@ -109,6 +112,7 @@ internal fun resolveContexts(measures: List<Measure>): List<Context> {
             clef, key, time,
             clefSrc ?: m, keySrc ?: m, timeSrc ?: m,
             clefChanged, keyChanged, timeChanged,
+            previousKey,
         )
     }
 }

@@ -7,6 +7,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.soscore.layout.LayoutItem.GlyphItem
 import org.soscore.layout.LayoutItem.LineItem
+import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Clef
 import org.soscore.model.Duration
@@ -77,6 +78,18 @@ class NotationRulesTest {
     }
 
     @Test
+    fun `key changes cancel the accidentals the new key drops`() {
+        fun cancel(old: Int, new: Int) =
+            NotationRules.keyCancellationSteps(Clef.TREBLE, KeySignature(old), KeySignature(new))
+        assertEquals(listOf(8, 5), cancel(2, 0), "to C major cancels everything")
+        assertEquals(listOf(5, 9), cancel(3, 1), "fewer sharps cancels the extra ones")
+        assertEquals(listOf(8, 5), cancel(2, -3), "sharps to flats cancels all the sharps")
+        assertEquals(listOf(4), cancel(-1, 2), "flats to sharps cancels all the flats")
+        assertEquals(emptyList(), cancel(-1, -3), "more flats keeps the existing one")
+        assertEquals(emptyList(), cancel(0, 2), "nothing to cancel from C major")
+    }
+
+    @Test
     fun `longer notes get more space`() {
         val values = listOf(Duration.SIXTEENTH, Duration.EIGHTH, Duration.QUARTER, Duration.HALF, Duration.WHOLE)
         val widths = values.map { NotationRules.spacingFor(it) }
@@ -108,6 +121,45 @@ class ScoreLayouterTest {
         assertEquals(4, glyphs(page, Glyph.NoteheadBlack).size)
         // Thick line of the final barline.
         assertTrue(page.items.filterIsInstance<LineItem>().any { it.thickness == 0.5f })
+    }
+
+    @Test
+    fun `a mid-line change to C major draws naturals and can be selected`() {
+        val change = measure(note(Step.F, 5), key = KeySignature.C_MAJOR)
+        val s = score(measure(note(Step.D, 5), clef = Clef.TREBLE, key = KeySignature(2)), change)
+        val layout = layouter.layout(s)
+        val page = layout.pages.single()
+        val keyRef = ElementRef.AttributeRef(change.id, AttributeKind.KEY)
+
+        val naturals = glyphs(page, Glyph.AccidentalNatural)
+        assertEquals(2, naturals.size)
+        assertTrue(naturals.all { it.owner == keyRef })
+        // Space is reserved: the naturals come before the measure's first note.
+        val head = glyphs(page, Glyph.NoteheadBlack).single { it.owner == ElementRef.NoteRef(change.events[0].id, 0) }
+        assertTrue(naturals.maxOf { it.x + Bravura.metrics(Glyph.AccidentalNatural).advance } < head.x)
+        // Screen readers and the keyboard can reach the key change.
+        assertNotNull(page.hitTargets.singleOrNull { it.ref == keyRef })
+        assertTrue(keyRef in layout.navigationOrder)
+    }
+
+    @Test
+    fun `a change to C major at the start of a line draws naturals`() {
+        val rests = (1..40).map { measure(rest(Duration.WHOLE)) }
+        val first = rests[0].copy(clef = Clef.TREBLE, key = KeySignature(-3))
+        val plain = score(first, *rests.drop(1).toTypedArray())
+        // The first measure of the second line.
+        val lineStart = layouter.layout(plain).pages.first().systems[1].measures.first().measureId
+        val measures = listOf(first) +
+            rests.drop(1).map { if (it.id == lineStart) it.copy(key = KeySignature.C_MAJOR) else it }
+        val layout = layouter.layout(score(*measures.toTypedArray()))
+        val keyRef = ElementRef.AttributeRef(lineStart, AttributeKind.KEY)
+
+        val naturals = layout.pages.flatMap { glyphs(it, Glyph.AccidentalNatural) }
+        assertEquals(3, naturals.size)
+        assertTrue(naturals.all { it.owner == keyRef })
+        assertTrue(keyRef in layout.navigationOrder)
+        // Later lines in C major draw no reminder naturals.
+        assertEquals(3, layout.pages.sumOf { glyphs(it, Glyph.AccidentalFlat).size })
     }
 
     @Test

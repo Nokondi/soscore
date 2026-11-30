@@ -18,6 +18,17 @@ internal object NotationRules {
         return table.take(count)
     }
 
+    /**
+     * Staff positions of the naturals that cancel [old]'s accidentals when the key changes to [new], in the
+     * order [old] wrote them. Accidentals [new] keeps aren't cancelled: 3 sharps to 1 sharp cancels the
+     * last two. Changing between sharps and flats, or to C major, cancels them all.
+     */
+    fun keyCancellationSteps(clef: Clef, old: KeySignature, new: KeySignature): List<Int> {
+        val sameKind = (old.fifths > 0 && new.fifths > 0) || (old.fifths < 0 && new.fifths < 0)
+        val kept = if (sameKind) kotlin.math.abs(new.fifths) else 0
+        return keySignatureSteps(clef, old).drop(kept)
+    }
+
     private val SHARP_STEPS = mapOf(
         Clef.TREBLE to listOf(8, 5, 9, 6, 3, 7, 4),
         Clef.BASS to listOf(6, 3, 7, 4, 1, 5, 2),

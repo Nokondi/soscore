@@ -24,7 +24,7 @@ internal fun StaffDrawer.attributes(
     val after = if (leadingGap) 0f else Engraving.ATTRIBUTE_GAP
     var x = x0
     if (clef) x = clef(x + before, ctx) + after
-    if (key && ctx.key.fifths != 0) x = keySignature(x + before, ctx) + after
+    if (key && AttributeMetrics.hasKey(ctx)) x = keySignature(x + before, ctx) + after
     if (time) x = timeSignature(x + before, ctx) + after
     return x
 }
@@ -35,14 +35,21 @@ private fun StaffDrawer.clef(x: Float, ctx: Context): Float {
     return x + AttributeMetrics.clefWidth(ctx)
 }
 
+/**
+ * Naturals cancelling the previous key's accidentals (where the key changes), then the new key's accidentals.
+ * The whole group is one hit target, so a change to C major, drawn as naturals only, can still be selected.
+ */
 private fun StaffDrawer.keySignature(x0: Float, ctx: Context): Float {
-    val glyph = AttributeMetrics.keyAccidental(ctx.key)
     val owner = ElementRef.AttributeRef(ctx.keySource.id, AttributeKind.KEY)
     var x = x0
-    for (step in NotationRules.keySignatureSteps(ctx.clef, ctx.key)) {
-        glyph(glyph, x, y(step), owner, hit = false)
-        x += Bravura.metrics(glyph).advance + Engraving.KEY_ACCIDENTAL_GAP
+    fun draw(glyph: Glyph, steps: List<Int>) {
+        for (step in steps) {
+            glyph(glyph, x, y(step), owner, hit = false)
+            x += AttributeMetrics.keyGlyphWidth(glyph)
+        }
     }
+    draw(Glyph.AccidentalNatural, AttributeMetrics.keyCancellations(ctx))
+    draw(AttributeMetrics.keyAccidental(ctx.key), NotationRules.keySignatureSteps(ctx.clef, ctx.key))
     hits += HitTarget(owner, Rect(x0, y(Staff.FIRST_LEDGER_ABOVE), x, y(Staff.FIRST_LEDGER_BELOW)))
     return x
 }

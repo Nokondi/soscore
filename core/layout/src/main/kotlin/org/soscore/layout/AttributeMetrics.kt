@@ -14,11 +14,24 @@ internal object AttributeMetrics {
 
     fun keyAccidental(key: KeySignature): Glyph = if (key.fifths > 0) Glyph.AccidentalSharp else Glyph.AccidentalFlat
 
-    fun keyWidth(key: KeySignature): Float = if (key.fifths == 0) {
-        0f
+    /**
+     * Staff positions of the naturals drawn before the key signature, cancelling accidentals the previous key
+     * had. Only where the key actually changes; reminder keys at the start of later lines have none.
+     */
+    fun keyCancellations(ctx: Context): List<Int> = if (ctx.keyChanged) {
+        NotationRules.keyCancellationSteps(ctx.clef, ctx.previousKey, ctx.key)
     } else {
-        abs(key.fifths) * (Bravura.metrics(keyAccidental(key)).advance + Engraving.KEY_ACCIDENTAL_GAP)
+        emptyList()
     }
+
+    /** Whether there is a key signature to draw: accidentals, cancelling naturals, or both. */
+    fun hasKey(ctx: Context): Boolean = ctx.key.fifths != 0 || keyCancellations(ctx).isNotEmpty()
+
+    /** Width of the cancelling naturals plus the key signature's accidentals. */
+    fun keyWidth(ctx: Context): Float = keyCancellations(ctx).size * keyGlyphWidth(Glyph.AccidentalNatural) +
+        abs(ctx.key.fifths) * keyGlyphWidth(keyAccidental(ctx.key))
+
+    fun keyGlyphWidth(glyph: Glyph): Float = Bravura.metrics(glyph).advance + Engraving.KEY_ACCIDENTAL_GAP
 
     fun timeDigits(n: Int): List<Glyph> = n.toString().map { NotationRules.timeSigDigit(it.digitToInt()) }
 
@@ -33,7 +46,7 @@ internal object AttributeMetrics {
     /** Width of the clef, key and (when it is new) time signature at the start of each system. */
     fun prefixWidth(ctx: Context): Float {
         var w = Engraving.ATTRIBUTE_GAP + clefWidth(ctx)
-        if (ctx.key.fifths != 0) w += Engraving.ATTRIBUTE_GAP + keyWidth(ctx.key)
+        if (hasKey(ctx)) w += Engraving.ATTRIBUTE_GAP + keyWidth(ctx)
         if (ctx.timeChanged) w += Engraving.ATTRIBUTE_GAP + timeWidth(ctx.time)
         return w
     }
@@ -42,7 +55,7 @@ internal object AttributeMetrics {
     fun changesWidth(ctx: Context): Float {
         var w = 0f
         if (ctx.clefChanged) w += clefWidth(ctx) + Engraving.ATTRIBUTE_GAP
-        if (ctx.keyChanged && ctx.key.fifths != 0) w += keyWidth(ctx.key) + Engraving.ATTRIBUTE_GAP
+        if (ctx.keyChanged && hasKey(ctx)) w += keyWidth(ctx) + Engraving.ATTRIBUTE_GAP
         if (ctx.timeChanged) w += timeWidth(ctx.time) + Engraving.ATTRIBUTE_GAP
         return w
     }

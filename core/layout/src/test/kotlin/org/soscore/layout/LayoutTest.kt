@@ -1,0 +1,213 @@
+package org.soscore.layout
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.soscore.layout.LayoutItem.GlyphItem
+import org.soscore.layout.LayoutItem.LineItem
+import org.soscore.layout.smufl.Glyph
+import org.soscore.model.Clef
+import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.KeySignature
+import org.soscore.model.Measure
+import org.soscore.model.Note
+import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Part
+import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.ScoreMetadata
+import org.soscore.model.Step
+import org.soscore.model.TimeSignature
+
+private var nextId = 0
+private fun id() = ElementId("e${nextId++}")
+private fun note(step: Step, octave: Int, alter: Int = 0, d: Duration = Duration.QUARTER) =
+    NoteEvent(id(), listOf(Note(Pitch(step, octave, alter))), d)
+private fun chord(vararg pitches: Pitch, d: Duration = Duration.QUARTER) = NoteEvent(id(), pitches.map { Note(it) }, d)
+private fun rest(d: Duration = Duration.QUARTER) = RestEvent(id(), d)
+private fun measure(vararg events: Event, clef: Clef? = null, key: KeySignature? = null, time: TimeSignature? = null) =
+    Measure(id(), events.toList(), clef, key, time)
+private fun score(vararg measures: Measure, title: String = "") =
+    Score(ScoreMetadata(title = title), listOf(Part(id(), "Piano", measures.toList())))
+
+class AccidentalStateTest {
+    @Test
+    fun `notes in the key need no accidental`() {
+        val s = AccidentalState(KeySignature(2))
+        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
+        assertNull(s.accidentalFor(Pitch(Step.G, 4)))
+    }
+
+    @Test
+    fun `accidentals carry through the measure and are cancelled by naturals`() {
+        val s = AccidentalState(KeySignature.C_MAJOR)
+        assertEquals(1, s.accidentalFor(Pitch(Step.F, 4, 1)))
+        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
+        assertEquals(0, s.accidentalFor(Pitch(Step.F, 4)))
+        // A different octave is a different staff position.
+        assertNull(s.accidentalFor(Pitch(Step.F, 5)))
+    }
+
+    @Test
+    fun `leaving the key needs a natural`() {
+        val s = AccidentalState(KeySignature(-1))
+        assertEquals(0, s.accidentalFor(Pitch(Step.B, 4)))
+    }
+}
+
+class NotationRulesTest {
+    @Test
+    fun `stem direction follows the middle line`() {
+        assertTrue(NotationRules.stemUp(listOf(2)))
+        assertTrue(!NotationRules.stemUp(listOf(4)))
+        assertTrue(!NotationRules.stemUp(listOf(0, 9)))
+        assertTrue(NotationRules.stemUp(listOf(-3, 6)))
+    }
+
+    @Test
+    fun `key signature positions`() {
+        assertEquals(listOf(8, 5), NotationRules.keySignatureSteps(Clef.TREBLE, KeySignature(2)))
+        assertEquals(listOf(2, 5, 1), NotationRules.keySignatureSteps(Clef.BASS, KeySignature(-3)))
+    }
+
+    @Test
+    fun `longer notes get more space`() {
+        val values = listOf(Duration.SIXTEENTH, Duration.EIGHTH, Duration.QUARTER, Duration.HALF, Duration.WHOLE)
+        val widths = values.map { NotationRules.spacingFor(it) }
+        assertEquals(widths.sorted(), widths)
+    }
+}
+
+class ScoreLayouterTest {
+    private val layouter = ScoreLayouter()
+
+    private fun glyphs(page: PageLayout, g: Glyph) = page.items.filterIsInstance<GlyphItem>().filter { it.glyph == g }
+
+    @Test
+    fun `draws clef, time signature, notes and a final barline`() {
+        val s = score(
+            measure(
+                note(Step.C, 5),
+                note(Step.D, 5),
+                note(Step.E, 5),
+                note(Step.F, 5),
+                clef = Clef.TREBLE,
+                key = KeySignature.C_MAJOR,
+                time = TimeSignature(4, 4),
+            ),
+        )
+        val page = layouter.layout(s).pages.single()
+        assertEquals(1, glyphs(page, Glyph.GClef).size)
+        assertEquals(2, glyphs(page, Glyph.TimeSig4).size)
+        assertEquals(4, glyphs(page, Glyph.NoteheadBlack).size)
+        // Thick line of the final barline.
+        assertTrue(page.items.filterIsInstance<LineItem>().any { it.thickness == 0.5f })
+    }
+
+    @Test
+    fun `notes are placed left to right`() {
+        val events = listOf(note(Step.C, 5), note(Step.D, 5), note(Step.E, 5), note(Step.F, 5))
+        val page = layouter.layout(score(measure(*events.toTypedArray(), clef = Clef.TREBLE))).pages.single()
+        val xs = glyphs(page, Glyph.NoteheadBlack).map { it.x }
+        assertEquals(xs.sorted(), xs)
+    }
+
+    @Test
+    fun `accidentals are drawn only where needed`() {
+        val s = score(
+            measure(
+                note(Step.F, 4, 1),
+                note(Step.F, 4, 1),
+                note(Step.F, 4),
+                note(Step.C, 5, 1),
+                clef = Clef.TREBLE,
+                key = KeySignature(2),
+            ),
+        )
+        val page = layouter.layout(s).pages.single()
+        // Two sharps in the key signature only; the F natural needs a natural sign.
+        assertEquals(2, glyphs(page, Glyph.AccidentalSharp).size)
+        assertEquals(1, glyphs(page, Glyph.AccidentalNatural).size)
+    }
+
+    @Test
+    fun `ledger lines are added outside the staff`() {
+        val s = score(measure(note(Step.A, 3), note(Step.C, 6), rest(Duration.HALF), clef = Clef.TREBLE))
+        val page = layouter.layout(s).pages.single()
+        val staffAndBars = page.items.filterIsInstance<LineItem>().filter { it.thickness == 0.16f && it.y1 == it.y2 }
+        // A3 needs ledger lines at C4 and A3; C6 needs A5 and C6.
+        assertEquals(4, staffAndBars.size)
+    }
+
+    @Test
+    fun `a chord with a second puts one head on the other side of the stem`() {
+        val s =
+            score(measure(chord(Pitch(Step.G, 4), Pitch(Step.A, 4)), rest(Duration.HALF), rest(), clef = Clef.TREBLE))
+        val heads = glyphs(layouter.layout(s).pages.single(), Glyph.NoteheadBlack)
+        assertEquals(2, heads.size)
+        assertTrue(heads[0].x != heads[1].x)
+    }
+
+    @Test
+    fun `eighth notes get flags`() {
+        val e = Duration.EIGHTH
+        val s = score(measure(note(Step.G, 4, d = e), note(Step.D, 5, d = e), clef = Clef.TREBLE))
+        val page = layouter.layout(s).pages.single()
+        assertEquals(1, glyphs(page, Glyph.Flag8thUp).size)
+        assertEquals(1, glyphs(page, Glyph.Flag8thDown).size)
+    }
+
+    @Test
+    fun `long scores break into systems and pages`() {
+        val measures = (1..80).map { measure(note(Step.C, 5), note(Step.D, 5), note(Step.E, 5), note(Step.F, 5)) }
+        val first = measures[0].copy(clef = Clef.TREBLE, key = KeySignature(-2), time = TimeSignature(4, 4))
+        val layout = layouter.layout(score(first, *measures.drop(1).toTypedArray(), title = "Etude"))
+        assertTrue(layout.pages.size > 1)
+        val systems = layout.pages.flatMap { it.systems }
+        assertEquals(80, systems.sumOf { it.measures.size })
+        // Every system starts with a clef.
+        assertEquals(systems.size, layout.pages.sumOf { glyphs(it, Glyph.GClef).size })
+        // Justified systems all end at the right margin.
+        val opts = LayoutOptions()
+        for (sys in systems.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, sys.right, 0.01f)
+    }
+
+    @Test
+    fun `tapping a notehead hits that note`() {
+        val target = note(Step.B, 4)
+        val s = score(measure(note(Step.G, 4), target, rest(Duration.HALF), clef = Clef.TREBLE))
+        val page = layouter.layout(s).pages.single()
+        val head = glyphs(page, Glyph.NoteheadBlack).single { it.owner == ElementRef.NoteRef(target.id, 0) }
+        val hit = assertNotNull(page.hitTest(head.x + 0.5f, head.y))
+        assertEquals(ElementRef.NoteRef(target.id, 0), hit.ref)
+        assertNull(page.hitTest(1f, 1f))
+    }
+
+    @Test
+    fun `staff step mapping round-trips`() {
+        val s = score(measure(note(Step.C, 5), clef = Clef.TREBLE))
+        val system = layouter.layout(s).pages.single().systems.single()
+        for (step in -4..12) assertEquals(step, system.staffStepAt(system.yOf(step)))
+    }
+
+    @Test
+    fun `whole rest fills a measure`() {
+        val s = score(measure(rest(Duration.WHOLE), clef = Clef.BASS, time = TimeSignature(4, 4)))
+        val page = layouter.layout(s).pages.single()
+        assertEquals(1, glyphs(page, Glyph.RestWhole).size)
+        assertEquals(1, glyphs(page, Glyph.FClef).size)
+    }
+
+    @Test
+    fun `full measure rest detection ignores whole notes`() {
+        val wholeNote = NoteEvent(id(), listOf(Note(Pitch(Step.C, 5))), Duration(NoteValue.WHOLE))
+        val page = layouter.layout(score(measure(wholeNote, clef = Clef.TREBLE))).pages.single()
+        assertEquals(1, glyphs(page, Glyph.NoteheadWhole).size)
+    }
+}

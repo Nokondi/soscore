@@ -1,0 +1,17 @@
+# Overrides on top of detekt's default configuration (buildUponDefaultConfig = true).
+# Only settings that differ from the defaults belong here, each with a reason.
+
+naming:
+  FunctionNaming:
+    # Composable functions are named like types (EditorScreen, ScoreView), per Compose conventions.
+    ignoreAnnotated: ['Composable']
+
+style:
+  MagicNumber:
+    # `private val stemLength = 3.5f` is already a named constant.
+    ignorePropertyDeclaration: true
+    # Enum entries such as TREBLE(Pitch(Step.E, 4)) are where those values get their names.
+    ignoreEnums: true
+  ReturnCount:
+    # Early exits such as `?: return null` keep functions flat; don't count them.
+    excludeGuardClauses: true

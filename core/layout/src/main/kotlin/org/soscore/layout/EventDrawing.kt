@@ -7,7 +7,8 @@ import org.soscore.model.NoteValue
 /** Draws a note or chord whose main notehead column starts at [x]. */
 internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float) {
     val head = NotationRules.noteheadGlyph(plan.event.duration.value)
-    for (n in plan.notes) note(plan, n, head, x)
+    // Bottom to top, which is also the order keyboard and screen-reader navigation visit them.
+    for (n in plan.notes.sortedBy { it.staffStep }) note(plan, n, head, x)
     if (plan.hasStem) stemAndFlag(plan, x, head)
 }
 

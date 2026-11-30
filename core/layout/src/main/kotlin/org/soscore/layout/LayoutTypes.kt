@@ -113,4 +113,21 @@ data class PageLayout(
     }
 }
 
-data class ScoreLayout(val pages: List<PageLayout>)
+data class ScoreLayout(val pages: List<PageLayout>) {
+    /**
+     * Every selectable element once, in reading order: page by page, line by line, left to right,
+     * and bottom to top within a chord. Reminder clefs and keys at the start of later lines refer
+     * back to the measure that set them, so they appear only where they were first drawn.
+     */
+    val navigationOrder: List<ElementRef> by lazy {
+        pages.flatMap { page -> page.hitTargets.map { it.ref } }.distinct()
+    }
+
+    /** The page and bounds where [ref] is first drawn, or null if it isn't drawn. */
+    fun locate(ref: ElementRef): Pair<Int, Rect>? {
+        pages.forEachIndexed { i, page ->
+            page.hitTargets.firstOrNull { it.ref == ref }?.let { return i to it.bounds }
+        }
+        return null
+    }
+}

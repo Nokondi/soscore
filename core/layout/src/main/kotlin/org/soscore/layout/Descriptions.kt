@@ -11,6 +11,7 @@ import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 
@@ -31,8 +32,16 @@ object Descriptions {
             Pitch.DOUBLE_SHARP -> " double sharp"
             else -> ""
         }
-        return "${p.step.name}$accidental ${p.octave}"
+        return "${letter(p.step)}$accidental ${p.octave}"
     }
+
+    /**
+     * "A" is followed by a comma, because text-to-speech reads "A 4" and "A flat 4" with the word "a" ("uh 4").
+     * The comma makes TalkBack say the letter. Tested with TalkBack and Samsung's speech engine on Android 13;
+     * speech tags (TtsSpan) and other spellings didn't work there. The other letters aren't words, so they
+     * don't need the pause.
+     */
+    private fun letter(step: Step): String = if (step == Step.A) "A," else step.name
 
     /** "quarter", "dotted half", "double-dotted eighth". */
     fun durationValue(d: Duration): String {

@@ -47,6 +47,20 @@ class DescriptionsTest {
     }
 
     @Test
+    fun `the note A has a comma so it is spoken as a letter, not the word a`() {
+        assertEquals("A, 4", Descriptions.pitch(Pitch(Step.A, 4)))
+        assertEquals("A, flat 3", Descriptions.pitch(Pitch(Step.A, 3, Pitch.FLAT)))
+        assertEquals("A, double sharp 5", Descriptions.pitch(Pitch(Step.A, 5, Pitch.DOUBLE_SHARP)))
+        // Without a comma, every accidental and octave: "A 4" and "A flat 4" are read as "uh 4", "uh flat 4".
+        for (alter in Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP) {
+            for (octave in 0..8) {
+                val text = Descriptions.pitch(Pitch(Step.A, octave, alter))
+                assertTrue(text.startsWith("A,"), "'$text' would be read with the word 'a'")
+            }
+        }
+    }
+
+    @Test
     fun `no description contains symbols a screen reader would mispronounce`() {
         val pitches = Step.entries.flatMap { s -> (Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP).map { Pitch(s, 4, it) } }
         for (p in pitches) {

@@ -91,6 +91,7 @@ The user switches between two modes with a toggle in the top bar (`Ctrl+E` on a 
 - Pick a symbol in the palette (a note duration, rest, clef, key or time signature, barline, dynamic), then tap the page to place it. For notes, vertical position sets the pitch.
 - A ghost symbol follows the finger or stylus and snaps to staff lines/spaces and rhythmic positions, so the user sees where it will land before lifting.
 - Tapping on top of an existing note at a different pitch adds that pitch to it as a chord.
+- **Without touch:** an input cursor marks where the next symbol goes. `←/→` move it between rhythmic positions, `↑/↓` move it by staff step, and the status line announces its pitch and measure ("F 5, beat 3, measure 8"). The same moves are accessibility actions on the score ("Move cursor up", "Next position"), so TalkBack and Switch Access users can place symbols at empty positions, not only on existing ones.
 - Placing a symbol that makes a measure too long moves the extra notes into the next measure (see Phase 3).
 
 **Edit mode** moves and changes symbols that are already on the page:
@@ -122,6 +123,9 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - **Not color alone:** a selected symbol is highlighted with a tinted box as well as a color change.
 - **Descriptions in one place:** `core/layout/.../Descriptions.kt` produces all spoken text, so the screen, TalkBack and tests agree. They move to string resources when the app is localized.
 - **Pronunciation:** speech engines read the note "A 4" as "uh 4". Accessibility labels go through `Descriptions.spoken()`, which adds an invisible zero-width space after the note name A so it's read as the letter. TalkBack ignored speech tags (`TtsSpan`) in testing, and a comma showed up in braille, so neither is used. The screen and braille show plain "A 4".
+
+**Deferred:**
+- **Add mode does nothing until Phase 3.** Phase 0 had a tap-only preview of the pitch and measure a note would get. It was removed because keyboard and screen-reader users couldn't reach it: accessibility clicks only land on existing symbols, not empty staff positions. Add mode now says that placing notes is coming. The input cursor that makes it accessible is part of Phase 3.
 
 **Not yet verified:**
 - **Braille display.** Going by liblouis's English (UEB) tables, which TalkBack uses, the zero-width space after "A" is either dropped or shown as one blank cell, so braille shows "A 4", possibly with an extra blank. Check on a real braille display that "A 4" looks like the other notes. The project owner is getting a display to test with. If an extra blank cell appears, look for another way to fix the pronunciation.
@@ -158,7 +162,7 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - **Exit criteria:** test-corpus files look correct in screenshot tests, a 50-page score scrolls at 60fps on a mid-range tablet, and every element in the corpus files has a spoken description.
 
 ### Phase 3 — Editor (≈5 weeks)
-- Selection model, input cursor, Add and Edit modes with the mode toggle.
+- Selection model, input cursor (keys and accessibility actions, see Add mode), Add and Edit modes with the mode toggle.
 - Add-mode placement with snapping ghost preview. Edit-mode vertical drag (pitch), horizontal drag (swap with neighbor), and replace-from-palette.
 - Edit commands: insert/delete/change note and rest, chord add, accidental, dot, tie, clef/key/time change, measure insert/delete. Undo/redo.
 - Palette, inspector, keyboard shortcuts, and accessibility actions for every edit (so TalkBack and Switch Access users can move pitch, swap and replace symbols without dragging).

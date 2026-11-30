@@ -6,12 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.soscore.app.sample.SampleScore
-import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
-import org.soscore.model.Clef
 import org.soscore.model.Score
 import org.soscore.render.ScoreTap
 
@@ -31,9 +29,9 @@ data class EditorUiState(
 )
 
 /**
- * Phase 0: shows the sample score and reports what a tap would do.
- * Edit mode selects what was tapped (or moved to with the keyboard); Add mode reports the pitch and measure
- * a new note would go to. Actual editing arrives in Phase 3.
+ * Phase 0: shows the sample score. Edit mode selects what was tapped (or moved to with the keyboard).
+ * Add mode only says that placing notes is coming: its touch-only pitch preview was removed because keyboard
+ * and screen-reader users couldn't reach it. Editing, and Add mode's input cursor, arrive in Phase 3.
  */
 class EditorViewModel : ViewModel() {
     private val layouter = ScoreLayouter()
@@ -47,7 +45,7 @@ class EditorViewModel : ViewModel() {
     fun describe(ref: ElementRef): String = describer.describe(ref)
 
     fun setMode(mode: EditMode) = _state.update {
-        it.copy(mode = mode, selection = emptySet(), status = "${mode.label} mode")
+        it.copy(mode = mode, selection = emptySet(), status = if (mode == EditMode.ADD) ADD_COMING else "Edit mode")
     }
 
     fun toggleMode() = setMode(if (_state.value.mode == EditMode.ADD) EditMode.EDIT else EditMode.ADD)
@@ -55,7 +53,9 @@ class EditorViewModel : ViewModel() {
     fun onTap(tap: ScoreTap) = _state.update { s ->
         when (s.mode) {
             EditMode.EDIT -> select(s, tap.hit?.ref)
-            EditMode.ADD -> s.copy(status = describeAddPosition(s, tap))
+
+            // Placing notes, with a keyboard and accessibility-action cursor as well as touch, is Phase 3.
+            EditMode.ADD -> s.copy(status = ADD_COMING)
         }
     }
 
@@ -92,22 +92,8 @@ class EditorViewModel : ViewModel() {
         s.copy(selection = setOf(ref), status = "Selected ${describe(ref)}")
     }
 
-    private fun describeAddPosition(s: EditorUiState, tap: ScoreTap): String {
-        val page = s.layout.pages[tap.pageIndex]
-        val system = page.systems.firstOrNull { tap.y in it.yOf(ADD_RANGE_TOP)..it.yOf(ADD_RANGE_BOTTOM) }
-            ?: return "Tap on or near a staff to add a note"
-        val slot = system.measures.firstOrNull { tap.x in it.left..it.right }
-            ?: return "Tap inside a measure to add a note"
-        val measures = s.score.parts.first().measures
-        val index = measures.indexOfFirst { it.id == slot.measureId }
-        val clef = measures.take(index + 1).lastOrNull { it.clef != null }?.clef ?: Clef.TREBLE
-        val pitch = Descriptions.pitch(clef.pitchAt(system.staffStepAt(tap.y)))
-        return "A note here would be $pitch, ${Descriptions.measure(index)}. Placing notes comes in Phase 3."
-    }
-
-    private companion object {
-        /** Staff positions around a staff where an Add-mode tap counts as on that staff (four ledger lines). */
-        const val ADD_RANGE_TOP = 16
-        const val ADD_RANGE_BOTTOM = -8
+    companion object {
+        /** Add mode's status until note placement arrives in Phase 3. */
+        const val ADD_COMING = "Add mode: placing notes comes in a later version. Press Control E for Edit mode."
     }
 }

@@ -78,7 +78,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                 state.status.ifEmpty {
                     when (state.mode) {
                         EditMode.EDIT -> "Edit mode: tap a symbol, or use the arrow keys, to select it"
-                        EditMode.ADD -> "Add mode: tap the staff"
+                        EditMode.ADD -> EditorViewModel.ADD_COMING
                     }
                 },
             )

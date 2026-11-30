@@ -22,7 +22,8 @@ Concretely:
 - **Don't rely on color alone** to show state. Text contrast is at least 4.5:1, and other UI at least 3:1.
 - **Touch targets** are at least 48dp. Layouts respect the system font scale and display size.
 - **Spoken descriptions** come from one place (`core/layout/.../Descriptions.kt`) so the screen, TalkBack and
-  tests agree.
+  tests agree. Pass any description that becomes an accessibility label or announcement through
+  `Descriptions.spoken()`, so the note "A 4" is read as the letter, not as "uh 4".
 
 Verify each change:
 

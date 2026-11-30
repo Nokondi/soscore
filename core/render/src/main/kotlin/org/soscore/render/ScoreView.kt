@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.core.content.res.ResourcesCompat
 import kotlin.math.roundToInt
+import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.HitTarget
 import org.soscore.layout.Rect
@@ -209,7 +210,7 @@ private fun SymbolNode(bounds: () -> Rect, description: String, selected: Boolea
         Modifier
             .placeAt(bounds)
             .semantics {
-                contentDescription = description
+                contentDescription = Descriptions.spoken(description)
                 // Not `selected`: without a role, Compose reports that as "checked" / "not checked".
                 if (selected) stateDescription = "selected"
                 traversalIndex = order.toFloat()

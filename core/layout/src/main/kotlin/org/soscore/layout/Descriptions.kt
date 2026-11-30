@@ -11,7 +11,6 @@ import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
-import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 
@@ -32,16 +31,8 @@ object Descriptions {
             Pitch.DOUBLE_SHARP -> " double sharp"
             else -> ""
         }
-        return "${letter(p.step)}$accidental ${p.octave}"
+        return "${p.step.name}$accidental ${p.octave}"
     }
-
-    /**
-     * "A" is followed by a comma, because text-to-speech reads "A 4" and "A flat 4" with the word "a" ("uh 4").
-     * The comma makes TalkBack say the letter. Tested with TalkBack and Samsung's speech engine on Android 13;
-     * speech tags (TtsSpan) and other spellings didn't work there. The other letters aren't words, so they
-     * don't need the pause.
-     */
-    private fun letter(step: Step): String = if (step == Step.A) "A," else step.name
 
     /** "quarter", "dotted half", "double-dotted eighth". */
     fun durationValue(d: Duration): String {
@@ -78,6 +69,22 @@ object Descriptions {
     }
 
     fun measure(index: Int): String = "measure ${index + 1}"
+
+    /**
+     * The form of [text] for accessibility labels and announcements: the note name "A" is followed by an
+     * invisible zero-width space ("A​ 4").
+     *
+     * Text-to-speech reads "A 4" and "A flat 4" with the word "a" ("uh 4"); the zero-width space makes it say
+     * the letter. Braille displays show the same label, and liblouis (which TalkBack uses) drops the zero-width
+     * space or shows a blank cell, so braille readers see "A 4" with no extra punctuation. A comma also fixed
+     * the speech, but showed up in braille. Tested with TalkBack and Samsung's speech engine on Android 13,
+     * where speech tags (TtsSpan) were ignored. The other letters aren't words, so they're left alone, as is
+     * the article in "A note here would be…" (a word follows it, not an octave or accidental).
+     */
+    fun spoken(text: String): String = NOTE_A.replace(text, "A$ZERO_WIDTH_SPACE")
+
+    private const val ZERO_WIDTH_SPACE = "​"
+    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b))""")
 }
 
 /** Describes elements of one [Score] by reference. Build a new one when the score changes. */

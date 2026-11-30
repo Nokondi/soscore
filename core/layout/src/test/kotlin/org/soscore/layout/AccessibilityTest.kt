@@ -47,15 +47,23 @@ class DescriptionsTest {
     }
 
     @Test
-    fun `the note A has a comma so it is spoken as a letter, not the word a`() {
-        assertEquals("A, 4", Descriptions.pitch(Pitch(Step.A, 4)))
-        assertEquals("A, flat 3", Descriptions.pitch(Pitch(Step.A, 3, Pitch.FLAT)))
-        assertEquals("A, double sharp 5", Descriptions.pitch(Pitch(Step.A, 5, Pitch.DOUBLE_SHARP)))
-        // Without a comma, every accidental and octave: "A 4" and "A flat 4" are read as "uh 4", "uh flat 4".
+    fun `spoken form marks the note A so it is read as a letter, not the word a`() {
+        val zwsp = "​"
+        assertEquals("A 4", Descriptions.pitch(Pitch(Step.A, 4)))
+        assertEquals("A$zwsp 4, quarter note", Descriptions.spoken("A 4, quarter note"))
+        assertEquals("Selected A$zwsp flat 3, half note", Descriptions.spoken("Selected A flat 3, half note"))
+        assertEquals("chord of D 4, F sharp 4, A$zwsp 4", Descriptions.spoken("chord of D 4, F sharp 4, A 4"))
+        // The article stays a word, and other letters are unchanged.
+        assertEquals("A note here would be F 5", Descriptions.spoken("A note here would be F 5"))
+        assertEquals("treble clef, measure 1", Descriptions.spoken("treble clef, measure 1"))
+        // Every accidental and octave: "A 4" and "A flat 4" are read as "uh 4", "uh flat 4".
         for (alter in Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP) {
             for (octave in 0..8) {
-                val text = Descriptions.pitch(Pitch(Step.A, octave, alter))
-                assertTrue(text.startsWith("A,"), "'$text' would be read with the word 'a'")
+                val pitch = Descriptions.pitch(Pitch(Step.A, octave, alter))
+                val text = Descriptions.spoken(pitch)
+                assertTrue(text.startsWith("A$zwsp "), "'$text' would be read with the word 'a'")
+                // Only the invisible character is added, so braille shows the same text as the screen.
+                assertEquals(pitch, text.replace(zwsp, ""))
             }
         }
     }

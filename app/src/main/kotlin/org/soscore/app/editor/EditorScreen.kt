@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import org.soscore.layout.Descriptions
 import org.soscore.render.ScoreView
 import org.soscore.render.rememberScoreViewState
 
@@ -73,23 +74,14 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             )
         },
         bottomBar = {
-            Surface(tonalElevation = 2.dp) {
-                Text(
-                    text = state.status.ifEmpty {
-                        when (state.mode) {
-                            EditMode.EDIT -> "Edit mode: tap a symbol, or use the arrow keys, to select it"
-                            EditMode.ADD -> "Add mode: tap the staff"
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        // Screen readers announce each new status, such as what was just selected.
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
+            StatusLine(
+                state.status.ifEmpty {
+                    when (state.mode) {
+                        EditMode.EDIT -> "Edit mode: tap a symbol, or use the arrow keys, to select it"
+                        EditMode.ADD -> "Add mode: tap the staff"
+                    }
+                },
+            )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -107,6 +99,26 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     },
             )
         }
+    }
+}
+
+/** One line describing the last action. Screen readers announce each new status, such as what was just selected. */
+@Composable
+private fun StatusLine(status: String) {
+    Surface(tonalElevation = 2.dp) {
+        Text(
+            text = status,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    // Adds an invisible mark after the note "A" so it isn't heard as the word "a".
+                    contentDescription = Descriptions.spoken(status)
+                },
+            style = MaterialTheme.typography.bodyLarge,
+        )
     }
 }
 

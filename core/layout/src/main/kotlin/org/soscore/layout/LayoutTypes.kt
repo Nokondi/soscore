@@ -59,7 +59,22 @@ sealed interface ElementRef {
         val firstMeasureId: ElementId,
         val lastMeasureId: ElementId,
     ) : ElementRef
+
+    /** Text on the first page from the score's details: the title, a credit, or the copyright. */
+    data class TextRef(val kind: TextKind) : ElementRef
+
+    /**
+     * The barline at the end of a measure ([start] false), or the start-repeat sign at its start ([start] true),
+     * as drawn on staff [staff] of the part. Only barlines other than plain ones can be selected.
+     */
+    data class BarlineRef(val measureId: ElementId, val start: Boolean, val staff: Int = 0) : ElementRef
+
+    /** A dynamic, text or tempo mark. */
+    data class DirectionRef(val directionId: ElementId) : ElementRef
 }
+
+/** The kinds of text on the first page. */
+enum class TextKind { TITLE, SUBTITLE, COMPOSER, LYRICIST, COPYRIGHT }
 
 enum class AttributeKind { CLEF, KEY, TIME }
 
@@ -100,7 +115,7 @@ sealed interface LayoutItem {
         override val owner: ElementRef? = null,
     ) : LayoutItem
 
-    /** Plain text such as the title, drawn with the UI text font. [y] is the baseline. */
+    /** Text such as the title or a tempo mark, drawn with a serif text font. [y] is the baseline. */
     data class TextItem(
         val text: String,
         val x: Float,
@@ -108,10 +123,14 @@ sealed interface LayoutItem {
         val size: Float,
         val align: TextAlign,
         override val owner: ElementRef? = null,
+        val style: TextStyle = TextStyle.PLAIN,
     ) : LayoutItem
 }
 
 enum class TextAlign { LEFT, CENTER, RIGHT }
+
+/** Tempo marks are bold and expression text such as "dolce" is italic, as engravers set them. */
+enum class TextStyle { PLAIN, ITALIC, BOLD }
 
 /** A tappable area. */
 data class HitTarget(val ref: ElementRef, val bounds: Rect)

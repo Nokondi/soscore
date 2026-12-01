@@ -147,6 +147,8 @@ class ScoreDescriberTest {
             ElementRef.NoteRef(chord.id, 2),
             ElementRef.EventRef(rest.id),
             ElementRef.NoteRef(single.id, 0),
+            // The score's last barline is a final one, which can be selected.
+            ElementRef.BarlineRef(m2.id, start = false),
         )
         assertEquals(expected, order)
         // Every navigable element can be described.
@@ -199,16 +201,19 @@ class ScoreDescriberTest {
                 "time signature, 2 over 4, measure 1",
                 "E 5, quarter note, measure 1",
                 "F 5, quarter note, measure 1",
+                "final barline, end of measure 1",
                 "Piano, lower staff, measure 1",
                 "bass clef, measure 1",
                 "key signature, 1 flat, measure 1",
                 "time signature, 2 over 4, measure 1",
                 "C 3, half note, measure 1",
+                "final barline, end of measure 1",
                 "Flute, measure 1",
                 "treble clef, measure 1",
                 "key signature, 1 flat, measure 1",
                 "time signature, 2 over 4, measure 1",
                 "A 5, half note, measure 1",
+                "final barline, end of measure 1",
             ),
             order.map(describe),
         )

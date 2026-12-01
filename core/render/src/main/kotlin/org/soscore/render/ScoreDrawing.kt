@@ -17,6 +17,7 @@ import org.soscore.layout.LayoutItem
 import org.soscore.layout.PageLayout
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.TextAlign
+import org.soscore.layout.TextStyle
 
 private val DEFAULT_INK = Color(0xFF111111)
 
@@ -55,6 +56,13 @@ internal class ScorePaints(bravura: Typeface) {
         typeface = Typeface.SERIF
         isSubpixelText = true
     }
+
+    /** The serif typeface in each style text is drawn in. */
+    val typefaces: Map<TextStyle, Typeface> = mapOf(
+        TextStyle.PLAIN to Typeface.SERIF,
+        TextStyle.ITALIC to Typeface.create(Typeface.SERIF, Typeface.ITALIC),
+        TextStyle.BOLD to Typeface.create(Typeface.SERIF, Typeface.BOLD),
+    )
 }
 
 /** Whether a drawn item belongs to the selection. */
@@ -154,7 +162,8 @@ private fun DrawScope.drawPage(
 
                 is LayoutItem.TextItem -> {
                     paints.text.textSize = item.size * s
-                    paints.text.color = ink
+                    paints.text.typeface = paints.typefaces.getValue(item.style)
+                    paints.text.color = if (matcher.isSelected(item.owner)) selected else ink
                     paints.text.textAlign = when (item.align) {
                         TextAlign.LEFT -> Paint.Align.LEFT
                         TextAlign.CENTER -> Paint.Align.CENTER

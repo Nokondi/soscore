@@ -1,28 +1,22 @@
 package org.soscore.layout
 
-import org.soscore.layout.LayoutItem.TextItem
+import org.soscore.model.PageFormat
 import org.soscore.model.Score
 
-/** Page geometry, in staff spaces. Defaults are US Letter at a 1.75 mm staff space. */
+/** Page geometry, in staff spaces: the [page], and the space between staves and lines of music. */
 data class LayoutOptions(
-    val pageWidth: Float = 123.4f,
-    val pageHeight: Float = 159.7f,
-    val margin: Float = 8f,
+    val page: PageFormat = PageFormat(),
     /** Space between the staves of one part, such as a grand staff: one staff's bottom line to the next's top. */
     val staffGap: Float = 6f,
     /** Space between the staves of different parts. */
     val partGap: Float = 7f,
     /** Space between lines of music: the bottom line of one line's last staff to the top of the next line. */
     val systemGap: Float = 8f,
-)
-
-/** Title block positions, as baselines below the top margin, and text sizes, in staff spaces. */
-private const val TITLE_BASELINE = 3.5f
-private const val TITLE_SIZE = 3.2f
-private const val SUBTITLE_BASELINE = 6f
-private const val SUBTITLE_SIZE = 1.8f
-private const val COMPOSER_BASELINE = 8.5f
-private const val COMPOSER_SIZE = 1.6f
+) {
+    val pageWidth: Float get() = page.width
+    val pageHeight: Float get() = page.height
+    val margin: Float get() = page.margin
+}
 
 /** Where the first staff starts below the top margin, with and without a title block. */
 private const val FIRST_STAFF_BELOW_TITLE = 12f
@@ -34,7 +28,7 @@ private const val FIRST_STAFF_NO_TITLE = 2f
  * Every part is laid out, each with its one or two staves, and the staves of each line of music share their
  * measures' positions, so notes that sound together line up. Handles clefs, key and time signatures (including
  * changes), notes, chords, rests, dots, accidentals, ledger lines, part names, grand-staff braces, line breaking,
- * justification and pages. Not yet: beams (flags for now), ties, barline types, directions.
+ * justification and pages, with the title, credits and copyright. Not yet: beams (flags for now), ties.
  */
 class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
 
@@ -70,19 +64,32 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         var hits = mutableListOf<HitTarget>()
         var systemLayouts = mutableListOf<SystemLayout>()
         val drawer = SystemDrawer(plan, options)
+        val text = TitleText(options.page)
 
-        // The title block sits above the first system of the first page.
-        val header = titleItems(score)
-        items += header
-        var top = options.margin + if (header.isNotEmpty()) FIRST_STAFF_BELOW_TITLE else FIRST_STAFF_NO_TITLE
+        // The title block sits above the first line of the first page, and the copyright at its foot.
+        val header = text.header(score.metadata)
+        items += header.items
+        hits += header.hits
+        var top = options.margin + if (header.items.isNotEmpty()) FIRST_STAFF_BELOW_TITLE else FIRST_STAFF_NO_TITLE
+        var bottom = options.pageHeight - options.margin - text.copyrightHeight(score.metadata)
+
+        fun finishPage() {
+            if (pages.isEmpty()) {
+                val copyright = text.copyright(score.metadata)
+                items += copyright.items
+                hits += copyright.hits
+            }
+            pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+        }
 
         for (sys in systems) {
-            if (top + plan.systemHeight + options.margin > options.pageHeight && systemLayouts.isNotEmpty()) {
-                pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+            if (top + plan.systemHeight > bottom && systemLayouts.isNotEmpty()) {
+                finishPage()
                 items = mutableListOf()
                 hits = mutableListOf()
                 systemLayouts = mutableListOf()
                 top = options.margin + FIRST_STAFF_NO_TITLE
+                bottom = options.pageHeight - options.margin
             }
             val drawn = drawer.draw(sys, top)
             items += drawn.items
@@ -90,25 +97,20 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
             systemLayouts += drawn.layout
             top += plan.systemHeight + options.systemGap
         }
-        pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+        finishPage()
         return pages
     }
 
-    private fun titleItems(score: Score): List<LayoutItem> {
-        val md = score.metadata
-        val top = options.margin
-        val center = options.pageWidth / 2
-        val right = options.pageWidth - options.margin
-        return listOfNotNull(
-            md.title.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, center, top + TITLE_BASELINE, TITLE_SIZE, TextAlign.CENTER) },
-            md.subtitle.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, center, top + SUBTITLE_BASELINE, SUBTITLE_SIZE, TextAlign.CENTER) },
-            md.composer.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, right, top + COMPOSER_BASELINE, COMPOSER_SIZE, TextAlign.RIGHT) },
+    private fun emptyPage(score: Score): PageLayout {
+        val text = TitleText(options.page)
+        val header = text.header(score.metadata)
+        val copyright = text.copyright(score.metadata)
+        return PageLayout(
+            options.pageWidth,
+            options.pageHeight,
+            header.items + copyright.items,
+            header.hits + copyright.hits,
+            emptyList(),
         )
     }
-
-    private fun emptyPage(score: Score) =
-        PageLayout(options.pageWidth, options.pageHeight, titleItems(score), emptyList(), emptyList())
 }

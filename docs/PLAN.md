@@ -157,13 +157,15 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - **Status: met.** All 185 test-suite files round-trip, as plain MusicXML and as `.mxl`. The sample exports (`./gradlew :core:musicxml:exportSamples`, with a checklist) display correctly in MuseScore 4 and Dorico 6.
 - **Known gaps, for later phases:**
   - The writer doesn't write beams yet, so other apps show flags on eighth notes and shorter. Phase 2's beaming rules will write `<beam>` as well as draw beams, so the file and the screen agree.
-  - The first page's text is written twice: in the header, which soscore reads, and as positioned `<credit>` elements with the page size in `<defaults>`, which other apps lay out from. Without credits, MuseScore 4 shows only the subtitle as the title and Dorico only the title. Credits need positions, because MuseScore piles unpositioned ones in one place. The page size and positions are copied from `:core:layout` (US Letter, 1.75 mm staff space, `ScoreLayouter`'s title block) into `TitlePage.kt`, because `:core:musicxml` can't depend on layout. In Phase 2, when page layout settles, move the shared geometry to one place both modules use. Copyright is also written as one `<rights>` with a line per notice, because MuseScore 4 keeps only the last of several.
+  - The first page's text is written twice: in the header, which soscore reads, and as positioned `<credit>` elements with the page size in `<defaults>`, which other apps lay out from. Without credits, MuseScore 4 shows only the subtitle as the title and Dorico only the title. Credits need positions, because MuseScore piles unpositioned ones in one place. The page size and positions come from `PageFormat` and `TitleBlock` in `:core:model`, which the layout uses too. Copyright is also written as one `<rights>` with a line per notice, because MuseScore 4 keeps only the last of several.
   - A tempo mark with text but no metronome mark ("Allegro" alone) is saved as plain text, because MusicXML only marks text as a tempo when it gives a speed. It looks the same, but it won't set the speed once playback exists.
 
 ### Phase 2 — Layout & read-only viewer (≈4 weeks)
 Steps, in order:
 1. Every part and both staves of a grand staff, aligned across staves, with part names, braces and joined barlines. **Done.**
-2. What the model holds but isn't drawn: barline types and repeats, dynamics, text and tempo marks, lyricist and copyright. Move the page geometry `TitlePage.kt` copies into one shared place.
+2. What the model holds but isn't drawn: barline types and repeats, dynamics, text and tempo marks, lyricist and copyright. Move the page geometry `TitlePage.kt` copies into one shared place. **Done.** The page and title block live in `PageFormat` and `TitleBlock` in `:core:model`. Left for later:
+   - A key change at the start of a line isn't announced by a courtesy key signature at the end of the line before, as a clef change is.
+   - Directions keep clear of the notes in their own measure only, and text widths are estimated, as the layout has no fonts to measure with.
 3. Ties.
 4. Automatic beaming, drawn and written to MusicXML.
 5. Viewer: open a `.musicxml` or `.mxl` file and see its pages, with import warnings readable by TalkBack.

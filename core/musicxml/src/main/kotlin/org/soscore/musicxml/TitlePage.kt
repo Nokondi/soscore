@@ -1,6 +1,9 @@
 package org.soscore.musicxml
 
+import kotlin.math.roundToInt
+import org.soscore.model.PageFormat
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.TitleBlock
 
 /**
  * Writes the page size (`<defaults>`) and the text on the first page (`<credit>`): title, subtitle, composer,
@@ -11,77 +14,76 @@ import org.soscore.model.ScoreMetadata
  * credit needs a position, because MuseScore piles credits without one in a single place, and a position needs a
  * page size.
  *
- * The page and positions are soscore's: US Letter, a 1.75 mm staff space, and the title block of `ScoreLayouter`
- * in `:core:layout`, which this module can't depend on. Keep the two in step. MusicXML measures in tenths of a
- * staff space, with y counted up from the bottom of the page. The reader ignores both elements, since the header
- * says the same.
+ * The page and positions come from [PageFormat] and [TitleBlock], which soscore's layout also uses. MusicXML
+ * measures in tenths of a staff space, with y counted up from the bottom of the page. The reader ignores both
+ * elements, since the header says the same.
  */
 internal object TitlePage {
 
-    fun write(xml: Xml, md: ScoreMetadata) {
-        xml.defaults()
-        val top = PAGE_HEIGHT - MARGIN
-        val center = PAGE_WIDTH / 2
-        xml.credit("title", md.title, center, top - TITLE_BASELINE, "center", TITLE_SIZE)
-        xml.credit("subtitle", md.subtitle, center, top - SUBTITLE_BASELINE, "center", SUBTITLE_SIZE)
-        xml.credit("composer", md.composer, PAGE_WIDTH - MARGIN, top - COMPOSER_BASELINE, "right", COMPOSER_SIZE)
-        xml.credit("lyricist", md.lyricist, MARGIN, top - COMPOSER_BASELINE, "left", COMPOSER_SIZE)
-        // Copyright sits on the bottom margin and grows upward, a line per notice.
-        val notices = md.copyright.lines().filter { it.isNotBlank() }.joinToString("\n")
-        xml.credit("rights", notices, center, MARGIN, "center", COPYRIGHT_SIZE)
+    fun write(xml: Xml, md: ScoreMetadata, page: PageFormat = PageFormat()) {
+        xml.defaults(page)
+        val top = page.height - page.margin
+        val center = page.width / 2
+        val right = page.width - page.margin
+        with(TitleBlock) {
+            xml.credit(page, "title", md.title, center, top - TITLE_BASELINE, "center", TITLE_SIZE)
+            xml.credit(page, "subtitle", md.subtitle, center, top - SUBTITLE_BASELINE, "center", SUBTITLE_SIZE)
+            xml.credit(page, "composer", md.composer, right, top - CREDIT_BASELINE, "right", CREDIT_SIZE)
+            xml.credit(page, "lyricist", md.lyricist, page.margin, top - CREDIT_BASELINE, "left", CREDIT_SIZE)
+            // Copyright sits on the bottom margin and grows upward, a line per notice.
+            val notices = md.copyright.lines().filter { it.isNotBlank() }.joinToString("\n")
+            xml.credit(page, "rights", notices, center, page.margin, "center", COPYRIGHT_SIZE)
+        }
     }
 
-    private fun Xml.defaults() = tag("defaults") {
+    private fun Xml.defaults(page: PageFormat) = tag("defaults") {
         tag("scaling") {
-            text("millimeters", STAFF_HEIGHT_MM)
-            text("tenths", STAFF_HEIGHT_TENTHS)
+            text("millimeters", page.staffSpaceMm * STAFF_SPACES_PER_STAFF)
+            text("tenths", TENTHS_PER_SPACE * STAFF_SPACES_PER_STAFF)
         }
         tag("page-layout") {
-            text("page-height", PAGE_HEIGHT)
-            text("page-width", PAGE_WIDTH)
+            text("page-height", tenths(page.height))
+            text("page-width", tenths(page.width))
             tag("page-margins", "type" to "both") {
-                for (side in listOf("left", "right", "top", "bottom")) text("$side-margin", MARGIN)
+                for (side in listOf("left", "right", "top", "bottom")) text("$side-margin", tenths(page.margin))
             }
         }
     }
 
-    /** One credit, unless [words] is empty. [y] is the baseline of the text's last line. */
-    private fun Xml.credit(type: String, words: String, x: Int, y: Int, justify: String, size: Double) {
+    /**
+     * One credit at ([x], [y]) staff spaces from the bottom left, with text [size] in staff spaces, unless [words]
+     * is empty. [y] is the text's baseline.
+     */
+    private fun Xml.credit(
+        page: PageFormat,
+        type: String,
+        words: String,
+        x: Float,
+        y: Float,
+        justify: String,
+        size: Float,
+    ) {
         if (words.isEmpty()) return
         tag("credit", "page" to "1") {
             text("credit-type", type)
             words(
                 "credit-words",
                 words,
-                "default-x" to "$x",
-                "default-y" to "$y",
-                "font-size" to "$size",
+                "default-x" to "${tenths(x)}",
+                "default-y" to "${tenths(y)}",
+                "font-size" to "${(page.points(size) * POINT_PRECISION).roundToInt() / POINT_PRECISION}",
                 "justify" to justify,
                 "valign" to "baseline",
             )
         }
     }
 
-    /** Ten tenths to a staff space, so a five-line staff (four spaces) is 40 tenths, and 7 mm at 1.75 mm a space. */
-    private const val STAFF_HEIGHT_TENTHS = 40
-    private const val STAFF_HEIGHT_MM = 7.0
+    private fun tenths(staffSpaces: Float): Int = (staffSpaces * TENTHS_PER_SPACE).roundToInt()
 
-    /** US Letter (215.9 by 279.4 mm) and an 8-space margin, in tenths, as in `LayoutOptions`. */
-    private const val PAGE_WIDTH = 1234
-    private const val PAGE_HEIGHT = 1597
-    private const val MARGIN = 80
+    /** MusicXML's tenths are tenths of a staff space; its scaling is given for a whole staff, four spaces. */
+    private const val TENTHS_PER_SPACE = 10
+    private const val STAFF_SPACES_PER_STAFF = 4
 
-    /** Baselines below the top margin, in tenths, as in `ScoreLayouter`. */
-    private const val TITLE_BASELINE = 35
-    private const val SUBTITLE_BASELINE = 60
-    private const val COMPOSER_BASELINE = 85
-
-    /**
-     * Text sizes in points, from `ScoreLayouter`'s sizes in staff spaces (3.2, 1.8 and 1.6) at 1.75 mm a space.
-     * Copyright, not yet drawn by soscore, is a little smaller than the composer.
-     */
-    private const val TITLE_SIZE = 15.9
-    private const val SUBTITLE_SIZE = 8.9
-    private const val COMPOSER_SIZE = 7.9
-    private const val COPYRIGHT_SIZE = 6.9
+    /** Text sizes are written to a tenth of a point. */
+    private const val POINT_PRECISION = 10f
 }

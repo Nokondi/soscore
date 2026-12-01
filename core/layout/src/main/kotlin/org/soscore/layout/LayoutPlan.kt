@@ -2,6 +2,7 @@ package org.soscore.layout
 
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
+import org.soscore.model.Barline
 import org.soscore.model.Measure
 import org.soscore.model.Part
 import org.soscore.model.Score
@@ -50,7 +51,25 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions) {
         (if (firstInSystem) 0f else AttributeColumns.changes(0f, contexts(i)).end) +
         measures[i].eventsWidth +
         clefChangesWidth(i) +
+        barlineRoom(i) +
         Engraving.MEASURE_PAD_RIGHT
+
+    /**
+     * The barline ending [part]'s measure [i], or null if the part has no such measure. A part's last measure ends
+     * with a final barline unless the score gives it another kind.
+     */
+    fun endBarline(part: Part, i: Int): Barline? {
+        val m = part.measures.getOrNull(i) ?: return null
+        return if (m.endBarline == Barline.REGULAR && i == part.measures.lastIndex) Barline.FINAL else m.endBarline
+    }
+
+    /** Whether measure [i] starts a repeat in any part. */
+    fun startsRepeat(i: Int): Boolean = parts.any { it.measures.getOrNull(i)?.startRepeat == true }
+
+    /** Room measure [i] needs for its barline and any start-repeat sign, beyond plain barlines. */
+    private fun barlineRoom(i: Int): Float =
+        (parts.mapNotNull { endBarline(it, i) }.maxOfOrNull(Barlines::endRoom) ?: 0f) +
+            if (startsRepeat(i)) Barlines.startRepeatRoom else 0f
 
     /** The top line of each staff, for a line of music whose first staff's top line is at [top]. */
     fun staffTops(top: Float): List<Float> {

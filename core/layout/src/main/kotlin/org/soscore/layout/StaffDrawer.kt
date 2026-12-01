@@ -44,19 +44,4 @@ internal class StaffDrawer(val staffTop: Float, val staff: Int = 0) {
             line(left, y(step), right, y(step), defaults.staffLineThickness)
         }
     }
-
-    /** A barline ending at [x], from the top line of the staff at [topStaff] to the bottom line of [bottomStaff]. */
-    fun barline(x: Float, topStaff: Float, bottomStaff: Float, final: Boolean) {
-        val top = Staff.y(topStaff, Staff.TOP_LINE) - defaults.staffLineThickness / 2
-        val bottom = Staff.y(bottomStaff, Staff.BOTTOM_LINE) + defaults.staffLineThickness / 2
-        val thin = defaults.thinBarlineThickness
-        if (final) {
-            val thick = defaults.thickBarlineThickness
-            line(x - thick / 2, top, x - thick / 2, bottom, thick)
-            val thinX = x - thick - defaults.thinThickBarlineSeparation - thin / 2
-            line(thinX, top, thinX, bottom, thin)
-        } else {
-            line(x - thin / 2, top, x - thin / 2, bottom, thin)
-        }
-    }
 }

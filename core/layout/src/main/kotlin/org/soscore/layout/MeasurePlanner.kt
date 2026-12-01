@@ -95,9 +95,15 @@ internal class RestEventPlan(override val event: RestEvent, override val rightWi
 
 /**
  * Measure [index] across every staff: the [columns] of events that line up, and the staves that hold only a
- * whole rest ([measureRests]), which is centred in the measure instead of taking a column.
+ * whole rest ([measureRests]), which is centred in the measure instead of taking a column. [end] is the length of
+ * the longest staff, in ticks.
  */
-internal class MeasurePlan(val index: Int, val columns: List<Column>, val measureRests: Map<Int, RestEventPlan>) {
+internal class MeasurePlan(
+    val index: Int,
+    val columns: List<Column>,
+    val measureRests: Map<Int, RestEventPlan>,
+    val end: Int,
+) {
     val springTotal: Float = columns.sumOf { it.spring.toDouble() }.toFloat()
     val eventsWidth: Float = columns.sumOf { it.naturalWidth.toDouble() }.toFloat()
 }
@@ -162,6 +168,7 @@ internal object MeasurePlanner {
             val only = events.singleOrNull()
             if (only is RestEvent && only.duration.value == NoteValue.WHOLE) {
                 measureRests[staff] = planRest(only)
+                end = maxOf(end, only.duration.ticks)
                 return@forEachIndexed
             }
             // Accidentals carry through the measure on their own staff only.
@@ -186,7 +193,7 @@ internal object MeasurePlanner {
             val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
             listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
         }
-        return MeasurePlan(index, columns, measureRests)
+        return MeasurePlan(index, columns, measureRests, end)
     }
 
     private fun planNoteEvent(event: NoteEvent, clef: Clef, accidentals: AccidentalState): NoteEventPlan {

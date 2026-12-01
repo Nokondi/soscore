@@ -76,7 +76,7 @@ private val CHECKLIST_HEADER = """
 
     Known differences, not errors:
 
-    - Notes are not beamed, so eighth notes and shorter show flags. Beams come with Phase 2.
+    - Beams follow soscore's automatic beaming, which may group notes differently from the original file.
     - Page layout, fonts and spacing are the other app's own: soscore doesn't export layout.
     - Anything listed as "Not exported (expected)" is outside soscore's v1 notation and is missing on purpose.
 

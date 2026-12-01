@@ -156,7 +156,7 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - **Exit criteria:** in-scope sample files round-trip without losing information, and exported files open cleanly in MuseScore and Finale/Dorico.
 - **Status: met.** All 185 test-suite files round-trip, as plain MusicXML and as `.mxl`. The sample exports (`./gradlew :core:musicxml:exportSamples`, with a checklist) display correctly in MuseScore 4 and Dorico 6.
 - **Known gaps, for later phases:**
-  - The writer doesn't write beams yet, so other apps show flags on eighth notes and shorter. Phase 2's beaming rules will write `<beam>` as well as draw beams, so the file and the screen agree.
+  - Beams: closed in Phase 2. Automatic beaming is drawn and written as `<beam>`, so the file and the screen agree. Beaming in an imported file is replaced by the automatic beaming.
   - The first page's text is written twice: in the header, which soscore reads, and as positioned `<credit>` elements with the page size in `<defaults>`, which other apps lay out from. Without credits, MuseScore 4 shows only the subtitle as the title and Dorico only the title. Credits need positions, because MuseScore piles unpositioned ones in one place. The page size and positions come from `PageFormat` and `TitleBlock` in `:core:model`, which the layout uses too. Copyright is also written as one `<rights>` with a line per notice, because MuseScore 4 keeps only the last of several.
   - A tempo mark with text but no metronome mark ("Allegro" alone) is saved as plain text, because MusicXML only marks text as a tempo when it gives a speed. It looks the same, but it won't set the speed once playback exists.
 
@@ -167,7 +167,7 @@ Steps, in order:
    - A key change at the start of a line isn't announced by a courtesy key signature at the end of the line before, as a clef change is.
    - Directions keep clear of the notes in their own measure only, and text widths are estimated, as the layout has no fonts to measure with.
 3. Ties. **Done.** A tie bows away from the stem (in a chord, upper notes' ties up and lower ones down), is split in two across a line break, and is spoken with its notes ("tied to the next note"). A note tied over a barline shows no accidental, on screen and in MusicXML export, and the next note of that pitch shows it again. Left for later: directions aren't kept clear of ties.
-4. Automatic beaming, drawn and written to MusicXML.
+4. Automatic beaming, drawn and written to MusicXML. **Done.** The rules are in `Beaming` in `:core:model`, shared by the layout and the writer. Notes of an eighth or shorter are beamed within each beat group (quarters in simple time, halves in 2/2, dotted quarters in compound time, 3+2 and 2+2+3 in 5/8 and 7/8, half measures of plain eighths in 4/4); rests and longer notes break beams. Left for later: beams over rests, beams across the middle of 4/4 for sixteenths, and user-set beaming (Phase 3 or later).
 5. Viewer: open a `.musicxml` or `.mxl` file and see its pages, with import warnings readable by TalkBack.
 6. Screenshot tests of the corpus files.
 7. Incremental re-layout and the 50-page, 60fps performance check.

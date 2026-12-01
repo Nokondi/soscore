@@ -102,6 +102,24 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `beams are written as soscore draws them`() {
+        val events = listOf(
+            note(Step.C, 5, Duration(NoteValue.EIGHTH, 1)),
+            note(Step.D, 5, Duration.SIXTEENTH),
+            note(Step.E, 5, Duration.QUARTER),
+        )
+        val m = Measure.singleStaff(id(), events, Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(2, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m)))).toMusicXml()
+        val beams = Regex("""<beam number="(\d)">([a-z ]+)</beam>""").findAll(xml).map {
+            it.groupValues[1] + " " + it.groupValues[2]
+        }.toList()
+        assertEquals(listOf("1 begin", "1 end", "2 backward hook"), beams)
+        // MusicXML puts <beam> after <staff> and before <notations>, in a note's last elements.
+        val notes = xml.split("<note>").drop(1)
+        assertTrue("<beam" !in notes[2], "the quarter note isn't beamed")
+    }
+
+    @Test
     fun `a subtitle without a title stays a subtitle`() {
         val score = Score(ScoreMetadata(subtitle = "Second movement"), emptyList())
         assertEquals(score.metadata, readMusicXml(score.toMusicXml()).score.metadata)

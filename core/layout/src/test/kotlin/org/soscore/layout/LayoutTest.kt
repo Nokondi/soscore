@@ -290,9 +290,10 @@ class ScoreLayouterTest {
     }
 
     @Test
-    fun `eighth notes get flags`() {
+    fun `eighth notes on their own get flags`() {
         val e = Duration.EIGHTH
-        val s = score(measure(note(Step.G, 4, d = e), note(Step.D, 5, d = e), clef = Clef.TREBLE))
+        // Each eighth is alone in its beat, beside a rest, so there's nothing to beam it to.
+        val s = score(measure(note(Step.G, 4, d = e), rest(e), note(Step.D, 5, d = e), rest(e), clef = Clef.TREBLE))
         val page = layouter.layout(s).pages.single()
         assertEquals(1, glyphs(page, Glyph.Flag8thUp).size)
         assertEquals(1, glyphs(page, Glyph.Flag8thDown).size)

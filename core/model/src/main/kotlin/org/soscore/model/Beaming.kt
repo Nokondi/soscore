@@ -1,0 +1,152 @@
+package org.soscore.model
+
+/** How one beam of a note joins its neighbours, as MusicXML names them. */
+enum class BeamType { BEGIN, CONTINUE, END, FORWARD_HOOK, BACKWARD_HOOK }
+
+/**
+ * Automatic beaming: which notes on one staff of a measure are beamed together, and how.
+ *
+ * Notes of an eighth or shorter are beamed within each beat group of the time signature; rests and longer notes
+ * break the beam, and a beam never crosses a beat group. Beat groups are the beat in simple time (a quarter, or a
+ * half in 2/2), a dotted quarter in compound time (6/8, 9/8, 12/8), and 3+2 or 2+...+3 eighths in 5/8 and 7/8. In
+ * 4/4, four plain eighths filling half the measure are beamed as one group, as most engravers do.
+ *
+ * The layout draws these beams and the MusicXML writer writes them, so both agree.
+ */
+object Beaming {
+
+    /**
+     * The beamed groups among [events], one staff of a measure in [time], as lists of indices into [events]. Each
+     * group has at least two notes. A [pickup] measure's events end where a full measure would, so its beats line
+     * up with the measures after it.
+     */
+    fun groups(events: List<Event>, time: TimeSignature, pickup: Boolean = false): List<List<Int>> {
+        val total = events.sumOf { it.duration.ticks }
+        val boundaries = boundaries(time)
+        var t = if (pickup) (time.measureTicks - total).coerceAtLeast(0) else 0
+        val groups = mutableListOf<List<Int>>()
+        var run = mutableListOf<Int>()
+        var runGroup = -1
+        fun close() {
+            if (run.size >= 2) groups += run
+            run = mutableListOf()
+        }
+        events.forEachIndexed { i, event ->
+            val start = t
+            t += event.duration.ticks
+            val group = groupOf(start, boundaries)
+            val beamable = event is NoteEvent && event.duration.value.ticks <= NoteValue.EIGHTH.ticks &&
+                groupOf(t - 1, boundaries) == group
+            if (!beamable || group != runGroup) close()
+            if (beamable) {
+                run += i
+                runGroup = group
+            } else {
+                runGroup = -1
+            }
+        }
+        close()
+        return mergeHalves(groups, events, time, pickup)
+    }
+
+    /**
+     * Each note's beams in [group] (the events of one beamed group, in order), from the main beam out: one for an
+     * eighth, two for a sixteenth, three for a thirty-second. A beam a note shares with neither neighbour is a
+     * hook, pointing into the group.
+     */
+    fun beams(group: List<Event>): List<List<BeamType>> {
+        val levels = group.map { levels(it.duration.value) }
+        return group.indices.map { i ->
+            (1..levels[i]).map { level ->
+                val before = i > 0 && levels[i - 1] >= level
+                val after = i < group.lastIndex && levels[i + 1] >= level
+                when {
+                    before && after -> BeamType.CONTINUE
+                    before -> BeamType.END
+                    after -> BeamType.BEGIN
+                    i == 0 -> BeamType.FORWARD_HOOK
+                    else -> BeamType.BACKWARD_HOOK
+                }
+            }
+        }
+    }
+
+    /** How many beams a note of [value] has: one for an eighth, and one more for each halving after it. */
+    private fun levels(value: NoteValue): Int =
+        generateSequence(NoteValue.EIGHTH.ticks) { it / 2 }.takeWhile { it >= value.ticks }.count()
+
+    /** Where each beat group of a measure in [time] ends, in ticks from its start. */
+    private fun boundaries(time: TimeSignature): List<Int> {
+        val unit = NoteValue.WHOLE.ticks / time.beatType
+        val eighth = NoteValue.EIGHTH.ticks
+        val two = 2 * eighth
+        val three = EIGHTHS_PER_BEAT_IN_COMPOUND * eighth
+        val lengths: List<Int> = when {
+            time.beatType == EIGHTHS && time.beats % EIGHTHS_PER_BEAT_IN_COMPOUND == 0 ->
+                List(time.beats / EIGHTHS_PER_BEAT_IN_COMPOUND) { three }
+
+            time.beatType == EIGHTHS && time.beats == FIVE -> listOf(three, two)
+
+            time.beatType == EIGHTHS && time.beats % 2 == 1 ->
+                List((time.beats / 2 - 1).coerceAtLeast(0)) { two } + three
+
+            time.beatType == EIGHTHS -> List(time.beats / 2) { two }
+
+            time.beatType > EIGHTHS -> List((time.measureTicks / NoteValue.QUARTER.ticks).coerceAtLeast(1)) {
+                NoteValue.QUARTER.ticks
+            }
+
+            else -> List(time.beats) { unit }
+        }
+        return lengths.runningReduce(Int::plus)
+    }
+
+    /** The beat group [tick] falls in; past the end of the measure, groups go on at the last group's length. */
+    private fun groupOf(tick: Int, boundaries: List<Int>): Int {
+        val inside = boundaries.indexOfFirst { tick < it }
+        if (inside >= 0) return inside
+        val last = boundaries.last() - (boundaries.getOrNull(boundaries.lastIndex - 1) ?: 0)
+        return boundaries.size + (tick - boundaries.last()) / last.coerceAtLeast(1)
+    }
+
+    /** In 4/4, two beamed beats that are exactly four plain eighths filling half the measure become one group. */
+    private fun mergeHalves(
+        groups: List<List<Int>>,
+        events: List<Event>,
+        time: TimeSignature,
+        pickup: Boolean,
+    ): List<List<Int>> {
+        if (pickup || (time != TimeSignature.FOUR_FOUR && time != COMMON)) return groups
+        val result = mutableListOf<List<Int>>()
+        var i = 0
+        while (i < groups.size) {
+            val a = groups[i]
+            val b = groups.getOrNull(i + 1)
+            val merged = b?.let { a + it }
+            if (merged != null && isHalfOfEighths(merged, events)) {
+                result += merged
+                i += 2
+            } else {
+                result += a
+                i++
+            }
+        }
+        return result
+    }
+
+    /** Whether [group] is four plain eighths in a row, starting on beat 1 or beat 3 of a 4/4 measure. */
+    private fun isHalfOfEighths(group: List<Int>, events: List<Event>): Boolean {
+        val consecutive = group.zipWithNext().all { (x, y) -> y == x + 1 }
+        val eighths = group.size == EIGHTHS_PER_HALF && group.all { events[it].duration == Duration.EIGHTH }
+        val start = events.take(group.first()).sumOf { it.duration.ticks }
+        return consecutive && eighths && start % NoteValue.HALF.ticks == 0
+    }
+
+    private const val EIGHTHS = 8
+    private const val FIVE = 5
+
+    /** Compound time (6/8, 9/8, 12/8) beats in dotted quarters: three eighths each. */
+    private const val EIGHTHS_PER_BEAT_IN_COMPOUND = 3
+    private const val EIGHTHS_PER_HALF = 4
+    private val COMMON = TimeSignature(4, 4, TimeSymbol.COMMON)
+}

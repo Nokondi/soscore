@@ -10,8 +10,8 @@ import org.xmlpull.v1.XmlPullParserFactory
  * Everything in the model is written, and reading the file back with [MusicXmlReader] gives the same score
  * (apart from element identities), with one exception: a tempo mark with text but no metronome mark is
  * written as plain text, because MusicXML can only mark text as a tempo by giving its speed.
- * Accidentals are written where soscore draws them. Beams are not written yet: they come with Phase 2's
- * beaming rules, and until then other apps show flags.
+ * Accidentals and beams are written as soscore draws them ([org.soscore.model.AccidentalState],
+ * [org.soscore.model.Beaming]), so other apps show the same.
  */
 class MusicXmlWriter {
 

@@ -105,13 +105,20 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             val width = Bravura.metrics(NotationRules.restGlyph(rest.event.duration.value)).width
             d.rest(rest, (g.contentLeft + g.contentRight - width) / 2)
         }
+        // Beams first: they decide where their notes' stems end.
+        val columnOf = measure.columns.withIndex()
+            .flatMap { (c, column) -> column.entries.map { it.plan.event.id to c } }
+            .toMap()
+        val stemEnds = measure.beams.filter { it.staff == s }
+            .flatMap { group -> d.beams(group, group.events.map { g.columnX[columnOf.getValue(it.event.id)] }).entries }
+            .associate { it.key to it.value }
         val starts = mutableListOf<Int>()
         measure.columns.forEachIndexed { c, column ->
             starts += if (c == 0) begin else d.hits.size
             for (entry in column.entries) {
                 if (entry.staff != s) continue
                 when (val p = entry.plan) {
-                    is NoteEventPlan -> d.noteEvent(p, g.columnX[c])
+                    is NoteEventPlan -> d.noteEvent(p, g.columnX[c], stemEnds[p.event.id])
                     is RestEventPlan -> d.rest(p, g.columnX[c])
                 }
             }

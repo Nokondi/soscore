@@ -3,6 +3,8 @@ package org.soscore.layout
 import kotlin.math.abs
 import org.soscore.layout.smufl.Bravura
 import org.soscore.model.AccidentalState
+import org.soscore.model.BeamType
+import org.soscore.model.Beaming
 import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.Event
@@ -82,6 +84,8 @@ internal class NoteEventPlan(
     val stemUp: Boolean,
     override val leftWidth: Float,
     override val rightWidth: Float,
+    /** Whether the note is beamed to its neighbours, so its stem reaches the beam and it has no flag. */
+    val beamed: Boolean = false,
 ) : EventPlan {
     val hasStem: Boolean get() = event.duration.value != NoteValue.WHOLE
 
@@ -89,6 +93,17 @@ internal class NoteEventPlan(
     val displacedLeft: Boolean get() = notes.any { it.displaced } && hasStem && !stemUp
     val displacedRight: Boolean get() = notes.any { it.displaced } && !displacedLeft
 }
+
+/**
+ * A beamed group on staff [staff] (counted down the whole score): its notes in order, their shared stem direction,
+ * and each note's beams from the main beam out ([beams]).
+ */
+internal class BeamGroupPlan(
+    val staff: Int,
+    val events: List<NoteEventPlan>,
+    val stemUp: Boolean,
+    val beams: List<List<BeamType>>,
+)
 
 internal class RestEventPlan(override val event: RestEvent, override val rightWidth: Float) : EventPlan {
     override val leftWidth: Float get() = 0f
@@ -104,6 +119,8 @@ internal class MeasurePlan(
     val columns: List<Column>,
     val measureRests: Map<Int, RestEventPlan>,
     val end: Int,
+    /** The beamed groups on every staff. */
+    val beams: List<BeamGroupPlan> = emptyList(),
 ) {
     val springTotal: Float = columns.sumOf { it.spring.toDouble() }.toFloat()
     val eventsWidth: Float = columns.sumOf { it.naturalWidth.toDouble() }.toFloat()
@@ -168,6 +185,7 @@ internal object MeasurePlanner {
     fun plan(index: Int, staves: List<StaffInput>): MeasurePlan {
         val starts = sortedMapOf<Int, MutableList<ColumnEntry>>()
         val measureRests = mutableMapOf<Int, RestEventPlan>()
+        val beams = mutableListOf<BeamGroupPlan>()
         var end = 0
         staves.forEachIndexed { staff, input ->
             val ctx = input.ctx ?: return@forEachIndexed
@@ -181,18 +199,30 @@ internal object MeasurePlanner {
             }
             // Accidentals carry through the measure on their own staff only.
             val accidentals = AccidentalState(ctx.key)
+            // A beamed group shares one stem direction, chosen from all its notes.
+            val groups = Beaming.groups(events, ctx.time, pickup = input.measure?.pickup == true)
+            val groupStemUp = groups.flatMap { group ->
+                val steps = group.flatMap { i -> (events[i] as NoteEvent).notes.map { ctx.clef.staffStep(it.pitch) } }
+                val up = NotationRules.stemUp(steps)
+                group.map { it to up }
+            }.toMap()
             var tiedIn = input.tiedIn
             var t = 0
-            for (event in events) {
+            val plans = events.mapIndexed { i, event ->
                 val plan = when (event) {
-                    is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals, tiedIn)
+                    is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals, tiedIn, groupStemUp[i])
                     is RestEvent -> planRest(event)
                 }
                 tiedIn = (event as? NoteEvent)?.tiedPitches().orEmpty()
                 starts.getOrPut(t) { mutableListOf() } += ColumnEntry(staff, plan)
                 t += event.duration.ticks
+                plan
             }
             end = maxOf(end, t)
+            for (group in groups) {
+                val members = group.map { plans[it] as NoteEventPlan }
+                beams += BeamGroupPlan(staff, members, members.first().stemUp, Beaming.beams(group.map { events[it] }))
+            }
         }
         val times = starts.keys.toList()
         val columns = times.mapIndexed { i, start ->
@@ -203,7 +233,7 @@ internal object MeasurePlanner {
             val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
             listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
         }
-        return MeasurePlan(index, columns, measureRests, end)
+        return MeasurePlan(index, columns, measureRests, end, beams)
     }
 
     private fun planNoteEvent(
@@ -211,19 +241,21 @@ internal object MeasurePlanner {
         clef: Clef,
         accidentals: AccidentalState,
         tiedIn: Set<Pitch>,
+        /** The stem direction of the note's beamed group, or null if it isn't beamed. */
+        beamStemUp: Boolean?,
     ): NoteEventPlan {
         val notes = event.notes.mapIndexed { i, n ->
             NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch, tiedOver = n.pitch in tiedIn))
         }
         val hasStem = event.duration.value != NoteValue.WHOLE
-        val stemUp = NotationRules.stemUp(notes.map { it.staffStep })
+        val stemUp = beamStemUp ?: NotationRules.stemUp(notes.map { it.staffStep })
         displaceSeconds(notes, headsUpward = stemUp || !hasStem)
         val accidentalColumns = assignAccidentalColumns(notes)
 
         val anyDisplaced = notes.any { it.displaced }
         val displacedLeft = anyDisplaced && hasStem && !stemUp
         val displacedRight = anyDisplaced && !displacedLeft
-        val flag = if (hasStem) NotationRules.flagGlyph(event.duration.value, stemUp) else null
+        val flag = if (hasStem && beamStemUp == null) NotationRules.flagGlyph(event.duration.value, stemUp) else null
         val accidentalsWidth = if (accidentalColumns > 0) {
             accidentalColumns * Engraving.ACCIDENTAL_COLUMN_WIDTH + Engraving.ACCIDENTAL_GAP
         } else {
@@ -234,7 +266,7 @@ internal object MeasurePlanner {
             Engraving.dotsWidth(event.duration.dots) +
             (if (flag != null && stemUp) Bravura.metrics(flag).width else 0f) +
             Engraving.EVENT_RIGHT_CLEARANCE
-        return NoteEventPlan(event, notes, stemUp, left, right)
+        return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null)
     }
 
     /**

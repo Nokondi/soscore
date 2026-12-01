@@ -1,6 +1,8 @@
 package org.soscore.musicxml
 
 import org.soscore.model.AccidentalState
+import org.soscore.model.BeamType
+import org.soscore.model.Beaming
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
@@ -19,8 +21,12 @@ internal object StaffWriting {
     fun write(xml: Xml, p: PartWriter, m: Measure, s: Int, events: List<Event>): Int {
         val directions = m.directions.filter { it.staff == s }.toMutableList()
         val accidentals = AccidentalState(p.key)
+        // Each beamed note's beams, by event, worked out as the layout does.
+        val beams = Beaming.groups(events, p.time, m.pickup)
+            .flatMap { group -> group.zip(Beaming.beams(group.map { events[it] })) }
+            .toMap()
         var position = 0
-        for (event in events) {
+        for ((index, event) in events.withIndex()) {
             val length = p.length(event)
             // Directions from here until the next event go before this one, offset into it if need be.
             val (now, later) = directions.partition { it.offset < position + length }
@@ -28,7 +34,7 @@ internal object StaffWriting {
             directions.retainAll(later)
             when (event) {
                 is RestEvent -> xml.rest(p, event, s, length)
-                is NoteEvent -> xml.notes(p, event, s, accidentals)
+                is NoteEvent -> xml.notes(p, event, s, accidentals, beams[index].orEmpty())
             }
             position += length
         }
@@ -45,7 +51,13 @@ internal object StaffWriting {
         p.tiedIn[s].clear()
     }
 
-    private fun Xml.notes(p: PartWriter, event: NoteEvent, s: Int, accidentals: AccidentalState) {
+    private fun Xml.notes(
+        p: PartWriter,
+        event: NoteEvent,
+        s: Int,
+        accidentals: AccidentalState,
+        beams: List<BeamType>,
+    ) {
         val tiedIn = p.tiedIn[s].toSet()
         event.notes.forEachIndexed { i, note ->
             note(
@@ -56,6 +68,8 @@ internal object StaffWriting {
                 chord = i > 0,
                 tieStop = note.pitch in tiedIn,
                 accidentals.accidentalFor(note.pitch, tiedOver = note.pitch in tiedIn),
+                // Beams go on a chord's first note only.
+                if (i == 0) beams else emptyList(),
             )
         }
         p.tiedIn[s].clear()
@@ -71,6 +85,7 @@ internal object StaffWriting {
         chord: Boolean,
         tieStop: Boolean,
         accidental: Int?,
+        beams: List<BeamType>,
     ) =
         tag("note") {
             if (chord) tag("chord")
@@ -86,6 +101,7 @@ internal object StaffWriting {
             durationType(event.duration)
             accidental?.let { text("accidental", ACCIDENTALS.getValue(it)) }
             if (p.part.staves > 1) text("staff", s + 1)
+            beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
             if (tieStop || note.tiedToNext) {
                 tag("notations") {
                     if (tieStop) tag("tied", "type" to "stop")
@@ -158,5 +174,13 @@ internal object StaffWriting {
         Pitch.NATURAL to "natural",
         Pitch.SHARP to "sharp",
         Pitch.DOUBLE_SHARP to "double-sharp",
+    )
+
+    private val BEAM_TYPES = mapOf(
+        BeamType.BEGIN to "begin",
+        BeamType.CONTINUE to "continue",
+        BeamType.END to "end",
+        BeamType.FORWARD_HOOK to "forward hook",
+        BeamType.BACKWARD_HOOK to "backward hook",
     )
 }

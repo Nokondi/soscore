@@ -6,12 +6,15 @@ import org.soscore.model.NoteValue
 
 private val DOT_WIDTH = Bravura.metrics(Glyph.AugmentationDot).width
 
-/** Draws a note or chord whose main notehead column starts at [x]. */
-internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float) {
+/**
+ * Draws a note or chord whose main notehead column starts at [x]. A beamed note's stem ends at [stemEnd], on its
+ * beam; others get a stem of the usual length, and a flag if they need one.
+ */
+internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float, stemEnd: Float? = null) {
     val head = NotationRules.noteheadGlyph(plan.event.duration.value)
     // Bottom to top, which is also the order keyboard and screen-reader navigation visit them.
     for (n in plan.notes.sortedBy { it.staffStep }) note(plan, n, head, x)
-    if (plan.hasStem) stemAndFlag(plan, x, head)
+    if (plan.hasStem) stemAndFlag(plan, x, head, stemEnd)
 }
 
 internal fun StaffDrawer.rest(plan: RestEventPlan, x: Float) {
@@ -70,20 +73,20 @@ private fun StaffDrawer.dots(count: Int, x: Float, step: Int, owner: ElementRef)
     }
 }
 
-private fun StaffDrawer.stemAndFlag(plan: NoteEventPlan, x: Float, head: Glyph) {
+private fun StaffDrawer.stemAndFlag(plan: NoteEventPlan, x: Float, head: Glyph, stemEnd: Float?) {
     val owner = ElementRef.EventRef(plan.event.id)
     val m = Bravura.metrics(head)
     val t = defaults.stemThickness
     val top = y(plan.notes.maxOf { it.staffStep })
     val bottom = y(plan.notes.minOf { it.staffStep })
     val middle = y(Staff.MIDDLE_LINE)
-    val flag = NotationRules.flagGlyph(plan.event.duration.value, plan.stemUp)
+    val flag = if (plan.beamed) null else NotationRules.flagGlyph(plan.event.duration.value, plan.stemUp)
 
-    // Stems are normally STEM_LENGTH long, but always reach the middle line.
+    // Stems are normally STEM_LENGTH long, but always reach the middle line; a beamed stem reaches its beam.
     val anchor = m.anchor(if (plan.stemUp) "stemUpSE" else "stemDownNW")
-    val stemX = if (plan.stemUp) x + anchor.x - t / 2 else x + anchor.x + t / 2
+    val stemX = stemX(plan, x)
     val startY = (if (plan.stemUp) bottom else top) - anchor.y
-    val endY = if (plan.stemUp) {
+    val endY = stemEnd ?: if (plan.stemUp) {
         minOf(top - Engraving.STEM_LENGTH, middle)
     } else {
         maxOf(bottom + Engraving.STEM_LENGTH, middle)

@@ -109,20 +109,3 @@ internal object NotationRules {
     private const val MIN_SPACING = 1.2f
     private const val SPACING_PER_SQRT_QUARTER = 2.0f
 }
-
-/**
- * Tracks which accidentals are in force within one measure, to decide which notes
- * need a written accidental. An accidental applies to the same staff position
- * until the end of the measure.
- */
-internal class AccidentalState(private val key: KeySignature) {
-    private val inForce = HashMap<Int, Int>()
-
-    /** The accidental to write for [pitch], or null if none is needed. Updates the state. */
-    fun accidentalFor(pitch: Pitch): Int? {
-        val current = inForce[pitch.diatonicIndex] ?: key.alterFor(pitch.step)
-        if (current == pitch.alter) return null
-        inForce[pitch.diatonicIndex] = pitch.alter
-        return pitch.alter
-    }
-}

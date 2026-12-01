@@ -116,7 +116,7 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
             pickup = pickup,
             startRepeat = startRepeat,
             endBarline = endBarline,
-            directions = directions.filter { it.staff < staves }.sortedBy { it.offset },
+            directions = directions.filter { it.staff < staves }.sortedWith(compareBy({ it.offset }, { it.staff })),
         )
     }
 

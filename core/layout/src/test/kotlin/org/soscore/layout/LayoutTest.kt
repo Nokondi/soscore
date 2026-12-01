@@ -38,31 +38,6 @@ private fun measure(vararg events: Event, clef: Clef? = null, key: KeySignature?
 private fun score(vararg measures: Measure, title: String = "") =
     Score(ScoreMetadata(title = title), listOf(Part(id(), "Piano", measures.toList())))
 
-class AccidentalStateTest {
-    @Test
-    fun `notes in the key need no accidental`() {
-        val s = AccidentalState(KeySignature(2))
-        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertNull(s.accidentalFor(Pitch(Step.G, 4)))
-    }
-
-    @Test
-    fun `accidentals carry through the measure and are cancelled by naturals`() {
-        val s = AccidentalState(KeySignature.C_MAJOR)
-        assertEquals(1, s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertEquals(0, s.accidentalFor(Pitch(Step.F, 4)))
-        // A different octave is a different staff position.
-        assertNull(s.accidentalFor(Pitch(Step.F, 5)))
-    }
-
-    @Test
-    fun `leaving the key needs a natural`() {
-        val s = AccidentalState(KeySignature(-1))
-        assertEquals(0, s.accidentalFor(Pitch(Step.B, 4)))
-    }
-}
-
 class NotationRulesTest {
     @Test
     fun `stem direction follows the middle line`() {

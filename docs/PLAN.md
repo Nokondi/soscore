@@ -153,10 +153,14 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - MusicXML 4.0 `score-partwise` reader and writer, plus `.mxl` container support. Convert `score-timewise` on import.
 - Round-trip test corpus: the official MusicXML sample files and the LilyPond MusicXML test suite. Each test checks that parse → write → parse produces an equivalent model.
 - **Exit criteria:** in-scope sample files round-trip without losing information, and exported files open cleanly in MuseScore and Finale/Dorico.
+- **Known gaps, for later phases:**
+  - The writer doesn't write beams yet, so other apps show flags on eighth notes and shorter. Phase 2's beaming rules will write `<beam>` as well as draw beams, so the file and the screen agree.
+  - A tempo mark with text but no metronome mark ("Allegro" alone) is saved as plain text, because MusicXML only marks text as a tempo when it gives a speed. It looks the same, but it won't set the speed once playback exists.
 
 ### Phase 2 — Layout & read-only viewer (≈4 weeks)
 - Horizontal spacing (duration-proportional), system breaking, page breaking.
 - Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
+- Automatic beaming, drawn and written to MusicXML as `<beam>` (see Phase 1's known gaps).
 - Draw what the Phase 1 model holds but Phase 0 layout ignores: the second staff of a grand staff, barline types and repeats, dynamics, text and tempo marks. Each gets a spoken description ("forte, beat 1, measure 4"; "repeat sign, end of measure 8"), a place in the reading order, and a hit target.
 - Viewer screen: open file → see engraved pages, zoom and pan.
 - Incremental re-layout: only re-lay out the systems an edit affects, so editing stays smooth.

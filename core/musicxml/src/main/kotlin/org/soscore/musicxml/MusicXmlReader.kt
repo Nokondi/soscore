@@ -103,8 +103,8 @@ class MusicXmlReader(private val newId: () -> ElementId = ElementId::random) {
          * title when there isn't.
          */
         fun metadata(): ScoreMetadata {
-            val title = workTitle.orEmpty().ifEmpty { movementTitle.orEmpty() }
-            val subtitle = if (workTitle.isNullOrEmpty()) "" else movementTitle.orEmpty()
+            val title = workTitle ?: movementTitle.orEmpty()
+            val subtitle = if (workTitle == null) "" else movementTitle.orEmpty()
             return ScoreMetadata(
                 title = title,
                 subtitle = subtitle,

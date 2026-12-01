@@ -2,6 +2,7 @@ package org.soscore.layout
 
 import kotlin.math.abs
 import org.soscore.layout.smufl.Bravura
+import org.soscore.model.AccidentalState
 import org.soscore.model.Clef
 import org.soscore.model.Event
 import org.soscore.model.KeySignature

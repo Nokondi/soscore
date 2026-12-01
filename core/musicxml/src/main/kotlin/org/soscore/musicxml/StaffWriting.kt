@@ -1,0 +1,162 @@
+package org.soscore.musicxml
+
+import org.soscore.model.AccidentalState
+import org.soscore.model.Direction
+import org.soscore.model.DirectionContent
+import org.soscore.model.Duration
+import org.soscore.model.Event
+import org.soscore.model.Measure
+import org.soscore.model.Note
+import org.soscore.model.NoteEvent
+import org.soscore.model.Pitch
+import org.soscore.model.Placement
+import org.soscore.model.RestEvent
+
+/** Writes one staff of one measure: its notes and rests, with its directions placed among them. */
+internal object StaffWriting {
+
+    /** Writes staff [s] of [m]. Returns how long it is, in ticks. */
+    fun write(xml: Xml, p: PartWriter, m: Measure, s: Int, events: List<Event>): Int {
+        val directions = m.directions.filter { it.staff == s }.toMutableList()
+        val accidentals = AccidentalState(p.key)
+        var position = 0
+        for (event in events) {
+            val length = p.length(event)
+            // Directions from here until the next event go before this one, offset into it if need be.
+            val (now, later) = directions.partition { it.offset < position + length }
+            now.forEach { xml.direction(p, it, it.offset - position) }
+            directions.retainAll(later)
+            when (event) {
+                is RestEvent -> xml.rest(p, event, s, length)
+                is NoteEvent -> xml.notes(p, event, s, accidentals)
+            }
+            position += length
+        }
+        directions.forEach { xml.direction(p, it, it.offset - position) }
+        return position
+    }
+
+    private fun Xml.rest(p: PartWriter, rest: RestEvent, s: Int, length: Int) = tag("note") {
+        tag("rest", "measure" to if (rest.fullMeasure) "yes" else null)
+        text("duration", p.units(length))
+        text("voice", voice(s))
+        durationType(rest.duration)
+        if (p.part.staves > 1) text("staff", s + 1)
+        p.tiedIn[s].clear()
+    }
+
+    private fun Xml.notes(p: PartWriter, event: NoteEvent, s: Int, accidentals: AccidentalState) {
+        val tiedIn = p.tiedIn[s].toSet()
+        event.notes.forEachIndexed { i, note ->
+            note(
+                p,
+                event,
+                note,
+                s,
+                chord = i > 0,
+                tieStop = note.pitch in tiedIn,
+                accidentals.accidentalFor(note.pitch),
+            )
+        }
+        p.tiedIn[s].clear()
+        p.tiedIn[s] += event.notes.filter { it.tiedToNext }.map { it.pitch }
+    }
+
+    @Suppress("LongParameterList") // One note's facts; a holder class would only rename them.
+    private fun Xml.note(
+        p: PartWriter,
+        event: NoteEvent,
+        note: Note,
+        s: Int,
+        chord: Boolean,
+        tieStop: Boolean,
+        accidental: Int?,
+    ) =
+        tag("note") {
+            if (chord) tag("chord")
+            tag("pitch") {
+                text("step", note.pitch.step.name)
+                if (note.pitch.alter != 0) text("alter", note.pitch.alter)
+                text("octave", note.pitch.octave)
+            }
+            text("duration", p.units(event.duration.ticks))
+            if (tieStop) tag("tie", "type" to "stop")
+            if (note.tiedToNext) tag("tie", "type" to "start")
+            text("voice", voice(s))
+            durationType(event.duration)
+            accidental?.let { text("accidental", ACCIDENTALS.getValue(it)) }
+            if (p.part.staves > 1) text("staff", s + 1)
+            if (tieStop || note.tiedToNext) {
+                tag("notations") {
+                    if (tieStop) tag("tied", "type" to "stop")
+                    if (note.tiedToNext) tag("tied", "type" to "start")
+                }
+            }
+        }
+
+    private fun Xml.durationType(d: Duration) {
+        text("type", TYPES.getValue(d.value))
+        repeat(d.dots) { tag("dot") }
+    }
+
+    private fun Xml.direction(p: PartWriter, d: Direction, offset: Int) {
+        val placement = when (d.placement) {
+            Placement.ABOVE -> "above"
+            Placement.BELOW -> "below"
+            null -> null
+        }
+        tag("direction", "placement" to placement) {
+            when (val c = d.content) {
+                is DirectionContent.Dynamic -> tag("direction-type") {
+                    tag("dynamics") { tag(c.mark.name.lowercase()) }
+                }
+
+                is DirectionContent.Text -> tag("direction-type") { text("words", c.text) }
+
+                is DirectionContent.Tempo -> tempo(c)
+            }
+            if (offset != 0) text("offset", p.units(offset))
+            if (p.part.staves > 1) text("staff", d.staff + 1)
+            (d.content as? DirectionContent.Tempo)?.let { t -> soundTempo(t)?.let { tag("sound", "tempo" to it) } }
+        }
+    }
+
+    private fun Xml.tempo(t: DirectionContent.Tempo) {
+        if (t.text.isNotEmpty()) tag("direction-type") { text("words", t.text) }
+        val beat = t.beat ?: return
+        tag("direction-type") {
+            tag("metronome") {
+                text("beat-unit", TYPES.getValue(beat.value))
+                repeat(beat.dots) { tag("beat-unit-dot") }
+                text("per-minute", t.perMinute ?: return@tag)
+            }
+        }
+    }
+
+    /** Playback speed in quarter notes per minute, as `<sound tempo>` wants it; null without a metronome mark. */
+    private fun soundTempo(t: DirectionContent.Tempo): String? {
+        val beat = t.beat ?: return null
+        val perMinute = t.perMinute ?: return null
+        val quarters = perMinute.toDouble() * beat.ticks / Duration.TICKS_PER_QUARTER
+        return if (quarters % 1.0 ==
+            0.0
+        ) {
+            quarters.toInt().toString()
+        } else {
+            "%.2f".format(java.util.Locale.ROOT, quarters)
+        }
+    }
+
+    /** First voice on staff 1, voice 5 on staff 2, as other notation apps number them. */
+    private fun voice(staff: Int) = if (staff == 0) "1" else "5"
+
+    private val TYPES = NoteReading.NOTE_TYPES.entries.associate { (name, value) -> value to name }
+
+    private val ACCIDENTALS = mapOf(
+        Pitch.DOUBLE_FLAT to "flat-flat",
+        Pitch.FLAT to "flat",
+        Pitch.NATURAL to "natural",
+        Pitch.SHARP to "sharp",
+        Pitch.DOUBLE_SHARP to "double-sharp",
+    )
+}

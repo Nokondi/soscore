@@ -169,7 +169,7 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         if (measure.isFullMeasureRest) {
             // A whole-measure rest is centred in the measure.
             val rest = measure.events[0] as RestEventPlan
-            val width = maxOf(rest.spring, rest.rightWidth) * stretch
+            val width = rest.justifiedRight(stretch)
             d.rest(rest, x + (width - Bravura.metrics(Glyph.RestWhole).width) / 2)
             x += width
         } else {
@@ -179,7 +179,7 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
                     is NoteEventPlan -> d.noteEvent(ev, x)
                     is RestEventPlan -> d.rest(ev, x)
                 }
-                x += maxOf(ev.spring * stretch, ev.rightWidth)
+                x += ev.justifiedRight(stretch)
             }
         }
         return x + Engraving.MEASURE_PAD_RIGHT

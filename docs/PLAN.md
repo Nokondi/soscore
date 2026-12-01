@@ -91,7 +91,7 @@ The user switches between two modes with a toggle in the top bar (`Ctrl+E` on a 
 - Pick a symbol in the palette (a note duration, rest, clef, key or time signature, barline, dynamic), then tap the page to place it. For notes, vertical position sets the pitch.
 - A ghost symbol follows the finger or stylus and snaps to staff lines/spaces and rhythmic positions, so the user sees where it will land before lifting.
 - Tapping on top of an existing note at a different pitch adds that pitch to it as a chord.
-- **Without touch:** an input cursor marks where the next symbol goes. `←/→` move it between rhythmic positions, `↑/↓` move it by staff step, and the status line announces its pitch and measure ("F 5, beat 3, measure 8"). The same moves are accessibility actions on the score ("Move cursor up", "Next position"), so TalkBack and Switch Access users can place symbols at empty positions, not only on existing ones.
+- **Without touch:** an input cursor marks where the next symbol goes. `←/→` move it between rhythmic positions, `↑/↓` move it by staff step, and the status line announces its pitch and measure ("F 5, beat 3, measure 8"). The pitch is the one the note would sound, taking the key signature and earlier accidentals in the measure into account: in D major the F line is "F sharp 5", not "F 5". The same moves are accessibility actions on the score ("Move cursor up", "Next position"), so TalkBack and Switch Access users can place symbols at empty positions, not only on existing ones.
 - Placing a symbol that makes a measure too long moves the extra notes into the next measure (see Phase 3).
 
 **Edit mode** moves and changes symbols that are already on the page:

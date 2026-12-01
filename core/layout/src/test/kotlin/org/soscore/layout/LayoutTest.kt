@@ -231,6 +231,18 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `lines of sixteenths and whole rests still end at the right margin`() {
+        // A sixteenth's flag and head need more room than its spring, which used to swallow the stretch.
+        val sixteenths = { measure(*Array(16) { note(Step.G, 4, d = Duration.SIXTEENTH) }) }
+        val measures = (1..12).flatMap { listOf(sixteenths(), sixteenths(), measure(rest(Duration.WHOLE))) }
+        val first = measures[0].copy(clef = Clef.TREBLE, time = TimeSignature(4, 4))
+        val systems = layouter.layout(score(first, *measures.drop(1).toTypedArray())).pages.flatMap { it.systems }
+        assertTrue(systems.size > 1)
+        val opts = LayoutOptions()
+        for (sys in systems.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, sys.right, 0.01f)
+    }
+
+    @Test
     fun `tapping a notehead hits that note`() {
         val target = note(Step.B, 4)
         val s = score(measure(note(Step.G, 4), target, rest(Duration.HALF), clef = Clef.TREBLE))

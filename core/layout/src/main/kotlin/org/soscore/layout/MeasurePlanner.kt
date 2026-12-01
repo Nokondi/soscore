@@ -50,6 +50,15 @@ internal sealed interface EventPlan {
     val spring: Float
 
     val naturalWidth: Float get() = leftWidth + maxOf(spring, rightWidth)
+
+    /**
+     * Space right of the note column once the line is justified: the natural space plus this event's share of the
+     * line's extra space (`spring * (stretch - 1)`). This matches how the stretch factor is worked out, so a
+     * justified line ends exactly at the margin even when [rightWidth] is wider than [spring], as for short notes.
+     * It never shrinks below [rightWidth], so a line too full for the page can't make symbols overlap.
+     */
+    fun justifiedRight(stretch: Float): Float =
+        (maxOf(spring, rightWidth) + spring * (stretch - 1f)).coerceAtLeast(rightWidth)
 }
 
 internal class NoteEventPlan(

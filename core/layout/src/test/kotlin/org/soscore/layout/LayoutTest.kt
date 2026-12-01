@@ -13,6 +13,7 @@ import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.Event
+import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.Note
@@ -33,34 +34,9 @@ private fun note(step: Step, octave: Int, alter: Int = 0, d: Duration = Duration
 private fun chord(vararg pitches: Pitch, d: Duration = Duration.QUARTER) = NoteEvent(id(), pitches.map { Note(it) }, d)
 private fun rest(d: Duration = Duration.QUARTER) = RestEvent(id(), d)
 private fun measure(vararg events: Event, clef: Clef? = null, key: KeySignature? = null, time: TimeSignature? = null) =
-    Measure(id(), events.toList(), clef, key, time)
+    Measure.singleStaff(id(), events.toList(), clef, key, time)
 private fun score(vararg measures: Measure, title: String = "") =
     Score(ScoreMetadata(title = title), listOf(Part(id(), "Piano", measures.toList())))
-
-class AccidentalStateTest {
-    @Test
-    fun `notes in the key need no accidental`() {
-        val s = AccidentalState(KeySignature(2))
-        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertNull(s.accidentalFor(Pitch(Step.G, 4)))
-    }
-
-    @Test
-    fun `accidentals carry through the measure and are cancelled by naturals`() {
-        val s = AccidentalState(KeySignature.C_MAJOR)
-        assertEquals(1, s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertNull(s.accidentalFor(Pitch(Step.F, 4, 1)))
-        assertEquals(0, s.accidentalFor(Pitch(Step.F, 4)))
-        // A different octave is a different staff position.
-        assertNull(s.accidentalFor(Pitch(Step.F, 5)))
-    }
-
-    @Test
-    fun `leaving the key needs a natural`() {
-        val s = AccidentalState(KeySignature(-1))
-        assertEquals(0, s.accidentalFor(Pitch(Step.B, 4)))
-    }
-}
 
 class NotationRulesTest {
     @Test
@@ -135,7 +111,8 @@ class ScoreLayouterTest {
         assertEquals(2, naturals.size)
         assertTrue(naturals.all { it.owner == keyRef })
         // Space is reserved: the naturals come before the measure's first note.
-        val head = glyphs(page, Glyph.NoteheadBlack).single { it.owner == ElementRef.NoteRef(change.events[0].id, 0) }
+        val firstNote = ElementRef.NoteRef(change.staves[0].events[0].id, 0)
+        val head = glyphs(page, Glyph.NoteheadBlack).single { it.owner == firstNote }
         assertTrue(naturals.maxOf { it.x + Bravura.metrics(Glyph.AccidentalNatural).advance } < head.x)
         // Screen readers and the keyboard can reach the key change.
         assertNotNull(page.hitTargets.singleOrNull { it.ref == keyRef })
@@ -143,9 +120,18 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `a change of mode alone draws no new key signature`() {
+        val bMinor = measure(note(Step.F, 5), key = KeySignature(2, KeyMode.MINOR))
+        val s = score(measure(note(Step.D, 5), clef = Clef.TREBLE, key = KeySignature(2)), bMinor)
+        val page = layouter.layout(s).pages.single()
+        assertEquals(2, glyphs(page, Glyph.AccidentalSharp).size, "only the opening key's two sharps")
+        assertNull(page.hitTargets.singleOrNull { it.ref == ElementRef.AttributeRef(bMinor.id, AttributeKind.KEY) })
+    }
+
+    @Test
     fun `a change to C major at the start of a line draws naturals`() {
         val rests = (1..40).map { measure(rest(Duration.WHOLE)) }
-        val first = rests[0].copy(clef = Clef.TREBLE, key = KeySignature(-3))
+        val first = rests[0].withClef(Clef.TREBLE).copy(key = KeySignature(-3))
         val plain = score(first, *rests.drop(1).toTypedArray())
         // The first measure of the second line.
         val lineStart = layouter.layout(plain).pages.first().systems[1].measures.first().measureId
@@ -218,7 +204,7 @@ class ScoreLayouterTest {
     @Test
     fun `long scores break into systems and pages`() {
         val measures = (1..80).map { measure(note(Step.C, 5), note(Step.D, 5), note(Step.E, 5), note(Step.F, 5)) }
-        val first = measures[0].copy(clef = Clef.TREBLE, key = KeySignature(-2), time = TimeSignature(4, 4))
+        val first = measures[0].withClef(Clef.TREBLE).copy(key = KeySignature(-2), time = TimeSignature(4, 4))
         val layout = layouter.layout(score(first, *measures.drop(1).toTypedArray(), title = "Etude"))
         assertTrue(layout.pages.size > 1)
         val systems = layout.pages.flatMap { it.systems }
@@ -231,11 +217,70 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `a clef change partway through a line is smaller and comes before the barline`() {
+        val alto = measure(note(Step.C, 4), rest(Duration.HALF), rest(), clef = Clef.ALTO)
+        val s = score(measure(rest(Duration.WHOLE), clef = Clef.TREBLE, time = TimeSignature(4, 4)), alto)
+        val layout = layouter.layout(s)
+        val page = layout.pages.single()
+        val clefRef = ElementRef.AttributeRef(alto.id, AttributeKind.CLEF)
+
+        assertEquals(1, glyphs(page, Glyph.GClef).size, "only the opening clef is full size")
+        assertTrue(glyphs(page, Glyph.CClef).isEmpty())
+        val change = glyphs(page, Glyph.CClefChange).single()
+        assertEquals(clefRef, change.owner)
+        val barline = page.systems.single().measures[0].right
+        assertTrue(change.x + Bravura.metrics(Glyph.CClefChange).advance < barline, "drawn before the barline")
+        // It sits on the middle line, like a full-size alto clef.
+        assertEquals(Staff.y(page.systems.single().staffTop, Staff.MIDDLE_LINE), change.y)
+        // Reading order: the first measure's rest, the clef change, then the alto measure's notes.
+        val order = layout.navigationOrder
+        assertEquals(
+            order.indexOf(clefRef) + 1,
+            order.indexOf(ElementRef.NoteRef(alto.staves[0].events[0].id, 0)),
+        )
+    }
+
+    @Test
+    fun `a clef change at the start of a line is warned of at the end of the line before`() {
+        // Every measure changes clef, so every line ends with a warning clef and starts with a full-size one.
+        val measures = (0 until 40).map { i ->
+            measure(rest(Duration.WHOLE), clef = if (i % 2 == 0) Clef.TREBLE else Clef.BASS)
+        }
+        val first = measures[0].copy(time = TimeSignature(4, 4))
+        val layout = layouter.layout(score(first, *measures.drop(1).toTypedArray()))
+        val smallClefs = setOf(Glyph.GClefChange, Glyph.FClefChange)
+        val fullClefs = setOf(Glyph.GClef, Glyph.FClef)
+
+        // Each line with the clefs drawn on its staff: the full-size one at its start, the smaller ones in it.
+        class Line(val system: SystemLayout, val full: List<GlyphItem>, val small: List<GlyphItem>)
+        val lines = layout.pages.flatMap { page ->
+            val glyphItems = page.items.filterIsInstance<GlyphItem>()
+            page.systems.map { sys ->
+                val onStaff = glyphItems.filter { it.y in sys.staffTop..sys.staffTop + Staff.HEIGHT }
+                Line(sys, onStaff.filter { it.glyph in fullClefs }, onStaff.filter { it.glyph in smallClefs })
+            }
+        }
+        assertTrue(lines.size > 1)
+        assertEquals(measures.size - 1, lines.sumOf { it.small.size }, "a smaller clef at every barline but the last")
+        for ((line, next) in lines.zipWithNext()) {
+            val ref = ElementRef.AttributeRef(next.system.measures.first().measureId, AttributeKind.CLEF)
+            assertEquals(ref, line.small.maxBy { it.x }.owner, "the line ends warning of the next line's clef")
+            assertEquals(ref, next.full.single().owner, "and the next line starts with it full size")
+        }
+        // Each clef is visited once, where it is first drawn.
+        val clefs = layout.navigationOrder.filter { it is ElementRef.AttributeRef && it.kind == AttributeKind.CLEF }
+        assertEquals(measures.size, clefs.size)
+        // The warning clefs are counted in the line widths, so justified lines still end at the right margin.
+        val opts = LayoutOptions()
+        for (line in lines.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, line.system.right, 0.01f)
+    }
+
+    @Test
     fun `lines of sixteenths and whole rests still end at the right margin`() {
         // A sixteenth's flag and head need more room than its spring, which used to swallow the stretch.
         val sixteenths = { measure(*Array(16) { note(Step.G, 4, d = Duration.SIXTEENTH) }) }
         val measures = (1..12).flatMap { listOf(sixteenths(), sixteenths(), measure(rest(Duration.WHOLE))) }
-        val first = measures[0].copy(clef = Clef.TREBLE, time = TimeSignature(4, 4))
+        val first = measures[0].withClef(Clef.TREBLE).copy(time = TimeSignature(4, 4))
         val systems = layouter.layout(score(first, *measures.drop(1).toTypedArray())).pages.flatMap { it.systems }
         assertTrue(systems.size > 1)
         val opts = LayoutOptions()

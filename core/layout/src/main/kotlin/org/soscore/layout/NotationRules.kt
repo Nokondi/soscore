@@ -44,10 +44,14 @@ internal object NotationRules {
         Clef.TENOR to listOf(5, 8, 4, 7, 3, 6, 2),
     )
 
-    fun clefGlyph(clef: Clef): Glyph = when (clef) {
-        Clef.TREBLE -> Glyph.GClef
-        Clef.BASS -> Glyph.FClef
-        Clef.ALTO, Clef.TENOR -> Glyph.CClef
+    /**
+     * The glyph for [clef]. [change] gives the smaller clef drawn for a change partway through a line, and as the
+     * warning clef at the end of a line. Both sizes sit on the same staff line.
+     */
+    fun clefGlyph(clef: Clef, change: Boolean = false): Glyph = when (clef) {
+        Clef.TREBLE -> if (change) Glyph.GClefChange else Glyph.GClef
+        Clef.BASS -> if (change) Glyph.FClefChange else Glyph.FClef
+        Clef.ALTO, Clef.TENOR -> if (change) Glyph.CClefChange else Glyph.CClef
     }
 
     private val G4 = Pitch(Step.G, 4)
@@ -108,21 +112,4 @@ internal object NotationRules {
 
     private const val MIN_SPACING = 1.2f
     private const val SPACING_PER_SQRT_QUARTER = 2.0f
-}
-
-/**
- * Tracks which accidentals are in force within one measure, to decide which notes
- * need a written accidental. An accidental applies to the same staff position
- * until the end of the measure.
- */
-internal class AccidentalState(private val key: KeySignature) {
-    private val inForce = HashMap<Int, Int>()
-
-    /** The accidental to write for [pitch], or null if none is needed. Updates the state. */
-    fun accidentalFor(pitch: Pitch): Int? {
-        val current = inForce[pitch.diatonicIndex] ?: key.alterFor(pitch.step)
-        if (current == pitch.alter) return null
-        inForce[pitch.diatonicIndex] = pitch.alter
-        return pitch.alter
-    }
 }

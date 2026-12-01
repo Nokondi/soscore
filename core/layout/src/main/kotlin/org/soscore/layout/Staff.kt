@@ -68,6 +68,9 @@ internal object Engraving {
     /** Gap between a clef, key signature and time signature. */
     const val ATTRIBUTE_GAP = 0.8f
 
+    /** Gap before a clef change at the end of a measure. */
+    const val CLEF_CHANGE_GAP = 0.5f
+
     /** Extra gap between the accidentals of a key signature. */
     const val KEY_ACCIDENTAL_GAP = 0.15f
 

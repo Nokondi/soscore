@@ -21,7 +21,7 @@ An Android app for creating and editing music scores, built for tablets first, t
 | Score model | Our own immutable Kotlin domain model, separate from MusicXML | The editor shouldn't depend on the XML structure. MusicXML is just one import/export format. |
 | Notation rendering | Our own layout engine, drawing to a Compose `Canvas` with the **Bravura** SMuFL font (SIL OFL) | An editor needs hit-testing, selection highlights, a live input cursor, and drag previews. Display-only renderers make those hard. |
 | Rendering fallback | Evaluate **Verovio** (C++, LGPL, via JNI) in the Phase 0 spike | If writing our own layout engine proves too slow, Verovio can render while we keep the editing model. |
-| XML parsing | `XmlPullParser` to read, `XmlSerializer` to write (both built into Android). `java.util.zip` for `.mxl` | No extra dependencies. Streaming handles large scores. |
+| XML parsing | `XmlPullParser` to read, `XmlSerializer` to write (both built into Android). `java.util.zip` for `.mxl` | No extra dependencies in the app. `:core:musicxml` stays plain JVM by compiling against the XmlPull API and testing with kxml2, the parser Android itself uses. Streaming handles large scores: the reader holds one measure at a time. |
 | Persistence | SAF (`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) with persisted URI permissions. Room for the recent-files list. Autosave drafts to app-internal storage | Works with local storage, SD cards, and cloud providers without broad storage permissions. |
 | Undo / redo | Command pattern. Each edit is a pure function from one `Score` to the next, kept on a bounded history stack | Falls naturally out of the immutable model. |
 | DI | Hilt (or manual DI while the app is small) | Standard choice. Can be decided in Phase 0. |
@@ -45,9 +45,9 @@ An Android app for creating and editing music scores, built for tablets first, t
 ## 3. MVP notation scope
 
 **In scope for v1:**
-- Score metadata: title, subtitle, composer, lyricist
+- Score metadata: title, subtitle, composer, lyricist, copyright
 - Parts: single-staff instruments, and piano grand staff (2 staves in one part)
-- Clefs: treble, bass, alto, tenor, with mid-score clef changes
+- Clefs: treble, bass, alto, tenor, with mid-score clef changes. Following standard engraving, a change is drawn smaller, just before the barline of the measure it changes. A change at the start of a line is shown both ways: a smaller warning clef at the end of the line before, then the full-size clef that starts every line. Both are one element, read once, at the first one
 - Key signatures (all major/minor) and time signatures (common, cut, any simple or compound meter), including changes
 - Notes and rests: whole through 32nd, single and double dots, chords
 - Accidentals: sharp, flat, natural, double sharp, double flat (courtesy accidentals optional)
@@ -151,12 +151,19 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 ### Phase 1 — Core model + MusicXML I/O (≈3 weeks)
 - Domain model for the MVP scope (§3).
 - MusicXML 4.0 `score-partwise` reader and writer, plus `.mxl` container support. Convert `score-timewise` on import.
-- Round-trip test corpus: the official MusicXML sample files and the LilyPond MusicXML test suite. Each test checks that parse → write → parse produces an equivalent model.
+- Round-trip test corpus: the LilyPond MusicXML test suite (MIT licence, maintained by the W3C Music Notation Community Group), committed under `core/musicxml/src/test/resources/corpus/`. Each test checks that parse → write → parse produces an equivalent model, as plain MusicXML and as `.mxl`. MakeMusic's official sample files have no licence that allows redistribution, so they aren't committed: put them in the git-ignored `core/musicxml/corpus-local/` to include them in local runs. `build/reports/musicxml-corpus.txt` lists what each file loses on import, to review for in-scope losses.
 - **Exit criteria:** in-scope sample files round-trip without losing information, and exported files open cleanly in MuseScore and Finale/Dorico.
+- **Status: met.** All 185 test-suite files round-trip, as plain MusicXML and as `.mxl`. The sample exports (`./gradlew :core:musicxml:exportSamples`, with a checklist) display correctly in MuseScore 4 and Dorico 6.
+- **Known gaps, for later phases:**
+  - The writer doesn't write beams yet, so other apps show flags on eighth notes and shorter. Phase 2's beaming rules will write `<beam>` as well as draw beams, so the file and the screen agree.
+  - The first page's text is written twice: in the header, which soscore reads, and as positioned `<credit>` elements with the page size in `<defaults>`, which other apps lay out from. Without credits, MuseScore 4 shows only the subtitle as the title and Dorico only the title. Credits need positions, because MuseScore piles unpositioned ones in one place. The page size and positions are copied from `:core:layout` (US Letter, 1.75 mm staff space, `ScoreLayouter`'s title block) into `TitlePage.kt`, because `:core:musicxml` can't depend on layout. In Phase 2, when page layout settles, move the shared geometry to one place both modules use. Copyright is also written as one `<rights>` with a line per notice, because MuseScore 4 keeps only the last of several.
+  - A tempo mark with text but no metronome mark ("Allegro" alone) is saved as plain text, because MusicXML only marks text as a tempo when it gives a speed. It looks the same, but it won't set the speed once playback exists.
 
 ### Phase 2 — Layout & read-only viewer (≈4 weeks)
 - Horizontal spacing (duration-proportional), system breaking, page breaking.
 - Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
+- Automatic beaming, drawn and written to MusicXML as `<beam>` (see Phase 1's known gaps).
+- Draw what the Phase 1 model holds but Phase 0 layout ignores: the second staff of a grand staff, barline types and repeats, dynamics, text and tempo marks, and the copyright notice at the foot of the first page. Each gets a spoken description ("forte, beat 1, measure 4"; "repeat sign, end of measure 8"), a place in the reading order, and a hit target.
 - Viewer screen: open file → see engraved pages, zoom and pan.
 - Incremental re-layout: only re-lay out the systems an edit affects, so editing stays smooth.
 - **Exit criteria:** test-corpus files look correct in screenshot tests, a 50-page score scrolls at 60fps on a mid-range tablet, and every element in the corpus files has a spoken description.

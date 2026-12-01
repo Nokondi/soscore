@@ -45,6 +45,7 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         fun naturalWidth(i: Int, firstInSystem: Boolean): Float = Engraving.MEASURE_PAD_LEFT +
             (if (firstInSystem) 0f else AttributeMetrics.changesWidth(contexts[i])) +
             measures[i].eventsWidth +
+            clefChangeWidth(contexts.getOrNull(i + 1)) +
             Engraving.MEASURE_PAD_RIGHT
     }
 
@@ -164,7 +165,8 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         val ctx = plan.contexts[i]
         var x = x0 + Engraving.MEASURE_PAD_LEFT
         if (!firstInSystem) {
-            x = d.attributes(x, ctx, ctx.clefChanged, ctx.keyChanged, ctx.timeChanged, leadingGap = false)
+            // A clef change was drawn at the end of the measure before, so only key and time go here.
+            x = d.attributes(x, ctx, clef = false, ctx.keyChanged, ctx.timeChanged, leadingGap = false)
         }
         if (measure.isFullMeasureRest) {
             // A whole-measure rest is centred in the measure.
@@ -182,6 +184,7 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
                 x += ev.justifiedRight(stretch)
             }
         }
+        plan.contexts.getOrNull(i + 1)?.takeIf { it.clefChanged }?.let { x = d.clefChange(x, it) }
         return x + Engraving.MEASURE_PAD_RIGHT
     }
 

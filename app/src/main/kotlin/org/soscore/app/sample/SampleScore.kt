@@ -49,7 +49,7 @@ object SampleScore {
     }
 
     private fun m(notes: String, clef: Clef? = null, key: KeySignature? = null, time: TimeSignature? = null) =
-        Measure(ElementId.random(), parseEvents(notes), clef, key, time)
+        Measure.singleStaff(ElementId.random(), parseEvents(notes), clef, key, time)
 
     /**
      * Parses a compact note list such as `"C#5q. D5e+F5e rq"`.

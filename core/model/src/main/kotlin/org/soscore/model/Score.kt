@@ -33,29 +33,152 @@ data class NoteEvent(override val id: ElementId, val notes: List<Note>, override
     }
 }
 
-data class RestEvent(override val id: ElementId, override val duration: Duration) : Event
+/**
+ * A rest. A [fullMeasure] rest fills its whole measure, whatever the time signature, and is drawn as a whole
+ * rest centred in the measure; its [duration] is then always [Duration.WHOLE].
+ */
+data class RestEvent(override val id: ElementId, override val duration: Duration, val fullMeasure: Boolean = false) :
+    Event {
+    init {
+        require(!fullMeasure || duration == Duration.WHOLE) { "a full-measure rest has a whole rest's duration" }
+    }
+}
+
+/** One staff's content in one measure: its events in time order, and its clef where the clef changes. */
+data class StaffMeasure(val events: List<Event>, val clef: Clef? = null) {
+    /** Total length of the events. A full-measure rest counts as a whole rest. */
+    val ticks: Int get() = events.sumOf { it.duration.ticks }
+}
 
 /**
- * One measure of one part. [clef], [key] and [time] are set only where they change
+ * One measure of one part, with one [StaffMeasure] per staff of the part (two for a piano grand staff).
+ * [key] and [time] apply to every staff and, like each staff's clef, are set only where they change
  * (always on the first measure).
  */
 data class Measure(
     val id: ElementId,
-    val events: List<Event>,
-    val clef: Clef? = null,
+    val staves: List<StaffMeasure>,
     val key: KeySignature? = null,
     val time: TimeSignature? = null,
+    /** A pickup (anacrusis): an incomplete opening measure that isn't counted as underfull. */
+    val pickup: Boolean = false,
+    /** True when a repeated section starts at this measure. */
+    val startRepeat: Boolean = false,
+    val endBarline: Barline = Barline.REGULAR,
+    /** Dynamics, text and tempo marks, in time order. */
+    val directions: List<Direction> = emptyList(),
 ) {
-    val ticks: Int get() = events.sumOf { it.duration.ticks }
+    init {
+        require(staves.isNotEmpty()) { "a measure needs at least one staff" }
+        require(directions.all { it.staff in staves.indices }) { "a direction is on a staff this measure doesn't have" }
+    }
+
+    /** Length of the longest staff, in ticks. */
+    val ticks: Int get() = staves.maxOf { it.ticks }
+
+    /** This measure with [clef] set (or removed, if null) on [staff]. */
+    fun withClef(clef: Clef?, staff: Int = 0): Measure =
+        copy(staves = staves.mapIndexed { i, s -> if (i == staff) s.copy(clef = clef) else s })
+
+    /** This measure with [events] on [staff]. */
+    fun withEvents(events: List<Event>, staff: Int = 0): Measure =
+        copy(staves = staves.mapIndexed { i, s -> if (i == staff) s.copy(events = events) else s })
+
+    companion object {
+        /** A measure with a single staff. */
+        fun singleStaff(
+            id: ElementId,
+            events: List<Event>,
+            clef: Clef? = null,
+            key: KeySignature? = null,
+            time: TimeSignature? = null,
+        ): Measure = Measure(id, listOf(StaffMeasure(events, clef)), key, time)
+    }
 }
 
-data class Part(val id: ElementId, val name: String, val measures: List<Measure>)
+/** The barline at the end of a measure. */
+enum class Barline {
+    REGULAR,
+    DOUBLE,
+    FINAL,
+
+    /** Ends a repeated section: go back to the last [Measure.startRepeat], or to the start. */
+    REPEAT_END,
+}
+
+/** A dynamic, text or tempo mark at a point in a measure. */
+data class Direction(
+    val id: ElementId,
+    /** Distance from the start of the measure, in ticks. */
+    val offset: Int,
+    val content: DirectionContent,
+    /** Which staff of the part it belongs to (0 is the top staff). */
+    val staff: Int = 0,
+    /** Above or below the staff, or null for the usual place for its kind. */
+    val placement: Placement? = null,
+) {
+    init {
+        require(offset >= 0) { "offset must not be negative, was $offset" }
+        require(staff >= 0) { "staff must not be negative, was $staff" }
+    }
+}
+
+enum class Placement { ABOVE, BELOW }
+
+sealed interface DirectionContent {
+    data class Dynamic(val mark: DynamicMark) : DirectionContent
+
+    /** Free text such as "dolce" or "rit.". */
+    data class Text(val text: String) : DirectionContent
+
+    /**
+     * A tempo mark: text such as "Allegro", a metronome mark such as quarter note = 120, or both.
+     * [beat] and [perMinute] are both set or both null.
+     */
+    data class Tempo(val text: String = "", val beat: Duration? = null, val perMinute: Int? = null) :
+        DirectionContent {
+        init {
+            require((beat == null) == (perMinute == null)) { "a metronome mark needs both a beat and a speed" }
+            require(perMinute == null || perMinute > 0) { "perMinute must be positive, was $perMinute" }
+            require(text.isNotBlank() || beat != null) { "a tempo mark needs text, a metronome mark, or both" }
+        }
+    }
+}
+
+/** Dynamic marks in v1, softest first. */
+enum class DynamicMark { PP, P, MP, MF, F, FF }
+
+/**
+ * An instrument's line in the score. [staves] is 1 for most instruments and 2 for a piano grand staff;
+ * every measure has that many staves.
+ */
+data class Part(
+    val id: ElementId,
+    val name: String,
+    val measures: List<Measure>,
+    val abbreviation: String = "",
+    val staves: Int = 1,
+) {
+    init {
+        require(staves in 1..MAX_STAVES) { "a part has 1 or 2 staves, was $staves" }
+        require(measures.all { it.staves.size == staves }) { "every measure needs $staves staves" }
+    }
+
+    companion object {
+        const val MAX_STAVES = 2
+    }
+}
 
 data class ScoreMetadata(
     val title: String = "",
     val subtitle: String = "",
     val composer: String = "",
     val lyricist: String = "",
+    /**
+     * Copyright notices, one per line, kept so that re-saving someone else's score keeps their notice
+     * (e.g. "Words © 2020 A. Poet" and "Music © 2021 B. Composer").
+     */
+    val copyright: String = "",
 )
 
 data class Score(val metadata: ScoreMetadata, val parts: List<Part>)

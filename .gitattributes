@@ -10,3 +10,7 @@
 *.jar binary
 *.otf binary
 *.png binary
+*.mxl binary
+
+# Third-party MusicXML test files are kept byte-for-byte as published.
+core/musicxml/src/test/resources/corpus/** -text

@@ -19,3 +19,7 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# MusicXML files for local round-trip testing that may not be redistributed (see core/musicxml/corpus-local/README.md)
+core/musicxml/corpus-local/*
+!core/musicxml/corpus-local/README.md

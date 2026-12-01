@@ -51,10 +51,12 @@ internal object AttributeMetrics {
         return w
     }
 
-    /** Width of attribute changes drawn at the start of a measure that doesn't start a system. */
+    /**
+     * Width of key and time changes drawn at the start of a measure that doesn't start a system. A clef change
+     * is drawn at the end of the measure before instead (see [clefChangeWidth]).
+     */
     fun changesWidth(ctx: Context): Float {
         var w = 0f
-        if (ctx.clefChanged) w += clefWidth(ctx) + Engraving.ATTRIBUTE_GAP
         if (ctx.keyChanged && hasKey(ctx)) w += keyWidth(ctx) + Engraving.ATTRIBUTE_GAP
         if (ctx.timeChanged) w += timeWidth(ctx.time) + Engraving.ATTRIBUTE_GAP
         return w

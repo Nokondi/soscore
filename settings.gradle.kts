@@ -18,5 +18,6 @@ rootProject.name = "soscore"
 
 include(":app")
 include(":core:model")
+include(":core:musicxml")
 include(":core:layout")
 include(":core:render")

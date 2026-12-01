@@ -36,6 +36,30 @@ private fun StaffDrawer.clef(x: Float, ctx: Context): Float {
 }
 
 /**
+ * Room taken at the end of a measure by the smaller clef for a change in the next measure ([next]), or 0 if the
+ * next measure doesn't change clef. The clef goes before the barline, so the measure it changes starts with its
+ * key, time or notes.
+ */
+internal fun clefChangeWidth(next: Context?): Float = if (next?.clefChanged == true) {
+    Engraving.CLEF_CHANGE_GAP + Bravura.metrics(NotationRules.clefGlyph(next.clef, change = true)).advance
+} else {
+    0f
+}
+
+/**
+ * The smaller clef at the end of a measure, before the barline, for the clef change in the next measure ([next]).
+ * Mid-line, this is the change itself. At the end of a line it warns of the change, and the next line starts with
+ * the full-size clef. Both refer to the measure that changes clef. Returns the x after it.
+ */
+internal fun StaffDrawer.clefChange(x0: Float, next: Context): Float {
+    val owner = ElementRef.AttributeRef(next.clefSource.id, AttributeKind.CLEF)
+    val glyph = NotationRules.clefGlyph(next.clef, change = true)
+    val x = x0 + Engraving.CLEF_CHANGE_GAP
+    glyph(glyph, x, y(NotationRules.clefStep(next.clef)), owner)
+    return x + Bravura.metrics(glyph).advance
+}
+
+/**
  * Naturals cancelling the previous key's accidentals (where the key changes), then the new key's accidentals.
  * The whole group is one hit target, so a change to C major, drawn as naturals only, can still be selected.
  */

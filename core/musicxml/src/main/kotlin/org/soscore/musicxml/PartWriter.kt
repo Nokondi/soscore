@@ -1,0 +1,155 @@
+package org.soscore.musicxml
+
+import org.soscore.model.Barline
+import org.soscore.model.Clef
+import org.soscore.model.Duration
+import org.soscore.model.Event
+import org.soscore.model.KeyMode
+import org.soscore.model.KeySignature
+import org.soscore.model.Measure
+import org.soscore.model.Part
+import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
+import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
+
+/** Writes one [Part]'s `<part>` element. */
+internal class PartWriter(private val xml: Xml, val part: Part, private val id: String) {
+    /** Ticks per MusicXML duration unit: the largest that divides every length and offset in the part. */
+    val unit: Int
+
+    /** The key and time in effect at the measure being written. */
+    var key = KeySignature.C_MAJOR
+        private set
+    var time = TimeSignature.FOUR_FOUR
+        private set
+
+    /** For each staff, the pitches tied into the next event, carried across barlines. */
+    val tiedIn = List(part.staves) { mutableSetOf<Pitch>() }
+
+    /** Length of the measure being written, in ticks. */
+    private var measureLength = TimeSignature.FOUR_FOUR.measureTicks
+
+    /** Ticks [event] lasts: a full-measure rest lasts the whole measure. */
+    fun length(event: Event): Int = if (event is RestEvent && event.fullMeasure) measureLength else event.duration.ticks
+
+    /**
+     * Starts measure [m]: updates the key and time in effect, and the measure's length. A pickup is as long as
+     * its longest staff (not counting measure rests), however long the time signature says a measure is.
+     */
+    private fun enter(m: Measure) {
+        m.key?.let { key = it }
+        m.time?.let { time = it }
+        val written = m.staves.maxOf { s ->
+            s.events.sumOf {
+                if (it is RestEvent &&
+                    it.fullMeasure
+                ) {
+                    0
+                } else {
+                    it.duration.ticks
+                }
+            }
+        }
+        measureLength = if (m.pickup && written > 0) written else time.measureTicks
+    }
+
+    init {
+        // Works out the unit by going through the part once; then starts again for writing.
+        unit = commonUnit()
+        key = KeySignature.C_MAJOR
+        time = TimeSignature.FOUR_FOUR
+    }
+
+    /** [ticks] in MusicXML duration units. */
+    fun units(ticks: Int): Int = ticks / unit
+
+    fun write() = xml.tag("part", "id" to id) {
+        part.measures.forEachIndexed { i, m ->
+            enter(m)
+            writeMeasure(i, m)
+        }
+    }
+
+    private fun Xml.writeMeasure(index: Int, m: Measure) {
+        val hasPickup = part.measures.first().pickup
+        val number = if (hasPickup) index else index + 1
+        tag("measure", "number" to "$number", "implicit" to if (m.pickup) "yes" else null) {
+            if (m.startRepeat) {
+                tag("barline", "location" to "left") {
+                    text("bar-style", "heavy-light")
+                    tag("repeat", "direction" to "forward")
+                }
+            }
+            attributes(index == 0, m)
+            var previousLength = 0
+            m.staves.forEachIndexed { s, staff ->
+                if (s > 0) tag("backup") { text("duration", units(previousLength)) }
+                previousLength = StaffWriting.write(this, this@PartWriter, m, s, staff.events)
+            }
+            rightBarline(m.endBarline)
+        }
+    }
+
+    private fun Xml.attributes(first: Boolean, m: Measure) {
+        val clefs = m.staves.map { it.clef }
+        val changes = m.key != null || m.time != null || clefs.any { it != null }
+        if (!first && !changes) return
+        tag("attributes") {
+            if (first) text("divisions", Duration.TICKS_PER_QUARTER / unit)
+            m.key?.let { k ->
+                tag("key") {
+                    text("fifths", k.fifths)
+                    text("mode", if (k.mode == KeyMode.MINOR) "minor" else "major")
+                }
+            }
+            m.time?.let { t ->
+                tag("time", "symbol" to SYMBOLS[t.symbol]) {
+                    text("beats", t.beats)
+                    text("beat-type", t.beatType)
+                }
+            }
+            if (first && part.staves > 1) text("staves", part.staves)
+            clefs.forEachIndexed { s, clef ->
+                clef?.let {
+                    val (sign, line) = CLEFS.getValue(it)
+                    tag("clef", "number" to if (part.staves > 1) "${s + 1}" else null) {
+                        text("sign", sign)
+                        text("line", line)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Xml.rightBarline(barline: Barline) {
+        if (barline == Barline.REGULAR) return
+        tag("barline", "location" to "right") {
+            text("bar-style", if (barline == Barline.DOUBLE) "light-light" else "light-heavy")
+            if (barline == Barline.REPEAT_END) tag("repeat", "direction" to "backward")
+        }
+    }
+
+    /** The largest number of ticks that divides every length, staff length and direction offset in the part. */
+    private fun commonUnit(): Int {
+        var g = Duration.TICKS_PER_QUARTER
+        for (m in part.measures) {
+            enter(m)
+            for (staff in m.staves) for (event in staff.events) g = gcd(g, length(event))
+            for (d in m.directions) g = gcd(g, d.offset)
+        }
+        return g
+    }
+
+    private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
+    private companion object {
+        val CLEFS = mapOf(
+            Clef.TREBLE to ("G" to 2),
+            Clef.BASS to ("F" to 4),
+            Clef.ALTO to ("C" to 3),
+            Clef.TENOR to ("C" to 4),
+        )
+        val SYMBOLS = mapOf(TimeSymbol.COMMON to "common", TimeSymbol.CUT to "cut", TimeSymbol.NUMBERS to null)
+    }
+}

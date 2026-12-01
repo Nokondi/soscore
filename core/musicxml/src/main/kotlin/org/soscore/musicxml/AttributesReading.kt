@@ -11,7 +11,7 @@ internal object AttributesReading {
 
     fun read(m: MeasureReader, a: XmlNode) {
         val part = m.part
-        a.childText("divisions")?.toDoubleOrNull()?.takeIf { it > 0 }?.let { part.divisions = it }
+        part.number(a.childText("divisions"), "a note-length setting")?.takeIf { it > 0 }?.let { part.divisions = it }
         a.childText("staves")?.toIntOrNull()?.let(part::setStaves)
         if (a.has("transpose")) part.warn(TRANSPOSE)
         if (a.has("clef") || a.has("key") || a.has("time")) readChanges(m, a)

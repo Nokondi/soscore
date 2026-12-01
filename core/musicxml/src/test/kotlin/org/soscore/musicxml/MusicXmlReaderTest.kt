@@ -312,6 +312,30 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `numbers that aren't numbers give a plain message, not a crash`() {
+        // toDoubleOrNull accepts NaN and Infinity, which would crash rounding or make every length zero.
+        val cases = listOf(
+            "a length" to rest("whole", 4).replace("<duration>4<", "<duration>NaN<"),
+            "a length" to "<forward><duration>Infinity</duration></forward>",
+            "an accidental" to note("C", 4, "whole", 4).replace("<step>C</step>", "<step>C</step><alter>NaN</alter>"),
+            "a note-length setting" to "<attributes><divisions>Infinity</divisions></attributes>",
+            "a length" to
+                "<direction><direction-type><words>x</words></direction-type><offset>NaN</offset></direction>",
+        )
+        for ((what, measure) in cases) {
+            val e = assertFailsWith<MusicXmlException>(measure) { read(doc(attributes() + measure)) }
+            assertEquals("The file is damaged: measure 1 of Piano has $what that isn't a number.", e.message)
+        }
+    }
+
+    @Test
+    fun `octaves that don't exist are moved into range`() {
+        val result = read(doc(attributes() + note("C", 2_000_000_000, "whole", 4)))
+        assertEquals(Pitch(Step.C, 9), result.score.staff(0).single().pitches().single())
+        assertEquals("Notes in octaves that don't exist were moved into range", result.warnings.single().what)
+    }
+
+    @Test
     fun `the longest measure allowed still reads, and backing up past the start is harmless`() {
         val longest = note("C", 4, "quarter", 1) + "<forward><duration>255</duration></forward>"
         val measure = read(doc(attributes() + longest)).score.parts[0].measures[0]

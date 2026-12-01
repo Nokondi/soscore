@@ -70,17 +70,26 @@ internal class PartReader(
     }
 
     /**
+     * [text] as a number, or null if there is none or it isn't one. Throws for NaN and infinity, which
+     * `toDoubleOrNull` accepts but no MusicXML value can be, and which would otherwise crash rounding. [what]
+     * names the value for the message, such as "a length".
+     */
+    fun number(text: String?, what: String): Double? {
+        val value = text?.toDoubleOrNull() ?: return null
+        if (!value.isFinite()) throw MusicXmlException("The file is damaged: ${where()} has $what that isn't a number.")
+        return value
+    }
+
+    /**
      * Converts a MusicXML duration (in divisions) to ticks. Throws if it isn't a number. Lengths beyond any
      * measure are cut to just over [MAX_MEASURE_TICKS]: moving forward that far then fails [checkLength], and
      * backing up that far stops at the start of the measure, as a backup past the start does. Either way, the
      * arithmetic can't overflow.
      */
     fun ticks(duration: String?): Int {
-        val value = duration?.toDoubleOrNull() ?: return 0
+        val value = number(duration, "a length") ?: return 0
+        // Finite over finite and positive, so never NaN; a huge result is infinite, which the cut handles.
         val ticks = value * Duration.TICKS_PER_QUARTER / divisions
-        if (!ticks.isFinite()) {
-            throw MusicXmlException("The file is damaged: ${where()} has a length that isn't a number.")
-        }
         return ticks.coerceIn(-BEYOND_ANY_MEASURE, BEYOND_ANY_MEASURE).roundToInt()
     }
 

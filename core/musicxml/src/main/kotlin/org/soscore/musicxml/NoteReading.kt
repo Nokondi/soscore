@@ -98,8 +98,11 @@ internal object NoteReading {
 
     private fun pitch(m: MeasureReader, p: XmlNode): Pitch {
         val step = p.childText("step")?.let { s -> Step.entries.firstOrNull { it.name == s } } ?: Step.C
-        val octave = p.childText("octave")?.toIntOrNull() ?: DEFAULT_OCTAVE
-        val alterValue = p.childText("alter")?.toDoubleOrNull() ?: 0.0
+        // MusicXML octaves run from 0 to 9. Others would reach layout as staff positions far off the page.
+        val written = p.childText("octave")?.toIntOrNull() ?: DEFAULT_OCTAVE
+        val octave = written.coerceIn(MIN_OCTAVE, MAX_OCTAVE)
+        if (octave != written) m.part.warn("Notes in octaves that don't exist were moved into range")
+        val alterValue = m.part.number(p.childText("alter"), "an accidental") ?: 0.0
         val alter = alterValue.roundToInt().coerceIn(Pitch.DOUBLE_FLAT, Pitch.DOUBLE_SHARP)
         if (alter.toDouble() != alterValue) m.part.warn("Quarter-tone and other unusual accidentals were rounded")
         return Pitch(step, octave, alter)
@@ -135,6 +138,8 @@ internal object NoteReading {
     }
 
     private const val DEFAULT_OCTAVE = 4
+    private const val MIN_OCTAVE = 0
+    private const val MAX_OCTAVE = 9
 
     val NOTE_TYPES = mapOf(
         "whole" to NoteValue.WHOLE,

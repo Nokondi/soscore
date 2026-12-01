@@ -10,21 +10,38 @@ import org.xmlpull.v1.XmlPullParserException
 import org.xmlpull.v1.XmlPullParserFactory
 
 /**
- * Reads uncompressed MusicXML (`score-partwise`) into a [Score].
+ * Reads MusicXML into a [Score]: plain (`.musicxml`, `.xml`) or compressed (`.mxl`), arranged by part
+ * (`score-partwise`) or by measure (`score-timewise`). The kind of file is worked out from its contents.
  *
  * Content outside soscore's v1 scope is left out and listed in [ImportResult.warnings], so the score stays
  * readable. Page layout (fonts, positions, system breaks) is ignored without a warning, because soscore lays
  * the score out itself. The file's DOCTYPE is never fetched.
  *
  * @param newId makes the identities of new elements; tests pass a counter so results can be compared.
+ * @param maxUnzippedBytes the most a compressed file may unpack to.
  */
-class MusicXmlReader(private val newId: () -> ElementId = ElementId::random) {
+class MusicXmlReader(
+    private val newId: () -> ElementId = ElementId::random,
+    private val maxUnzippedBytes: Long = DEFAULT_MAX_UNZIPPED_BYTES,
+) {
 
     /** Reads [input]. Throws [MusicXmlException], with a message for the user, if it can't be read. */
     fun read(input: InputStream): ImportResult = try {
+        val buffered = input.buffered()
+        buffered.mark(MAGIC_LENGTH)
+        val head = ByteArray(MAGIC_LENGTH)
+        // Not readNBytes(): it needs Android 13, and soscore runs on Android 8.
+        var got = 0
+        while (got < MAGIC_LENGTH) {
+            val n = buffered.read(head, got, MAGIC_LENGTH - got)
+            if (n < 0) break
+            got += n
+        }
+        buffered.reset()
+        val xml = if (Mxl.isZip(head)) Mxl.scoreBytes(buffered, maxUnzippedBytes).inputStream() else buffered
         val parser = XmlPullParserFactory.newInstance().newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
-        parser.setInput(input, null)
+        parser.setInput(xml, null)
         readDocument(parser)
     } catch (e: XmlPullParserException) {
         // The parser's own message is technical; it stays attached as the cause for logs.
@@ -33,43 +50,56 @@ class MusicXmlReader(private val newId: () -> ElementId = ElementId::random) {
         throw MusicXmlException("The file couldn't be read.", e)
     }
 
-    /** Moves to the root element and checks that it is a partwise score. */
-    private fun toRoot(parser: XmlPullParser) {
+    /** Moves to the root element. Returns whether the score is timewise; throws if it isn't MusicXML. */
+    private fun toRoot(parser: XmlPullParser): Boolean {
         while (parser.next() != XmlPullParser.START_TAG) {
             if (parser.eventType == XmlPullParser.END_DOCUMENT) throw MusicXmlException("The file is empty.")
         }
-        val problem = when (parser.name) {
-            "score-partwise" -> return
-            "score-timewise" -> "This MusicXML file is arranged by time (score-timewise), which soscore can't open yet."
-            else -> "This file isn't MusicXML."
+        return when (parser.name) {
+            "score-partwise" -> false
+            "score-timewise" -> true
+            else -> throw MusicXmlException("This file isn't MusicXML.")
         }
-        throw MusicXmlException(problem)
     }
 
     private fun readDocument(parser: XmlPullParser): ImportResult {
-        toRoot(parser)
+        val timewise = toRoot(parser)
         val warnings = WarningCollector()
         val header = Header()
-        val parts = mutableListOf<PartReader>()
+        // Parts by their id in the file, in the order first seen.
+        val parts = LinkedHashMap<String, PartReader>()
+        fun part(id: String) = parts.getOrPut(id) {
+            val info = header.partInfo[id]
+            PartReader(newId(), info?.name ?: "", info?.abbreviation ?: "", newId, warnings)
+        }
         while (XmlNode.nextChild(parser)) {
-            when (parser.name) {
-                "part" -> parts += readPart(parser, header, warnings)
+            when {
+                !timewise && parser.name == "part" -> readPart(parser, part(parser.getAttributeValue(null, "id") ?: ""))
+                timewise && parser.name == "measure" -> readTimewiseMeasure(XmlNode.read(parser), ::part)
                 else -> header.add(XmlNode.read(parser))
             }
         }
-        return ImportResult(Score(header.metadata(), parts.map { it.build() }), warnings.toList())
+        // Parts in the order of the part list, then any the list left out.
+        val ordered = header.partInfo.keys.mapNotNull(parts::get) + parts.filterKeys { it !in header.partInfo }.values
+        return ImportResult(Score(header.metadata(), ordered.map { it.build() }), warnings.toList())
     }
 
-    /** Streams one `<part>`, a measure at a time. */
-    private fun readPart(parser: XmlPullParser, header: Header, warnings: WarningCollector): PartReader {
-        val id = parser.getAttributeValue(null, "id")
-        val info = header.partInfo[id]
-        val reader = PartReader(newId(), info?.name ?: "", info?.abbreviation ?: "", newId, warnings)
+    /** Streams one partwise `<part>`, a measure at a time. */
+    private fun readPart(parser: XmlPullParser, reader: PartReader) {
         while (XmlNode.nextChild(parser)) {
             val node = XmlNode.read(parser)
             if (node.name == "measure") reader.readMeasure(node)
         }
-        return reader
+    }
+
+    /**
+     * A timewise `<measure>` holds a `<part>` for each part. Each is read as that part's measure, which is
+     * what the partwise form would have: the measure's number and attributes, and the part's contents.
+     */
+    private fun readTimewiseMeasure(measure: XmlNode, part: (String) -> PartReader) {
+        for (p in measure.children("part")) {
+            part(p.attr("id") ?: "").readMeasure(XmlNode("measure", measure.attributes, p.children, ""))
+        }
     }
 
     /** Everything before the parts: titles, creators and the list of parts. */
@@ -112,5 +142,13 @@ class MusicXmlReader(private val newId: () -> ElementId = ElementId::random) {
                 lyricist = creators["lyricist"].orEmpty().joinToString(", "),
             )
         }
+    }
+
+    private companion object {
+        /** Enough of the start of a file to tell a zip from XML. */
+        const val MAGIC_LENGTH = 4
+
+        /** Compressed scores are rarely more than a few megabytes unpacked. */
+        const val DEFAULT_MAX_UNZIPPED_BYTES = 64L * 1024 * 1024
     }
 }

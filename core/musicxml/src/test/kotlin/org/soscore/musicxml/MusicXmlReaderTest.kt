@@ -28,7 +28,7 @@ class MusicXmlReaderTest {
 
     private fun read(xml: String): ImportResult {
         var n = 0
-        return MusicXmlReader { ElementId("e${n++}") }.read(xml.byteInputStream())
+        return MusicXmlReader(newId = { ElementId("e${n++}") }).read(xml.byteInputStream())
     }
 
     /** A one-part score-partwise document with [measures] (each the inside of a `<measure>`). */
@@ -288,11 +288,9 @@ class MusicXmlReaderTest {
     }
 
     @Test
-    fun `files that aren't partwise MusicXML give a plain message`() {
+    fun `files that aren't MusicXML give a plain message`() {
         val notXml = assertFailsWith<MusicXmlException> { read("<html><body>hi</body></html>") }
         assertEquals("This file isn't MusicXML.", notXml.message)
-        val timewise = assertFailsWith<MusicXmlException> { read("<score-timewise version=\"4.0\"></score-timewise>") }
-        assertTrue(timewise.message!!.contains("score-timewise"))
         val damaged = assertFailsWith<MusicXmlException> { read(doc(rest("whole", 4)).dropLast(40)) }
         assertTrue(damaged.message!!.startsWith("The file"), damaged.message)
         assertFailsWith<MusicXmlException> { read("") }

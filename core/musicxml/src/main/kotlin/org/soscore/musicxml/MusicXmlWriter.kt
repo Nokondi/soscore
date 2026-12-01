@@ -5,7 +5,7 @@ import org.soscore.model.Score
 import org.xmlpull.v1.XmlPullParserFactory
 
 /**
- * Writes a [Score] as uncompressed MusicXML 4.0 (`score-partwise`), UTF-8 and indented.
+ * Writes a [Score] as MusicXML 4.0 (`score-partwise`), UTF-8 and indented: plain, or compressed as `.mxl`.
  *
  * Everything in the model is written, and reading the file back with [MusicXmlReader] gives the same score
  * (apart from element identities), with one exception: a tempo mark with text but no metronome mark is
@@ -15,6 +15,10 @@ import org.xmlpull.v1.XmlPullParserFactory
  */
 class MusicXmlWriter {
 
+    /** Writes [score] as compressed MusicXML (`.mxl`). */
+    fun writeCompressed(score: Score, output: OutputStream) = Mxl.write(output) { write(score, it) }
+
+    /** Writes [score] as plain MusicXML (`.musicxml`). */
     fun write(score: Score, output: OutputStream) {
         val serializer = XmlPullParserFactory.newInstance().newSerializer()
         serializer.setOutput(output, Charsets.UTF_8.name())

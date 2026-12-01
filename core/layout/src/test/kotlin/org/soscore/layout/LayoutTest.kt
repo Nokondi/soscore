@@ -217,6 +217,65 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `a clef change partway through a line is smaller and comes before the barline`() {
+        val alto = measure(note(Step.C, 4), rest(Duration.HALF), rest(), clef = Clef.ALTO)
+        val s = score(measure(rest(Duration.WHOLE), clef = Clef.TREBLE, time = TimeSignature(4, 4)), alto)
+        val layout = layouter.layout(s)
+        val page = layout.pages.single()
+        val clefRef = ElementRef.AttributeRef(alto.id, AttributeKind.CLEF)
+
+        assertEquals(1, glyphs(page, Glyph.GClef).size, "only the opening clef is full size")
+        assertTrue(glyphs(page, Glyph.CClef).isEmpty())
+        val change = glyphs(page, Glyph.CClefChange).single()
+        assertEquals(clefRef, change.owner)
+        val barline = page.systems.single().measures[0].right
+        assertTrue(change.x + Bravura.metrics(Glyph.CClefChange).advance < barline, "drawn before the barline")
+        // It sits on the middle line, like a full-size alto clef.
+        assertEquals(Staff.y(page.systems.single().staffTop, Staff.MIDDLE_LINE), change.y)
+        // Reading order: the first measure's rest, the clef change, then the alto measure's notes.
+        val order = layout.navigationOrder
+        assertEquals(
+            order.indexOf(clefRef) + 1,
+            order.indexOf(ElementRef.NoteRef(alto.staves[0].events[0].id, 0)),
+        )
+    }
+
+    @Test
+    fun `a clef change at the start of a line is warned of at the end of the line before`() {
+        // Every measure changes clef, so every line ends with a warning clef and starts with a full-size one.
+        val measures = (0 until 40).map { i ->
+            measure(rest(Duration.WHOLE), clef = if (i % 2 == 0) Clef.TREBLE else Clef.BASS)
+        }
+        val first = measures[0].copy(time = TimeSignature(4, 4))
+        val layout = layouter.layout(score(first, *measures.drop(1).toTypedArray()))
+        val smallClefs = setOf(Glyph.GClefChange, Glyph.FClefChange)
+        val fullClefs = setOf(Glyph.GClef, Glyph.FClef)
+
+        // Each line with the clefs drawn on its staff: the full-size one at its start, the smaller ones in it.
+        class Line(val system: SystemLayout, val full: List<GlyphItem>, val small: List<GlyphItem>)
+        val lines = layout.pages.flatMap { page ->
+            val glyphItems = page.items.filterIsInstance<GlyphItem>()
+            page.systems.map { sys ->
+                val onStaff = glyphItems.filter { it.y in sys.staffTop..sys.staffTop + Staff.HEIGHT }
+                Line(sys, onStaff.filter { it.glyph in fullClefs }, onStaff.filter { it.glyph in smallClefs })
+            }
+        }
+        assertTrue(lines.size > 1)
+        assertEquals(measures.size - 1, lines.sumOf { it.small.size }, "a smaller clef at every barline but the last")
+        for ((line, next) in lines.zipWithNext()) {
+            val ref = ElementRef.AttributeRef(next.system.measures.first().measureId, AttributeKind.CLEF)
+            assertEquals(ref, line.small.maxBy { it.x }.owner, "the line ends warning of the next line's clef")
+            assertEquals(ref, next.full.single().owner, "and the next line starts with it full size")
+        }
+        // Each clef is visited once, where it is first drawn.
+        val clefs = layout.navigationOrder.filter { it is ElementRef.AttributeRef && it.kind == AttributeKind.CLEF }
+        assertEquals(measures.size, clefs.size)
+        // The warning clefs are counted in the line widths, so justified lines still end at the right margin.
+        val opts = LayoutOptions()
+        for (line in lines.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, line.system.right, 0.01f)
+    }
+
+    @Test
     fun `lines of sixteenths and whole rests still end at the right margin`() {
         // A sixteenth's flag and head need more room than its spring, which used to swallow the stretch.
         val sixteenths = { measure(*Array(16) { note(Step.G, 4, d = Duration.SIXTEENTH) }) }

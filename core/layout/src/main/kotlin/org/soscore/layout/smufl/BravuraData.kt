@@ -36,6 +36,24 @@ internal object BravuraData {
             bBoxNE = Point(2.736f, 1.048f),
             anchors = mapOf(),
         ),
+        Glyph.GClefChange to GlyphMetrics(
+            advance = 1.76f,
+            bBoxSW = Point(0.0f, -1.82f),
+            bBoxNE = Point(1.76f, 2.828f),
+            anchors = mapOf(),
+        ),
+        Glyph.CClefChange to GlyphMetrics(
+            advance = 2.024f,
+            bBoxSW = Point(0.0f, -1.328f),
+            bBoxNE = Point(2.024f, 1.328f),
+            anchors = mapOf(),
+        ),
+        Glyph.FClefChange to GlyphMetrics(
+            advance = 1.848f,
+            bBoxSW = Point(-0.06f, -1.656f),
+            bBoxNE = Point(1.852f, 0.68f),
+            anchors = mapOf(),
+        ),
         Glyph.TimeSig0 to GlyphMetrics(
             advance = 1.88f,
             bBoxSW = Point(0.08f, -1.0f),

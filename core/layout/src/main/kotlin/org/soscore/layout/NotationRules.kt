@@ -44,10 +44,14 @@ internal object NotationRules {
         Clef.TENOR to listOf(5, 8, 4, 7, 3, 6, 2),
     )
 
-    fun clefGlyph(clef: Clef): Glyph = when (clef) {
-        Clef.TREBLE -> Glyph.GClef
-        Clef.BASS -> Glyph.FClef
-        Clef.ALTO, Clef.TENOR -> Glyph.CClef
+    /**
+     * The glyph for [clef]. [change] gives the smaller clef drawn for a change partway through a line, and as the
+     * warning clef at the end of a line. Both sizes sit on the same staff line.
+     */
+    fun clefGlyph(clef: Clef, change: Boolean = false): Glyph = when (clef) {
+        Clef.TREBLE -> if (change) Glyph.GClefChange else Glyph.GClef
+        Clef.BASS -> if (change) Glyph.FClefChange else Glyph.FClef
+        Clef.ALTO, Clef.TENOR -> if (change) Glyph.CClefChange else Glyph.CClef
     }
 
     private val G4 = Pitch(Step.G, 4)

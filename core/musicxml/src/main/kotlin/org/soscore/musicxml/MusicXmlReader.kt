@@ -134,7 +134,8 @@ class MusicXmlReader(
                 if (type !in KEPT_CREATORS) warnings.add(OTHER_CREDITS)
                 creators.getOrPut(type ?: "") { mutableListOf() } += c.text
             }
-            rights += node.children("rights").map { it.text }.filter { it.isNotEmpty() }
+            // Notices come one per <rights>, several lines in one, or both.
+            rights += node.children("rights").flatMap { it.text.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
         }
 
         /**

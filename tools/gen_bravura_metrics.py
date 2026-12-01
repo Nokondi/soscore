@@ -7,6 +7,7 @@ d = json.load(open(src, encoding="utf-8"))
 # name -> codepoint (SMuFL standard)
 glyphs = {
  "gClef":0xE050,"cClef":0xE05C,"fClef":0xE062,
+ "gClefChange":0xE07A,"cClefChange":0xE07B,"fClefChange":0xE07C,
  **{f"timeSig{i}":0xE080+i for i in range(10)},
  "timeSigCommon":0xE08A,"timeSigCutCommon":0xE08B,
  "noteheadWhole":0xE0A2,"noteheadHalf":0xE0A3,"noteheadBlack":0xE0A4,

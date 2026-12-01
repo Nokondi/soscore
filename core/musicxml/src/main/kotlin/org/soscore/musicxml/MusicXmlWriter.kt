@@ -43,10 +43,13 @@ class MusicXmlWriter {
         tag("identification") {
             if (md.composer.isNotEmpty()) text("creator", md.composer, "type" to "composer")
             if (md.lyricist.isNotEmpty()) text("creator", md.lyricist, "type" to "lyricist")
-            // One <rights> per notice, as files with several notices have them.
-            md.copyright.lines().filter { it.isNotBlank() }.forEach { text("rights", it) }
+            // All notices in one <rights>, a line each. MusicXML allows one <rights> per notice, but MuseScore 4
+            // keeps only the last of several.
+            md.copyright.lines().map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }
+                ?.let { text("rights", it.joinToString("\n")) }
             tag("encoding") { text("software", "soscore") }
         }
+        TitlePage.write(this, md)
         tag("part-list") {
             score.parts.forEachIndexed { i, part ->
                 tag("score-part", "id" to partId(i)) {

@@ -91,6 +91,40 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `copyright notices go in one rights element, a line each`() {
+        // MuseScore 4 keeps only the last of several <rights>, so every line goes in one.
+        val copyright = "Words © 2020 B. Lyricist\n Music © 2021 A. Composer\n"
+        val score = Score(ScoreMetadata(copyright = copyright), emptyList())
+        val xml = score.toMusicXml()
+        val rights = Regex("<rights>(.*?)</rights>", RegexOption.DOT_MATCHES_ALL).findAll(xml).toList()
+        assertEquals(listOf("Words © 2020 B. Lyricist\nMusic © 2021 A. Composer"), rights.map { it.groupValues[1] })
+        assertEquals("Words © 2020 B. Lyricist\nMusic © 2021 A. Composer", readMusicXml(xml).score.metadata.copyright)
+    }
+
+    @Test
+    fun `the first page's text is written as positioned credits`() {
+        // Other apps lay out the first page from credits. Without them, MuseScore and Dorico each drop a title.
+        val xml = everything().toMusicXml()
+        val credits = Regex(
+            """<credit-type>([a-z]+)</credit-type>\s*<credit-words default-x="(\d+)" default-y="(\d+)"[^>]*>""",
+        ).findAll(xml).associate { it.groupValues[1] to (it.groupValues[2].toInt() to it.groupValues[3].toInt()) }
+        assertEquals(listOf("title", "subtitle", "composer", "lyricist", "rights"), credits.keys.toList())
+        val (titleX, titleY) = credits.getValue("title")
+        assertEquals(titleX, credits.getValue("subtitle").first, "title and subtitle share a centre")
+        assertTrue(titleY > credits.getValue("subtitle").second, "the subtitle is below the title")
+        assertTrue(credits.getValue("lyricist").first < titleX && titleX < credits.getValue("composer").first)
+        assertTrue(credits.getValue("rights").second < credits.getValue("composer").second, "copyright at the foot")
+        assertTrue("<page-height>" in xml && """<credit page="1">""" in xml)
+        // The header says the same, so the credits read back without warnings or changes.
+        assertEquals(emptyList(), readMusicXml(xml).warnings)
+    }
+
+    @Test
+    fun `an empty title page writes no credits`() {
+        assertTrue("<credit" !in Score(ScoreMetadata(), emptyList()).toMusicXml())
+    }
+
+    @Test
     fun `a tempo mark with only text comes back as text`() {
         val tempo = Direction(id(), 0, DirectionContent.Tempo("Allegro"))
         val score = Score(

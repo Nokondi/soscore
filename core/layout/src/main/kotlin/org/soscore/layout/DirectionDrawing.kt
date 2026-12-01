@@ -143,7 +143,7 @@ private fun StaffDrawer.tempo(
     val textWidth = if (tempo.text.isEmpty()) {
         0f
     } else {
-        TextMetrics.width(tempo.text, size) +
+        TextMetrics.width(tempo.text, size, bold = true) +
             DirectionMetrics.METRONOME_GAP
     }
     val width = textWidth + (metronome?.width ?: 0f)

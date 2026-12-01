@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         data += KeyboardShortcutGroup(
             "Score",
             listOf(
+                KeyboardShortcutInfo("Open a MusicXML file", KeyEvent.KEYCODE_O, ctrl),
                 KeyboardShortcutInfo("Switch between Add and Edit mode", KeyEvent.KEYCODE_E, ctrl),
                 KeyboardShortcutInfo("Select next symbol", KeyEvent.KEYCODE_DPAD_RIGHT, 0),
                 KeyboardShortcutInfo("Select previous symbol", KeyEvent.KEYCODE_DPAD_LEFT, 0),

@@ -12,11 +12,15 @@ import org.soscore.model.TitleBlock
 internal object TextMetrics {
     private const val CHAR_WIDTH = 0.55f
 
+    /** Bold letters are wider: tempo marks such as "Adagio" need more room before their metronome mark. */
+    private const val BOLD_CHAR_WIDTH = 0.65f
+
     /** Height above the baseline and depth below it, as fractions of the text size. */
     const val ASCENT = 0.75f
     const val DESCENT = 0.25f
 
-    fun width(text: String, size: Float): Float = text.length * size * CHAR_WIDTH
+    fun width(text: String, size: Float, bold: Boolean = false): Float =
+        text.length * size * if (bold) BOLD_CHAR_WIDTH else CHAR_WIDTH
 
     /** Where [text] of [size] drawn at ([x], [y]) with [align] is, roughly, padded by [Engraving.HIT_SLOP]. */
     fun bounds(text: String, x: Float, y: Float, size: Float, align: TextAlign): Rect {

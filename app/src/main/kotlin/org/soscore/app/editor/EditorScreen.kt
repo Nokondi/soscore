@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.soscore.layout.Descriptions
 import org.soscore.render.ScoreView
+import org.soscore.render.ScoreViewState
 import org.soscore.render.rememberScoreViewState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,28 +53,16 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
+    val openFile = rememberOpenFile(viewModel::open)
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
+    // A newly opened score starts fitted to the screen, at its first page.
+    LaunchedEffect(state.document) { if (state.document > 0) viewState.fitWidth(state.layout) }
 
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { event ->
-            // Screen-wide shortcuts, wherever focus is.
-            val toggle = event.type == KeyEventType.KeyDown && event.isCtrlPressed && event.key == Key.E
-            if (toggle) viewModel.toggleMode()
-            toggle
-        },
-        topBar = {
-            TopAppBar(
-                title = { Text(state.score.metadata.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
-                    ModeToggle(state.mode, viewModel::setMode)
-                    TextSymbolButton("−", "Zoom out", viewState::zoomOut)
-                    TextSymbolButton("+", "Zoom in", viewState::zoomIn)
-                    TextButton(onClick = { viewState.fitWidth(state.layout) }) { Text("Fit width") }
-                },
-            )
-        },
+        modifier = modifier.onPreviewKeyEvent { event -> handleScreenKey(event, state, viewModel, openFile) },
+        topBar = { EditorTopBar(state, viewState, openFile, viewModel::setMode) },
         bottomBar = {
             StatusLine(
                 state.status.ifEmpty {
@@ -85,6 +75,10 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
+            if (state.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.warningsNotice) {
+                WarningsNotice(state.warnings.size, viewModel.notices::showDetails, viewModel.notices::dismiss)
+            }
             ScoreView(
                 layout = state.layout,
                 describe = viewModel::describe,
@@ -100,6 +94,44 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             )
         }
     }
+    if (state.warningDetails) WarningDetails(state.warnings, viewModel.notices::hideDetails)
+    state.openError?.let { OpenErrorDialog(it, viewModel.notices::dismissError) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditorTopBar(
+    state: EditorUiState,
+    viewState: ScoreViewState,
+    openFile: () -> Unit,
+    onModeChange: (EditMode) -> Unit,
+) {
+    TopAppBar(
+        title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        actions = {
+            TextButton(onClick = openFile, enabled = !state.opening) { Text("Open") }
+            ModeToggle(state.mode, onModeChange)
+            TextSymbolButton("−", "Zoom out", viewState::zoomOut)
+            TextSymbolButton("+", "Zoom in", viewState::zoomIn)
+            TextButton(onClick = { viewState.fitWidth(state.layout) }) { Text("Fit width") }
+        },
+    )
+}
+
+/** Screen-wide shortcuts, wherever focus is: Control E switches mode, Control O opens a file. */
+private fun handleScreenKey(
+    event: KeyEvent,
+    state: EditorUiState,
+    viewModel: EditorViewModel,
+    openFile: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
+    when {
+        event.key == Key.E -> viewModel.toggleMode()
+        event.key == Key.O && !state.opening -> openFile()
+        else -> return false
+    }
+    return true
 }
 
 /** One line describing the last action. Screen readers announce each new status, such as what was just selected. */

@@ -7,12 +7,13 @@ import org.soscore.layout.smufl.EngravingDefaults
 import org.soscore.layout.smufl.Glyph
 
 /**
- * Collects the drawn items and tap targets for one staff.
+ * Collects the drawn items and tap targets for one staff: staff [staff] of its part (0 at the top), whose top
+ * line is at [staffTop]. Also used for the lines and text that belong to a whole line of music.
  *
  * Drawing of specific symbols lives in extension functions:
  * clefs, keys and time signatures in AttributeDrawing.kt, notes and rests in EventDrawing.kt.
  */
-internal class StaffDrawer(val staffTop: Float) {
+internal class StaffDrawer(val staffTop: Float, val staff: Int = 0) {
     val items = mutableListOf<LayoutItem>()
     val hits = mutableListOf<HitTarget>()
 
@@ -20,8 +21,15 @@ internal class StaffDrawer(val staffTop: Float) {
 
     fun y(step: Int): Float = Staff.y(staffTop, step)
 
-    fun glyph(glyph: Glyph, x: Float, y: Float, owner: ElementRef?, hit: Boolean = owner != null): GlyphItem {
-        val item = GlyphItem(glyph, x, y, owner)
+    fun glyph(
+        glyph: Glyph,
+        x: Float,
+        y: Float,
+        owner: ElementRef?,
+        hit: Boolean = owner != null,
+        scale: Float = 1f,
+    ): GlyphItem {
+        val item = GlyphItem(glyph, x, y, owner, scale)
         items += item
         if (hit && owner != null) hits += HitTarget(owner, item.bounds.inflate(Engraving.HIT_SLOP))
         return item
@@ -35,14 +43,12 @@ internal class StaffDrawer(val staffTop: Float) {
         for (step in Staff.BOTTOM_LINE..Staff.TOP_LINE step Staff.STEPS_PER_SPACE) {
             line(left, y(step), right, y(step), defaults.staffLineThickness)
         }
-        // Barline at the start of the system.
-        val x = left + defaults.thinBarlineThickness / 2
-        line(x, y(Staff.TOP_LINE), x, y(Staff.BOTTOM_LINE), defaults.thinBarlineThickness)
     }
 
-    fun barline(x: Float, final: Boolean) {
-        val top = y(Staff.TOP_LINE) - defaults.staffLineThickness / 2
-        val bottom = y(Staff.BOTTOM_LINE) + defaults.staffLineThickness / 2
+    /** A barline ending at [x], from the top line of the staff at [topStaff] to the bottom line of [bottomStaff]. */
+    fun barline(x: Float, topStaff: Float, bottomStaff: Float, final: Boolean) {
+        val top = Staff.y(topStaff, Staff.TOP_LINE) - defaults.staffLineThickness / 2
+        val bottom = Staff.y(bottomStaff, Staff.BOTTOM_LINE) + defaults.staffLineThickness / 2
         val thin = defaults.thinBarlineThickness
         if (final) {
             val thick = defaults.thickBarlineThickness

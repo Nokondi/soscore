@@ -14,42 +14,83 @@ import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 
 /**
- * A hard-coded score for the Phase 0 rendering trial. It exercises clefs, key and time
- * changes, chords, seconds, accidentals, dots, ledger lines and rests.
+ * A hard-coded score for trying out the rendering: a piano grand staff and a flute. It exercises clefs, key and
+ * time changes, chords, seconds, accidentals, dots, ledger lines, rests, and notes lining up across staves.
  */
 object SampleScore {
 
     fun create(): Score {
-        val measures = listOf(
-            m("D5q F#5e G5e A5q. B5e", clef = Clef.TREBLE, key = KeySignature(2), time = TimeSignature(4, 4)),
-            m("A5h C6q B5q"),
-            m("D4+F#4+A4q G4+A4q rq C#5e Cn5e"),
-            m("E5w"),
-            m("F#4s G4s A4s B4s C#5e D5e E5q rq"),
-            m("A3q B3q C#4h"),
-            m("D5q. C#5e B4e A4e G4e F#4e"),
+        val d = KeySignature(2)
+        val eFlat = KeySignature(-3)
+        val common = TimeSignature(4, 4)
+        val threeFour = TimeSignature(3, 4)
+        val piano = listOf(
+            grand("D5q F#5e G5e A5q. B5e", "D3h A2h", Clef.TREBLE, Clef.BASS, key = d, time = common),
+            grand("A5h C6q B5q", "F#3h E3h"),
+            grand("D4+F#4+A4q G4+A4q rq C#5e Cn5e", "D3w"),
+            grand("E5w", "A2w"),
+            grand("F#4s G4s A4s B4s C#5e D5e E5q rq", "D3h. rq"),
+            grand("A3q B3q C#4h", "A2q B2q C#3h"),
+            grand("D5q. C#5e B4e A4e G4e F#4e", "D3h G2h"),
+            grand("rw", "rw"),
+            grand("D3q F#3q A3q D4q", "D2w", rightClef = Clef.BASS),
+            grand("G2h. rq", "G1h. rq"),
+            grand("E3q G3e B3e C#4q", "E2h.", time = threeFour),
+            grand("D4h.", "D3h.", rightClef = Clef.TREBLE),
+            grand("Bb4q Eb5q G5q", "Eb3h.", key = eFlat),
+            grand("Ab4q. Bb4e C5q", "Ab2h."),
+            grand("F4+Ab4+C5q En5q rq", "F2q Ab2q C3q"),
+            grand("Eb5h.", "Eb3h."),
+        )
+        val flute = listOf(
+            m("rw", clef = Clef.TREBLE, key = d, time = common),
             m("rw"),
-            m("D3q F#3q A3q D4q", clef = Clef.BASS),
-            m("G2h. rq"),
-            m("E3q G3e B3e C#4q", time = TimeSignature(3, 4)),
-            m("D4h.", clef = Clef.TREBLE),
-            m("Bb4q Eb5q G5q", key = KeySignature(-3)),
-            m("Ab4q. Bb4e C5q"),
-            m("F4+Ab4+C5q En5q rq"),
-            m("Eb5h."),
+            m("rw"),
+            m("rw"),
+            m("A5q B5q C#6h"),
+            m("D6w"),
+            m("rw"),
+            m("rw"),
+            m("rw"),
+            m("rw"),
+            m("E5h.", time = threeFour),
+            m("F#5h."),
+            m("G5h.", key = eFlat),
+            m("rw"),
+            m("rw"),
+            m("rw"),
         )
         return Score(
-            ScoreMetadata(title = "Rendering Trial", subtitle = "Phase 0", composer = "soscore"),
-            listOf(Part(ElementId.random(), "Piano", measures)),
+            ScoreMetadata(title = "Rendering Trial", subtitle = "Phase 2", composer = "soscore"),
+            listOf(
+                Part(ElementId.random(), "Piano", piano, abbreviation = "Pno.", staves = 2),
+                Part(ElementId.random(), "Flute", flute, abbreviation = "Fl."),
+            ),
         )
     }
 
     private fun m(notes: String, clef: Clef? = null, key: KeySignature? = null, time: TimeSignature? = null) =
         Measure.singleStaff(ElementId.random(), parseEvents(notes), clef, key, time)
+
+    /** A grand-staff measure: [right] on the upper staff, [left] on the lower. */
+    private fun grand(
+        right: String,
+        left: String,
+        rightClef: Clef? = null,
+        leftClef: Clef? = null,
+        key: KeySignature? = null,
+        time: TimeSignature? = null,
+    ) = Measure(
+        ElementId.random(),
+        listOf(StaffMeasure(parseEvents(right), rightClef), StaffMeasure(parseEvents(left), leftClef)),
+        key = key,
+        time = time,
+    )
 
     /**
      * Parses a compact note list such as `"C#5q. D5e+F5e rq"`.

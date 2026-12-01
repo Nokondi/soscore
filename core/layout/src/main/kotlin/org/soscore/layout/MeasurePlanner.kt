@@ -4,6 +4,7 @@ import kotlin.math.abs
 import org.soscore.layout.smufl.Bravura
 import org.soscore.model.AccidentalState
 import org.soscore.model.Clef
+import org.soscore.model.Duration
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -46,15 +47,27 @@ internal sealed interface EventPlan {
 
     /** Minimum space needed right of the note column (heads, dots, flags). */
     val rightWidth: Float
+}
 
-    /** Natural spacing for this duration; stretches during justification. */
-    val spring: Float
+/** An event in a [Column]: the staff it's on, counted down the whole score from 0, and its plan. */
+internal class ColumnEntry(val staff: Int, val plan: EventPlan)
+
+/**
+ * The events on every staff that start at the same moment ([start], in ticks from the start of the measure),
+ * which line up vertically. [spring] is the natural spacing for the time until the next column on any staff.
+ */
+internal class Column(val start: Int, val entries: List<ColumnEntry>, val spring: Float, minRight: Float = 0f) {
+    /** Space needed left of the note column, by the widest of its events. */
+    val leftWidth: Float = entries.maxOfOrNull { it.plan.leftWidth } ?: 0f
+
+    /** Space needed right of the note column, by the widest of its events. */
+    val rightWidth: Float = maxOf(minRight, entries.maxOfOrNull { it.plan.rightWidth } ?: 0f)
 
     val naturalWidth: Float get() = leftWidth + maxOf(spring, rightWidth)
 
     /**
-     * Space right of the note column once the line is justified: the natural space plus this event's share of the
-     * line's extra space (`spring * (stretch - 1)`). This matches how the stretch factor is worked out, so a
+     * Space right of the note column once the line is justified: the natural space plus this column's share of
+     * the line's extra space (`spring * (stretch - 1)`). This matches how the stretch factor is worked out, so a
      * justified line ends exactly at the margin even when [rightWidth] is wider than [spring], as for short notes.
      * It never shrinks below [rightWidth], so a line too full for the page can't make symbols overlap.
      */
@@ -68,7 +81,6 @@ internal class NoteEventPlan(
     val stemUp: Boolean,
     override val leftWidth: Float,
     override val rightWidth: Float,
-    override val spring: Float,
 ) : EventPlan {
     val hasStem: Boolean get() = event.duration.value != NoteValue.WHOLE
 
@@ -77,26 +89,25 @@ internal class NoteEventPlan(
     val displacedRight: Boolean get() = notes.any { it.displaced } && !displacedLeft
 }
 
-internal class RestEventPlan(
-    override val event: RestEvent,
-    override val rightWidth: Float,
-    override val spring: Float,
-) : EventPlan {
+internal class RestEventPlan(override val event: RestEvent, override val rightWidth: Float) : EventPlan {
     override val leftWidth: Float get() = 0f
 }
 
-internal class MeasurePlan(val measure: Measure, val events: List<EventPlan>) {
-    val springTotal: Float = events.sumOf { it.spring.toDouble() }.toFloat()
-    val eventsWidth: Float = events.sumOf { it.naturalWidth.toDouble() }.toFloat()
-    val isFullMeasureRest: Boolean =
-        events.size == 1 && events[0].event is RestEvent && events[0].event.duration.value == NoteValue.WHOLE
+/**
+ * Measure [index] across every staff: the [columns] of events that line up, and the staves that hold only a
+ * whole rest ([measureRests]), which is centred in the measure instead of taking a column.
+ */
+internal class MeasurePlan(val index: Int, val columns: List<Column>, val measureRests: Map<Int, RestEventPlan>) {
+    val springTotal: Float = columns.sumOf { it.spring.toDouble() }.toFloat()
+    val eventsWidth: Float = columns.sumOf { it.naturalWidth.toDouble() }.toFloat()
 }
 
-/**
- * Works out the clef, key and time in effect at each measure. Only the top staff is laid out until Phase 2
- * (multi-staff layout), so its clef is the one tracked.
- */
-internal fun resolveContexts(measures: List<Measure>): List<Context> {
+/** One staff's part of a measure, for planning: the part's measure (null if the part has none this far), which
+ * of its staves, and the clef, key and time in effect there. */
+internal class StaffInput(val measure: Measure?, val staffInPart: Int, val ctx: Context?)
+
+/** Works out the clef, key and time in effect at each of a part's [measures], on staff [staff] of the part. */
+internal fun resolveContexts(measures: List<Measure>, staff: Int = 0): List<Context> {
     var clef = Clef.TREBLE
     var key = KeySignature.C_MAJOR
     var time = TimeSignature.FOUR_FOUR
@@ -105,7 +116,7 @@ internal fun resolveContexts(measures: List<Measure>): List<Context> {
     var timeSrc: Measure? = null
     return measures.mapIndexed { i, m ->
         val first = i == 0
-        val mClef = m.staves.first().clef
+        val mClef = m.staves.getOrNull(staff)?.clef
         val clefChanged = mClef != null && (first || mClef != clef)
         // A change of mode alone (D major to B minor) looks the same, so it isn't drawn.
         val keyChanged = m.key?.let { first || it.fifths != key.fifths } ?: false
@@ -135,16 +146,47 @@ internal fun resolveContexts(measures: List<Measure>): List<Context> {
 /** Measures everything about a measure that doesn't depend on where it lands on the page. */
 internal object MeasurePlanner {
 
-    fun plan(measure: Measure, ctx: Context): MeasurePlan {
-        val accidentals = AccidentalState(ctx.key)
-        // Phase 2 lays out every staff; for now, the top one.
-        val events = measure.staves.first().events.map { event ->
-            when (event) {
-                is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals)
-                is RestEvent -> planRest(event)
+    /**
+     * Plans measure [index] on every staff of the score ([staves], top to bottom). Events starting at the same
+     * moment on any staff share a column. Each column's spring is the natural spacing for the time until the
+     * next column, or the end of the measure, so the staves line up and busier staves spread the others out.
+     */
+    fun plan(index: Int, staves: List<StaffInput>): MeasurePlan {
+        val starts = sortedMapOf<Int, MutableList<ColumnEntry>>()
+        val measureRests = mutableMapOf<Int, RestEventPlan>()
+        var end = 0
+        staves.forEachIndexed { staff, input ->
+            val ctx = input.ctx ?: return@forEachIndexed
+            val events = input.measure?.staves?.getOrNull(input.staffInPart)?.events ?: return@forEachIndexed
+            // A staff holding only a whole rest has a measure rest, centred whatever the time signature.
+            val only = events.singleOrNull()
+            if (only is RestEvent && only.duration.value == NoteValue.WHOLE) {
+                measureRests[staff] = planRest(only)
+                return@forEachIndexed
             }
+            // Accidentals carry through the measure on their own staff only.
+            val accidentals = AccidentalState(ctx.key)
+            var t = 0
+            for (event in events) {
+                val plan = when (event) {
+                    is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals)
+                    is RestEvent -> planRest(event)
+                }
+                starts.getOrPut(t) { mutableListOf() } += ColumnEntry(staff, plan)
+                t += event.duration.ticks
+            }
+            end = maxOf(end, t)
         }
-        return MeasurePlan(measure, events)
+        val times = starts.keys.toList()
+        val columns = times.mapIndexed { i, start ->
+            val next = times.getOrNull(i + 1) ?: maxOf(end, start)
+            Column(start, starts.getValue(start), NotationRules.spacingFor(next - start))
+        }.ifEmpty {
+            // Only measure rests (or nothing): the measure is as wide as a whole note's spacing.
+            val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
+            listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
+        }
+        return MeasurePlan(index, columns, measureRests)
     }
 
     private fun planNoteEvent(event: NoteEvent, clef: Clef, accidentals: AccidentalState): NoteEventPlan {
@@ -170,7 +212,7 @@ internal object MeasurePlanner {
             Engraving.dotsWidth(event.duration.dots) +
             (if (flag != null && stemUp) Bravura.metrics(flag).width else 0f) +
             Engraving.EVENT_RIGHT_CLEARANCE
-        return NoteEventPlan(event, notes, stemUp, left, right, NotationRules.spacingFor(event.duration))
+        return NoteEventPlan(event, notes, stemUp, left, right)
     }
 
     /**
@@ -206,6 +248,6 @@ internal object MeasurePlanner {
         val glyph = NotationRules.restGlyph(event.duration.value)
         val right = Bravura.metrics(glyph).width + Engraving.dotsWidth(event.duration.dots) +
             Engraving.EVENT_RIGHT_CLEARANCE
-        return RestEventPlan(event, right, NotationRules.spacingFor(event.duration))
+        return RestEventPlan(event, right)
     }
 }

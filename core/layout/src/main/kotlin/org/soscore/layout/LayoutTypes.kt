@@ -42,8 +42,23 @@ sealed interface ElementRef {
     /** One note within a chord (or the only note of a single note). */
     data class NoteRef(val eventId: ElementId, val noteIndex: Int) : ElementRef
 
-    /** A clef, key signature or time signature set on a measure. */
-    data class AttributeRef(val measureId: ElementId, val kind: AttributeKind) : ElementRef
+    /**
+     * A clef, key signature or time signature set on a measure, as drawn on one of its part's staves ([staff],
+     * counted from 0 at the top). A grand staff draws the key on both staves, and each is visited in turn.
+     */
+    data class AttributeRef(val measureId: ElementId, val kind: AttributeKind, val staff: Int = 0) : ElementRef
+
+    /**
+     * One staff of a part on one line of music, from measure [firstMeasureId] to [lastMeasureId]. It starts the
+     * staff's run in reading order, so screen-reader users hear which staff they're on, and can jump between
+     * staves by heading.
+     */
+    data class StaffRef(
+        val partId: ElementId,
+        val staff: Int,
+        val firstMeasureId: ElementId,
+        val lastMeasureId: ElementId,
+    ) : ElementRef
 }
 
 enum class AttributeKind { CLEF, KEY, TIME }
@@ -52,13 +67,26 @@ enum class AttributeKind { CLEF, KEY, TIME }
 sealed interface LayoutItem {
     val owner: ElementRef?
 
-    /** A SMuFL glyph whose origin (baseline, left edge) is at ([x], [y]). */
-    data class GlyphItem(val glyph: Glyph, val x: Float, val y: Float, override val owner: ElementRef? = null) :
-        LayoutItem {
+    /**
+     * A SMuFL glyph whose origin (baseline, left edge) is at ([x], [y]), drawn at [scale] times its normal size.
+     * Only braces are scaled, to the height of the staves they join.
+     */
+    data class GlyphItem(
+        val glyph: Glyph,
+        val x: Float,
+        val y: Float,
+        override val owner: ElementRef? = null,
+        val scale: Float = 1f,
+    ) : LayoutItem {
         val bounds: Rect
             get() {
                 val m = Bravura.metrics(glyph)
-                return Rect(x + m.bBoxSW.x, y - m.bBoxNE.y, x + m.bBoxNE.x, y - m.bBoxSW.y)
+                return Rect(
+                    x + m.bBoxSW.x * scale,
+                    y - m.bBoxNE.y * scale,
+                    x + m.bBoxNE.x * scale,
+                    y - m.bBoxSW.y * scale,
+                )
             }
     }
 
@@ -91,13 +119,26 @@ data class HitTarget(val ref: ElementRef, val bounds: Rect)
 /** Where a measure sits on the page, for mapping taps to musical positions. */
 data class MeasureSlot(val measureId: ElementId, val left: Float, val right: Float)
 
-/** One line of music (a single staff, for now). */
-data class SystemLayout(val staffTop: Float, val left: Float, val right: Float, val measures: List<MeasureSlot>) {
+/** One staff on a line of music: staff [staff] (from 0 at the top) of part [part] (from 0). */
+data class StaffSlot(val part: Int, val staff: Int, val top: Float) {
     /** y of the staff position [staffStep] (0 = bottom line, 8 = top line). */
-    fun yOf(staffStep: Int): Float = Staff.y(staffTop, staffStep)
+    fun yOf(staffStep: Int): Float = Staff.y(top, staffStep)
 
     /** The nearest staff position to [y]. */
-    fun staffStepAt(y: Float): Int = Staff.stepAt(staffTop, y)
+    fun staffStepAt(y: Float): Int = Staff.stepAt(top, y)
+
+    val bottom: Float get() = top + Staff.HEIGHT
+}
+
+/** One line of music: every part's staves, top to bottom, sharing the measures' positions. */
+data class SystemLayout(
+    val staves: List<StaffSlot>,
+    val left: Float,
+    val right: Float,
+    val measures: List<MeasureSlot>,
+) {
+    val top: Float get() = staves.first().top
+    val bottom: Float get() = staves.last().bottom
 }
 
 data class PageLayout(
@@ -125,9 +166,10 @@ data class PageLayout(
 
 data class ScoreLayout(val pages: List<PageLayout>) {
     /**
-     * Every selectable element once, in reading order: page by page, line by line, left to right,
-     * and bottom to top within a chord. Reminder clefs and keys at the start of later lines refer
-     * back to the measure that set them, so they appear only where they were first drawn.
+     * Every selectable element once, in reading order: page by page, line by line, then staff by staff from the
+     * top, each staff starting with its label ([ElementRef.StaffRef]), then left to right, and bottom to top
+     * within a chord. Reminder clefs and keys at the start of later lines refer back to the measure that set
+     * them, so they appear only where they were first drawn.
      */
     val navigationOrder: List<ElementRef> by lazy {
         pages.flatMap { page -> page.hitTargets.map { it.ref } }.distinct()

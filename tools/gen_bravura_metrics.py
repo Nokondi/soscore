@@ -6,6 +6,7 @@ src, out = sys.argv[1], sys.argv[2]
 d = json.load(open(src, encoding="utf-8"))
 # name -> codepoint (SMuFL standard)
 glyphs = {
+ "brace":0xE000,
  "gClef":0xE050,"cClef":0xE05C,"fClef":0xE062,
  "gClefChange":0xE07A,"cClefChange":0xE07B,"fClefChange":0xE07C,
  **{f"timeSig{i}":0xE080+i for i in range(10)},

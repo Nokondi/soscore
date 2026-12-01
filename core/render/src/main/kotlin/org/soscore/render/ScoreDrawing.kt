@@ -147,7 +147,7 @@ private fun DrawScope.drawPage(
                 )
 
                 is LayoutItem.GlyphItem -> {
-                    paints.glyph.textSize = STAFF_SPACES_PER_EM * s
+                    paints.glyph.textSize = STAFF_SPACES_PER_EM * s * item.scale
                     paints.glyph.color = if (matcher.isSelected(item.owner)) selected else ink
                     native.drawText(item.glyph.text, origin.x + item.x * s, origin.y + item.y * s, paints.glyph)
                 }

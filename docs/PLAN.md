@@ -117,6 +117,7 @@ Both modes:
 ### Accessibility
 The score is drawn on a canvas, which assistive technology can't see by itself, so the editor adds that information explicitly:
 - **Screen readers:** each symbol on screen is exposed as an accessibility node with a spoken description ("F sharp 4, dotted quarter note, measure 3"; "treble clef, measure 1"; "key signature, 2 sharps"), its selected state, and a click action. TalkBack users can explore by touch or swipe symbol by symbol in reading order.
+- **Reading order with several staves:** line by line, then staff by staff from the top, then left to right, so one part's music stays together. Each staff's run starts with a label over its part name ("Piano, upper staff, measures 1 to 4"), marked as a heading so TalkBack users can jump from staff to staff. The keyboard arrows follow the same order. Measures are numbered as printed: a pickup is measure 0.
 - **Keyboard:** the score is a focusable control with a visible focus ring. Arrow keys move through symbols in reading order and the view scrolls to keep the selection on screen. Every editing action has a shortcut (see Input methods).
 - **No gesture-only actions:** zoom has buttons and shortcuts, as well as pinch. In Phase 3, dragging a note up/down or sideways also has keys and accessibility actions ("Move up a step", "Swap with next"), and the palette replaces symbols without dragging.
 - **Announcements:** the status line is a live region, so selection changes and the results of edits are read out.
@@ -160,6 +161,16 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
   - A tempo mark with text but no metronome mark ("Allegro" alone) is saved as plain text, because MusicXML only marks text as a tempo when it gives a speed. It looks the same, but it won't set the speed once playback exists.
 
 ### Phase 2 — Layout & read-only viewer (≈4 weeks)
+Steps, in order:
+1. Every part and both staves of a grand staff, aligned across staves, with part names, braces and joined barlines. **Done.**
+2. What the model holds but isn't drawn: barline types and repeats, dynamics, text and tempo marks, lyricist and copyright. Move the page geometry `TitlePage.kt` copies into one shared place.
+3. Ties.
+4. Automatic beaming, drawn and written to MusicXML.
+5. Viewer: open a `.musicxml` or `.mxl` file and see its pages, with import warnings readable by TalkBack.
+6. Screenshot tests of the corpus files.
+7. Incremental re-layout and the 50-page, 60fps performance check.
+
+Scope:
 - Horizontal spacing (duration-proportional), system breaking, page breaking.
 - Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
 - Automatic beaming, drawn and written to MusicXML as `<beam>` (see Phase 1's known gaps).

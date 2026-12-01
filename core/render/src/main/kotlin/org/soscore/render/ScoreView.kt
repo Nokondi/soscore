@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
@@ -205,6 +206,8 @@ private fun AccessibilityNodes(
                     description = describe(target.ref),
                     selected = target.ref in selection,
                     order = order[target.ref] ?: Int.MAX_VALUE,
+                    // Each staff's run starts with its label, so screen-reader users can jump staff by staff.
+                    heading = target.ref is ElementRef.StaffRef,
                     onClick = { onTap(tap) },
                 )
             }
@@ -213,12 +216,20 @@ private fun AccessibilityNodes(
 }
 
 @Composable
-private fun SymbolNode(bounds: () -> Rect, description: String, selected: Boolean, order: Int, onClick: () -> Unit) {
+private fun SymbolNode(
+    bounds: () -> Rect,
+    description: String,
+    selected: Boolean,
+    order: Int,
+    heading: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
             .placeAt(bounds)
             .semantics {
                 contentDescription = Descriptions.spoken(description)
+                if (heading) heading()
                 // Not `selected`: without a role, Compose reports that as "checked" / "not checked".
                 if (selected) stateDescription = "selected"
                 traversalIndex = order.toFloat()

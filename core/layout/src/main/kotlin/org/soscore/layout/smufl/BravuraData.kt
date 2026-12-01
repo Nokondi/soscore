@@ -18,6 +18,12 @@ internal object BravuraData {
     )
 
     val glyphs: Map<Glyph, GlyphMetrics> = mapOf(
+        Glyph.Brace to GlyphMetrics(
+            advance = 0.28f,
+            bBoxSW = Point(0.0f, -0.002531f),
+            bBoxNE = Point(0.277415f, 4.00244f),
+            anchors = mapOf(),
+        ),
         Glyph.GClef to GlyphMetrics(
             advance = 2.684f,
             bBoxSW = Point(0.0f, -2.632f),

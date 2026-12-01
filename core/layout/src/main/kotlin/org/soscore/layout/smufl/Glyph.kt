@@ -3,6 +3,7 @@ package org.soscore.layout.smufl
 
 /** SMuFL glyphs used by the layout engine, with their code points. */
 enum class Glyph(val codepoint: Int) {
+    Brace(0xE000),
     GClef(0xE050),
     CClef(0xE05C),
     FClef(0xE062),

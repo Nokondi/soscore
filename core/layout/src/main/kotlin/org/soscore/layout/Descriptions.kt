@@ -6,8 +6,10 @@ import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
+import org.soscore.model.Measure
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
+import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
@@ -68,7 +70,12 @@ object Descriptions {
         TimeSymbol.NUMBERS -> "time signature, ${time.beats} over ${time.beatType}"
     }
 
-    fun measure(index: Int): String = "measure ${index + 1}"
+    /** Which staff of a part with [count] staves: "upper staff" or "lower staff" for a grand staff. */
+    fun staff(staff: Int, count: Int): String = when {
+        count == 2 && staff == 0 -> "upper staff"
+        count == 2 && staff == 1 -> "lower staff"
+        else -> "staff ${staff + 1}"
+    }
 
     /**
      * The form of [text] for accessibility labels and announcements: the note name "A" is followed by an
@@ -89,29 +96,50 @@ object Descriptions {
 
 /** Describes elements of one [Score] by reference. Build a new one when the score changes. */
 class ScoreDescriber(score: Score) {
-    private val measures = score.parts.firstOrNull()?.measures.orEmpty()
-    private val events: Map<ElementId, Pair<Int, Event>> = buildMap {
-        measures.forEachIndexed { i, m -> m.staves.forEach { staff -> staff.events.forEach { put(it.id, i to it) } } }
+    /** A measure, where it is in its part, and the part. */
+    private class Located(val part: Part, val index: Int, val measure: Measure)
+
+    private val measures: Map<ElementId, Located> = buildMap {
+        for (part in score.parts) part.measures.forEachIndexed { i, m -> put(m.id, Located(part, i, m)) }
     }
-    private val measureIndex: Map<ElementId, Int> = measures.withIndex().associate { (i, m) -> m.id to i }
+    private val events: Map<ElementId, Pair<Located, Event>> = buildMap {
+        for (located in measures.values) {
+            located.measure.staves.forEach { staff -> staff.events.forEach { put(it.id, located to it) } }
+        }
+    }
+    private val parts: Map<ElementId, Pair<Int, Part>> = score.parts.withIndex().associate { (i, p) ->
+        p.id to (i to p)
+    }
 
     fun describe(ref: ElementRef): String = when (ref) {
         is ElementRef.NoteRef -> note(ref)
         is ElementRef.EventRef -> event(ref)
         is ElementRef.AttributeRef -> attribute(ref)
+        is ElementRef.StaffRef -> staff(ref)
     }
 
+    /**
+     * The measure as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the first full
+     * measure is measure 1, as MusicXML and printed scores number them.
+     */
+    private fun number(located: Located): Int {
+        val pickup = located.part.measures.firstOrNull()?.pickup == true
+        return if (pickup) located.index else located.index + 1
+    }
+
+    private fun measure(located: Located): String = "measure ${number(located)}"
+
     private fun note(ref: ElementRef.NoteRef): String {
-        val (index, event) = events[ref.eventId] ?: return ""
+        val (located, event) = events[ref.eventId] ?: return ""
         val notes = (event as NoteEvent).notes
         val pitch = Descriptions.pitch(notes[ref.noteIndex].pitch)
         val value = Descriptions.durationValue(event.duration)
         val chord = if (notes.size > 1) ", note ${ref.noteIndex + 1} of ${notes.size} in chord" else ""
-        return "$pitch, $value note$chord, ${Descriptions.measure(index)}"
+        return "$pitch, $value note$chord, ${measure(located)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
-        val (index, event) = events[ref.eventId] ?: return ""
+        val (located, event) = events[ref.eventId] ?: return ""
         val value = Descriptions.durationValue(event.duration)
         val what = when (event) {
             // A rest filling the measure is drawn as a whole rest whatever the time signature, so musicians call it
@@ -124,17 +152,28 @@ class ScoreDescriber(score: Score) {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
             }
         }
-        return "$what, ${Descriptions.measure(index)}"
+        return "$what, ${measure(located)}"
     }
 
     private fun attribute(ref: ElementRef.AttributeRef): String {
-        val index = measureIndex[ref.measureId] ?: return ""
-        val m = measures[index]
+        val located = measures[ref.measureId] ?: return ""
+        val m = located.measure
         val what = when (ref.kind) {
-            AttributeKind.CLEF -> m.staves.first().clef?.let(Descriptions::clef)
+            AttributeKind.CLEF -> m.staves.getOrNull(ref.staff)?.clef?.let(Descriptions::clef)
             AttributeKind.KEY -> m.key?.let(Descriptions::key)
             AttributeKind.TIME -> m.time?.let(Descriptions::time)
         } ?: return ""
-        return "$what, ${Descriptions.measure(index)}"
+        return "$what, ${measure(located)}"
+    }
+
+    /** "Piano, upper staff, measures 1 to 4": which staff a run of symbols is on, and which measures it holds. */
+    private fun staff(ref: ElementRef.StaffRef): String {
+        val (index, part) = parts[ref.partId] ?: return ""
+        val first = measures[ref.firstMeasureId] ?: return ""
+        val last = measures[ref.lastMeasureId] ?: return ""
+        val name = part.name.trim().ifEmpty { "Part ${index + 1}" }
+        val staff = if (part.staves > 1) ", ${Descriptions.staff(ref.staff, part.staves)}" else ""
+        val range = if (first.index == last.index) measure(first) else "measures ${number(first)} to ${number(last)}"
+        return "$name$staff, $range"
     }
 }

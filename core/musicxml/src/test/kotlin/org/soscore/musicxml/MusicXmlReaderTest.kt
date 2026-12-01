@@ -347,6 +347,31 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `whitespace in words is kept where the file asks, on the element or one around it`() {
+        fun words(attributes: String = "") = "<direction><direction-type><words$attributes>  dolce</words>" +
+            "</direction-type></direction>"
+        fun text(xml: String) =
+            (read(xml).score.parts[0].measures[0].directions.single().content as DirectionContent.Text).text
+
+        assertEquals("dolce", text(doc(attributes() + words())), "trimmed by default")
+        assertEquals("  dolce", text(doc(attributes() + words(""" xml:space="preserve""""))))
+        // Inherited from the part, or from the root, which are outside the tree read for each measure.
+        val inPart = doc(
+            attributes() + words(),
+        ).replace("""<part id="P1">""", """<part id="P1" xml:space="preserve">""")
+        assertEquals("  dolce", text(inPart))
+        val inRoot = doc(attributes() + words())
+            .replace("""<score-partwise version="4.0">""", """<score-partwise version="4.0" xml:space="preserve">""")
+        assertEquals("  dolce", text(inRoot))
+        // An element can switch back to the default.
+        assertEquals("dolce", text(inPart.replace("<words>", """<words xml:space="default">""")))
+        // Numbers and names are read trimmed whatever xml:space says.
+        val spaced = inPart.replace("<divisions>1</divisions>", "<divisions> 1 </divisions>")
+            .replace("</attributes>", "</attributes>" + rest("whole", 4).replace("<duration>4<", "<duration> 4 <"))
+        assertEquals(Duration.WHOLE, read(spaced).score.staff(0).single().duration)
+    }
+
+    @Test
     fun `deeply nested tags don't exhaust the stack`() {
         // Thousands of nested tags inside a marking soscore doesn't keep: read without recursion, then left out.
         fun nested(depth: Int) = "<x>".repeat(depth) + "</x>".repeat(depth)

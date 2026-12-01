@@ -93,12 +93,37 @@ class MusicXmlWriterTest {
     @Test
     fun `copyright notices go in one rights element, a line each`() {
         // MuseScore 4 keeps only the last of several <rights>, so every line goes in one.
-        val copyright = "Words © 2020 B. Lyricist\n Music © 2021 A. Composer\n"
+        // Blank lines between and after notices are dropped.
+        val copyright = listOf("Words © 2020 B. Lyricist", "", "Music © 2021 A. Composer", "").joinToString("\n")
         val score = Score(ScoreMetadata(copyright = copyright), emptyList())
         val xml = score.toMusicXml()
         val rights = Regex("<rights>(.*?)</rights>", RegexOption.DOT_MATCHES_ALL).findAll(xml).toList()
         assertEquals(listOf("Words © 2020 B. Lyricist\nMusic © 2021 A. Composer"), rights.map { it.groupValues[1] })
         assertEquals("Words © 2020 B. Lyricist\nMusic © 2021 A. Composer", readMusicXml(xml).score.metadata.copyright)
+    }
+
+    @Test
+    fun `whitespace around words is kept, and marked so other readers keep it too`() {
+        val dolce = Direction(id(), 0, DirectionContent.Text("  dolce "))
+        val score = Score(
+            ScoreMetadata(title = " Nocturne", copyright = "  Words © 2020\nMusic © 2021"),
+            listOf(
+                Part(
+                    id(),
+                    "Violin ",
+                    listOf(
+                        Measure.singleStaff(id(), listOf(measureRest()), Clef.TREBLE, KeySignature.C_MAJOR)
+                            .copy(directions = listOf(dolce)),
+                    ),
+                ),
+            ),
+        )
+        val xml = score.toMusicXml()
+        assertTrue("""<words xml:space="preserve">  dolce </words>""" in xml, xml)
+        assertTrue("""<work-title xml:space="preserve"> Nocturne</work-title>""" in xml, xml)
+        assertEquals(score.withPlainIds(), readMusicXml(xml).score.withPlainIds())
+        // Words without extra whitespace aren't marked.
+        assertTrue("<part-name>Piano</part-name>" in everything().toMusicXml())
     }
 
     @Test

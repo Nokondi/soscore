@@ -111,7 +111,7 @@ internal object StaffWriting {
                     tag("dynamics") { tag(c.mark.name.lowercase()) }
                 }
 
-                is DirectionContent.Text -> tag("direction-type") { text("words", c.text) }
+                is DirectionContent.Text -> tag("direction-type") { words("words", c.text) }
 
                 is DirectionContent.Tempo -> tempo(c)
             }
@@ -122,7 +122,7 @@ internal object StaffWriting {
     }
 
     private fun Xml.tempo(t: DirectionContent.Tempo) {
-        if (t.text.isNotEmpty()) tag("direction-type") { text("words", t.text) }
+        if (t.text.isNotEmpty()) tag("direction-type") { words("words", t.text) }
         val beat = t.beat ?: return
         tag("direction-type") {
             tag("metronome") {

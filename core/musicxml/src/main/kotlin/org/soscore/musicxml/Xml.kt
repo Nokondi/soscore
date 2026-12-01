@@ -15,4 +15,17 @@ internal class Xml(private val s: XmlSerializer) {
     fun text(name: String, value: Any, vararg attributes: Pair<String, String?>) = tag(name, *attributes) {
         s.text(value.toString())
     }
+
+    /**
+     * An element holding words to show, such as a title or a text direction. Where a line of [value] starts or
+     * ends with whitespace, `xml:space="preserve"` asks readers to keep it, since they may otherwise trim it.
+     */
+    fun words(name: String, value: String, vararg attributes: Pair<String, String?>) {
+        val keep = value.lines().any { it != it.trim() }
+        text(name, value, *attributes, XML_SPACE to "preserve".takeIf { keep })
+    }
+
+    private companion object {
+        const val XML_SPACE = "xml:space"
+    }
 }

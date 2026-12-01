@@ -46,8 +46,12 @@ internal object DirectionReading {
     private fun gather(m: MeasureReader, item: XmlNode, g: Gathered) {
         when (item.name) {
             "dynamics" -> g.dynamics += dynamics(m, item)
-            "words" -> item.text.takeIf { it.isNotEmpty() }?.let(g.words::add)
+
+            // Whitespace kept where the file asks, as in <words xml:space="preserve">  dolce</words>.
+            "words" -> item.words.takeIf { it.isNotBlank() }?.let(g.words::add)
+
             "metronome" -> g.metronome = metronome(m, item) ?: g.metronome
+
             else -> m.part.warn(OTHER_DIRECTIONS[item.name] ?: "Other directions were left out")
         }
     }

@@ -27,7 +27,7 @@ internal object TitlePage {
         xml.credit("composer", md.composer, PAGE_WIDTH - MARGIN, top - COMPOSER_BASELINE, "right", COMPOSER_SIZE)
         xml.credit("lyricist", md.lyricist, MARGIN, top - COMPOSER_BASELINE, "left", COMPOSER_SIZE)
         // Copyright sits on the bottom margin and grows upward, a line per notice.
-        val notices = md.copyright.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+        val notices = md.copyright.lines().filter { it.isNotBlank() }.joinToString("\n")
         xml.credit("rights", notices, center, MARGIN, "center", COPYRIGHT_SIZE)
     }
 
@@ -50,7 +50,7 @@ internal object TitlePage {
         if (words.isEmpty()) return
         tag("credit", "page" to "1") {
             text("credit-type", type)
-            text(
+            words(
                 "credit-words",
                 words,
                 "default-x" to "$x",

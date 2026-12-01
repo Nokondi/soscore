@@ -68,6 +68,8 @@ class MusicXmlReader(
 
     private fun readDocument(parser: XmlPullParser): ImportResult {
         val timewise = toRoot(parser)
+        // xml:space carries down from the root and each <part>, which aren't in the trees read below.
+        val rootSpace = XmlNode.preservesSpace(parser, inherited = false)
         val warnings = WarningCollector()
         val header = Header()
         // Parts by their id in the file, in the order first seen.
@@ -88,9 +90,14 @@ class MusicXmlReader(
         }
         while (XmlNode.nextChild(parser)) {
             when {
-                !timewise && parser.name == "part" -> readPart(parser, part(parser.getAttributeValue(null, "id") ?: ""))
-                timewise && parser.name == "measure" -> readTimewiseMeasure(XmlNode.read(parser), ::part)
-                else -> header.add(XmlNode.read(parser), warnings)
+                !timewise && parser.name == "part" -> {
+                    val reader = part(parser.getAttributeValue(null, "id") ?: "")
+                    readPart(parser, reader, XmlNode.preservesSpace(parser, rootSpace))
+                }
+
+                timewise && parser.name == "measure" -> readTimewiseMeasure(XmlNode.read(parser, rootSpace), ::part)
+
+                else -> header.add(XmlNode.read(parser, rootSpace), warnings)
             }
         }
         // Parts in the order of the part list, then any the list left out.
@@ -98,10 +105,10 @@ class MusicXmlReader(
         return ImportResult(Score(header.metadata(), ordered.map { it.build() }), warnings.toList())
     }
 
-    /** Streams one partwise `<part>`, a measure at a time. */
-    private fun readPart(parser: XmlPullParser, reader: PartReader) {
+    /** Streams one partwise `<part>`, a measure at a time. [preserveSpace] is the part's `xml:space`. */
+    private fun readPart(parser: XmlPullParser, reader: PartReader, preserveSpace: Boolean) {
         while (XmlNode.nextChild(parser)) {
-            val node = XmlNode.read(parser)
+            val node = XmlNode.read(parser, preserveSpace)
             if (node.name == "measure") reader.readMeasure(node)
         }
     }
@@ -128,15 +135,15 @@ class MusicXmlReader(
 
         fun add(node: XmlNode, warnings: WarningCollector) {
             when (node.name) {
-                "work" -> workTitle = node.childText("work-title")
+                "work" -> workTitle = node.childWords("work-title")
 
-                "movement-title" -> movementTitle = node.text
+                "movement-title" -> movementTitle = node.words
 
                 "identification" -> addIdentification(node, warnings)
 
                 "part-list" -> for (p in node.children("score-part")) {
                     val id = p.attr("id") ?: continue
-                    partInfo[id] = PartInfo(p.childText("part-name") ?: "", p.childText("part-abbreviation") ?: "")
+                    partInfo[id] = PartInfo(p.childWords("part-name") ?: "", p.childWords("part-abbreviation") ?: "")
                 }
             }
         }
@@ -146,10 +153,13 @@ class MusicXmlReader(
                 // A poet is the lyricist by another name.
                 val type = c.attr("type")?.let { if (it == "poet") "lyricist" else it }
                 if (type !in KEPT_CREATORS) warnings.add(OTHER_CREDITS)
-                creators.getOrPut(type ?: "") { mutableListOf() } += c.text
+                creators.getOrPut(type ?: "") { mutableListOf() } += c.words
             }
-            // Notices come one per <rights>, several lines in one, or both.
-            rights += node.children("rights").flatMap { it.text.lines() }.map { it.trim() }.filter { it.isNotEmpty() }
+            // Notices come one per <rights>, several lines in one, or both. Each line is trimmed unless the file
+            // asks for its whitespace to be kept.
+            rights += node.children("rights").flatMap { r ->
+                r.words.lines().map { if (r.preserveSpace) it else it.trim() }
+            }.filter { it.isNotBlank() }
         }
 
         /**

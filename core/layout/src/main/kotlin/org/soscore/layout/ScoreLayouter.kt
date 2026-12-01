@@ -18,24 +18,47 @@ data class LayoutOptions(
     val margin: Float get() = page.margin
 }
 
-/** Where the first staff starts below the top margin, with and without a title block. */
+/** Where the first staff usually starts below the top margin, with and without a title block. */
 private const val FIRST_STAFF_BELOW_TITLE = 12f
 private const val FIRST_STAFF_NO_TITLE = 2f
+
+/** The least room between the notes and marks of one line of music and the next, or the title above. */
+private const val CLEARANCE = 1f
+
+/**
+ * The smallest staff space a score is shrunk to so that a line of music with many staves fits on a page: about
+ * the size used for large orchestral scores. A line still too tall runs off the page.
+ */
+private const val MIN_STAFF_SPACE_MM = 1f
+
+/** Shrinks a little more than exactly needed, as the smaller score's lines may break differently. */
+private const val SHRINK_MARGIN = 0.97f
 
 /**
  * Turns a [Score] into positioned glyphs and lines.
  *
  * Every part is laid out, each with its one or two staves, and the staves of each line of music share their
  * measures' positions, so notes that sound together line up. Handles clefs, key and time signatures (including
- * changes), notes, chords, rests, dots, accidentals, ledger lines, part names, grand-staff braces, line breaking,
- * justification and pages, with the title, credits and copyright. Not yet: beams (flags for now), ties.
+ * changes), notes, chords, rests, dots, accidentals, ledger lines, ties, beams, barlines and repeats, directions,
+ * part names, grand-staff braces, line breaking, justification and pages, with the title, credits and copyright.
+ * Staves and lines of music are spaced further apart where their notes or marks would meet, and a score whose
+ * lines are too tall for the page is drawn with a smaller staff, as large orchestral scores are.
  */
 class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
 
     fun layout(score: Score): ScoreLayout {
         val plan = LayoutPlan(score, options)
         if (plan.measureCount == 0 || plan.staves.isEmpty()) return ScoreLayout(listOf(emptyPage(score)))
-        return ScoreLayout(paginate(score, plan, breakIntoSystems(plan)))
+        val drawer = SystemDrawer(plan, options)
+        val systems = breakIntoSystems(plan).map(drawer::draw)
+        val tallest = systems.maxOf { (it.skyline.lowest ?: it.stavesHeight) - minOf(0f, it.skyline.highest ?: 0f) }
+        val room = options.pageHeight - 2 * options.margin
+        val page = options.page
+        if (tallest > room && page.staffSpaceMm > MIN_STAFF_SPACE_MM) {
+            val smaller = maxOf(MIN_STAFF_SPACE_MM, page.staffSpaceMm * room / tallest * SHRINK_MARGIN)
+            return ScoreLayouter(options.copy(page = page.withStaffSpace(smaller))).layout(score)
+        }
+        return ScoreLayout(paginate(score, systems))
     }
 
     /** Fills each line with as many measures as fit at their natural width. */
@@ -58,20 +81,24 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         return ranges.mapIndexed { i, r -> SystemPlan(r, firstLine = i == 0, lastLine = i == ranges.lastIndex) }
     }
 
-    private fun paginate(score: Score, plan: LayoutPlan, systems: List<SystemPlan>): List<PageLayout> {
+    /**
+     * Puts the lines of music on pages, each the usual gap below the one before, or further where their notes or
+     * marks would meet, and starts a new page when the next line doesn't fit.
+     */
+    private fun paginate(score: Score, systems: List<DrawnSystem>): List<PageLayout> {
         val pages = mutableListOf<PageLayout>()
         var items = mutableListOf<LayoutItem>()
         var hits = mutableListOf<HitTarget>()
         var systemLayouts = mutableListOf<SystemLayout>()
-        val drawer = SystemDrawer(plan, options)
         val text = TitleText(options.page)
 
         // The title block sits above the first line of the first page, and the copyright at its foot.
         val header = text.header(score.metadata)
         items += header.items
         hits += header.hits
-        var top = options.margin + if (header.items.isNotEmpty()) FIRST_STAFF_BELOW_TITLE else FIRST_STAFF_NO_TITLE
+        val headerBottom = header.items.maxOfOrNull { it.box().bottom }
         var bottom = options.pageHeight - options.margin - text.copyrightHeight(score.metadata)
+        var previous: Pair<DrawnSystem, Float>? = null
 
         fun finishPage() {
             if (pages.isEmpty()) {
@@ -82,20 +109,40 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
             pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
         }
 
+        /** Where the top line of [sys] goes: below the line before, or at the top of the page. */
+        fun topOf(sys: DrawnSystem): Float {
+            val highest = sys.skyline.highest ?: 0f
+            val before = previous
+            return when {
+                before != null -> {
+                    val (prev, prevTop) = before
+                    val usual = prevTop + prev.stavesHeight + options.systemGap
+                    maxOf(usual, prevTop + (prev.skyline.distanceTo(sys.skyline, CLEARANCE) ?: 0f))
+                }
+
+                pages.isEmpty() && headerBottom != null ->
+                    maxOf(options.margin + FIRST_STAFF_BELOW_TITLE, headerBottom + CLEARANCE - highest)
+
+                else -> maxOf(options.margin + FIRST_STAFF_NO_TITLE, options.margin - highest)
+            }
+        }
+
         for (sys in systems) {
-            if (top + plan.systemHeight > bottom && systemLayouts.isNotEmpty()) {
+            var top = topOf(sys)
+            if (top + (sys.skyline.lowest ?: sys.stavesHeight) > bottom && systemLayouts.isNotEmpty()) {
                 finishPage()
                 items = mutableListOf()
                 hits = mutableListOf()
                 systemLayouts = mutableListOf()
-                top = options.margin + FIRST_STAFF_NO_TITLE
                 bottom = options.pageHeight - options.margin
+                previous = null
+                top = topOf(sys)
             }
-            val drawn = drawer.draw(sys, top)
-            items += drawn.items
-            hits += drawn.hits
-            systemLayouts += drawn.layout
-            top += plan.systemHeight + options.systemGap
+            val placed = sys.movedDown(top)
+            items += placed.items
+            hits += placed.hits
+            systemLayouts += placed.layout
+            previous = sys to top
         }
         finishPage()
         return pages

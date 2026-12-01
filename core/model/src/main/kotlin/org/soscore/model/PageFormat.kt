@@ -13,6 +13,15 @@ data class PageFormat(
     /** The size of a staff space on paper. */
     val staffSpaceMm: Float = DEFAULT_STAFF_SPACE_MM,
 ) {
+    /**
+     * The same paper and margins with a staff space of [mm]: a smaller staff space fits more music on the page,
+     * which then measures more staff spaces.
+     */
+    fun withStaffSpace(mm: Float): PageFormat {
+        val ratio = staffSpaceMm / mm
+        return PageFormat(width * ratio, height * ratio, margin * ratio, mm)
+    }
+
     /** Converts [staffSpaces] to points (1/72 inch), as text sizes are given in MusicXML. */
     fun points(staffSpaces: Float): Float = staffSpaces * staffSpaceMm * POINTS_PER_INCH / MM_PER_INCH
 

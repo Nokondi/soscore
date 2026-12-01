@@ -113,6 +113,12 @@ internal fun DrawScope.drawScore(
     }
 }
 
+/** One page on its own, filling the draw area at [scale] pixels per staff space, as the screenshot tests render it. */
+internal fun DrawScope.drawPageAlone(page: PageLayout, scale: Float, colors: ScoreColors, paints: ScorePaints) {
+    drawRect(colors.paper)
+    drawPage(page, Offset.Zero, scale, colors, paints, SelectionMatcher(emptySet()))
+}
+
 /** A tinted box behind each selected symbol: a second cue besides color, visible to color-blind users. */
 private fun DrawScope.drawSelectionBoxes(
     page: PageLayout,

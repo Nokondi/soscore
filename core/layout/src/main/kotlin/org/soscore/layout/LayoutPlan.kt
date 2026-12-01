@@ -105,23 +105,15 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions) {
         (parts.mapNotNull { endBarline(it, i) }.maxOfOrNull(Barlines::endRoom) ?: 0f) +
             if (startsRepeat(i)) Barlines.startRepeatRoom else 0f
 
-    /** The top line of each staff, for a line of music whose first staff's top line is at [top]. */
-    fun staffTops(top: Float): List<Float> {
-        var y = top
-        return staves.mapIndexed { i, s ->
-            if (i > 0) {
-                val samePart = staves[i - 1].partIndex == s.partIndex
-                y += Staff.HEIGHT + if (samePart) options.staffGap else options.partGap
-            }
-            y
-        }
-    }
+    /**
+     * The usual space above staff [s], from the bottom line of the staff above: less between the staves of one
+     * part than between parts. Staves are spaced further apart where their notes or marks would meet.
+     */
+    fun gapAbove(s: Int): Float =
+        if (staves[s - 1].partIndex == staves[s].partIndex) options.staffGap else options.partGap
 
-    /** Height of a line of music, from the top line of its first staff to the bottom line of its last. */
-    val systemHeight: Float = staffTops(0f).lastOrNull()?.plus(Staff.HEIGHT) ?: Staff.HEIGHT
-
-    /** How much a brace is scaled to join the two staves of a part: it is drawn one staff high. */
-    val braceScale: Float = (2 * Staff.HEIGHT + options.staffGap) / Staff.HEIGHT
+    /** How much a brace is usually scaled to join the two staves of a part: it is drawn one staff high. */
+    private val braceScale: Float = (2 * Staff.HEIGHT + options.staffGap) / Staff.HEIGHT
 
     /** Room left of a line for braces, if any part has two staves. */
     val braceSpace: Float = if (parts.any { it.staves > 1 }) {

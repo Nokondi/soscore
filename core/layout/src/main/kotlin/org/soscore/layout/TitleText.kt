@@ -23,8 +23,8 @@ internal object TextMetrics {
         text.length * size * if (bold) BOLD_CHAR_WIDTH else CHAR_WIDTH
 
     /** Where [text] of [size] drawn at ([x], [y]) with [align] is, roughly, padded by [Engraving.HIT_SLOP]. */
-    fun bounds(text: String, x: Float, y: Float, size: Float, align: TextAlign): Rect {
-        val w = width(text, size)
+    fun bounds(text: String, x: Float, y: Float, size: Float, align: TextAlign, bold: Boolean = false): Rect {
+        val w = width(text, size, bold)
         val left = when (align) {
             TextAlign.LEFT -> x
             TextAlign.CENTER -> x - w / 2

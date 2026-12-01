@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -20,7 +21,25 @@ android {
 
     buildFeatures { compose = true }
 
-    testOptions { unitTests.all { it.useJUnitPlatform() } }
+    testOptions {
+        // The screenshot tests load the Bravura font from resources.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.useJUnitPlatform()
+            // The MusicXML test suite, read by the screenshot tests.
+            val corpus = rootProject.layout.projectDirectory.dir("core/musicxml/src/test/resources/corpus")
+            it.inputs.dir(corpus).withPropertyName("corpus")
+            it.systemProperty("soscore.corpus", corpus.asFile.absolutePath)
+        }
+    }
+}
+
+// Screenshot tests (see CorpusScreenshotTest):
+//   ./gradlew :core:render:recordRoborazziDebug    saves new reference images
+//   ./gradlew :core:render:compareRoborazziDebug   saves before/after comparisons of what changed
+// `./gradlew test` checks against the reference images (roborazzi.test.verify in gradle.properties).
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }
 
 dependencies {
@@ -32,8 +51,13 @@ dependencies {
     implementation(libs.compose.foundation)
     implementation(libs.androidx.core.ktx)
 
+    testImplementation(project(":core:musicxml"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(kotlin("test"))
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testRuntimeOnly(libs.junit.vintage.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
 }

@@ -115,10 +115,12 @@ class MarkingsTest {
         val m = measure(low, first = true).copy(directions = listOf(forte, dolce, tempo))
         val page = layouter.layout(score(m)).pages.single()
         val staff = page.systems.single().staves.single()
-        val lowest = page.items.filterIsInstance<GlyphItem>().filter { it.owner is ElementRef.NoteRef }
-            .maxOf { it.bounds.bottom }
-
         val f = glyphs(page, Glyph.DynamicForte).single()
+        // Clear of the notes and ledger lines it sits under, not of ones further along.
+        val under = page.items.filter { it.box().left < f.bounds.right && f.bounds.left < it.box().right }
+        val lowest = under.filter { it.owner is ElementRef.NoteRef || it is LineItem }
+            .filter { it.box().bottom > staff.bottom + 1f }
+            .maxOf { it.box().bottom }
         assertTrue(f.bounds.top > lowest, "forte below the low notes and their ledger lines")
         val texts = page.items.filterIsInstance<TextItem>()
         val dolceText = texts.single { it.text == "dolce" }

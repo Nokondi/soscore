@@ -9,22 +9,42 @@ import org.soscore.model.Part
 /** A line of music to draw: its measures, and whether it is the score's first or last line. */
 internal class SystemPlan(val measureIndices: IntRange, val firstLine: Boolean, val lastLine: Boolean)
 
-/** A line of music once drawn: what to draw, what can be tapped (in reading order), and where things are. */
-internal class DrawnSystem(val items: List<LayoutItem>, val hits: List<HitTarget>, val layout: SystemLayout)
+/**
+ * A line of music once drawn, with the top line of its first staff at 0: what to draw, what can be tapped (in
+ * reading order), where things are, and its outline, to keep the lines above and below clear of it.
+ */
+internal class DrawnSystem(
+    val items: List<LayoutItem>,
+    val hits: List<HitTarget>,
+    val layout: SystemLayout,
+    val skyline: Skyline,
+) {
+    /** From the top line of the first staff to the bottom line of the last. */
+    val stavesHeight: Float get() = layout.bottom - layout.top
+
+    /** This line moved down by [dy]. Its outline stays where it was drawn. */
+    fun movedDown(dy: Float): DrawnSystem = DrawnSystem(
+        items.map { it.movedDown(dy) },
+        hits.map { it.movedDown(dy) },
+        layout.copy(staves = layout.staves.map { it.copy(top = it.top + dy) }),
+        skyline,
+    )
+}
 
 /**
  * Draws one line of music: every staff, top to bottom, aligned measure by measure.
  *
  * Staves are drawn one after another, each starting with its label (an [ElementRef.StaffRef] over the part name),
- * so the tap targets, and the reading order taken from them, go staff by staff. Barlines run through the staves
- * of each part, braces join the staves of a grand staff, and a line with several staves starts with a barline
- * through them all.
+ * so the tap targets, and the reading order taken from them, go staff by staff. Each staff sits its usual gap
+ * below the one above, or further where their notes or marks would otherwise meet. Barlines run through the
+ * staves of each part, braces join the staves of a grand staff, and a line with several staves starts with a
+ * barline through them all.
  */
 internal class SystemDrawer(private val plan: LayoutPlan, private val options: LayoutOptions) {
     private val spacing = LineSpacing(plan)
 
-    fun draw(sys: SystemPlan, top: Float): DrawnSystem {
-        val tops = plan.staffTops(top)
+    /** Draws [sys] with the top line of its first staff at 0. */
+    fun draw(sys: SystemPlan): DrawnSystem {
         val indent = plan.indent(sys.firstLine)
         val left = options.margin + indent
         val first = sys.measureIndices.first
@@ -32,27 +52,43 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val measures = spacing.measures(sys, start.end, available = options.pageWidth - options.margin - start.end)
         val right = measures.last().right
 
-        val items = mutableListOf<LayoutItem>()
-        val hits = mutableListOf<HitTarget>()
-        plan.staves.forEachIndexed { s, info ->
-            val d = StaffDrawer(tops[s], info.staffInPart)
-            label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), tops[s], left, tops[s] + Staff.HEIGHT))
+        // Each staff is drawn with its top line at 0, then moved down into place.
+        val drawn = plan.staves.mapIndexed { s, _ ->
+            val d = StaffDrawer(0f, plan.staves[s].staffInPart)
+            val space = DirectionSpace(0f, options.pageWidth)
+            label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), 0f, left, Staff.HEIGHT))
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
-            measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1)) }
+            measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), space) }
             d.ties(plan.ties[s], lineStart = tieContinuationStart(measures.first().contentLeft), lineEnd = right - 1f)
             d.staffLines(left, right)
-            items += d.items
-            hits += d.hits
+            d
         }
-        val lines = StaffDrawer(top)
+        // Each staff goes its usual gap below the one above, or further if anything above would meet it.
+        val outline = Skyline(options.pageWidth)
+        val tops = mutableListOf<Float>()
+        drawn.forEachIndexed { s, d ->
+            val own = Skyline(options.pageWidth).apply { addAll(d.items) }
+            val usual = tops.lastOrNull()?.let { it + Staff.HEIGHT + plan.gapAbove(s) } ?: 0f
+            val top = maxOf(usual, outline.distanceTo(own, CLEARANCE) ?: usual)
+            outline.add(own, top)
+            tops += top
+        }
+        val items = mutableListOf<LayoutItem>()
+        val hits = mutableListOf<HitTarget>()
+        drawn.forEachIndexed { s, d ->
+            d.items.mapTo(items) { it.movedDown(tops[s]) }
+            d.hits.mapTo(hits) { it.movedDown(tops[s]) }
+        }
+        val lines = StaffDrawer(0f)
         connect(lines, tops, left, measures, sys.firstLine)
         items += lines.items
+        outline.addAll(lines.items)
 
         val slots = plan.staves.mapIndexed { s, info -> StaffSlot(info.partIndex, info.staffInPart, tops[s]) }
         val measureSlots = measures.mapNotNull { g ->
             plan.parts.firstOrNull()?.measures?.getOrNull(g.index)?.let { MeasureSlot(it.id, g.left, g.right) }
         }
-        return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots))
+        return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots), outline)
     }
 
     /** The label starting staff [s]'s run on this line: a tap target over its part name, read as a heading. */
@@ -67,7 +103,13 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
      * Staff [s]'s part of one measure, in reading order: key and time changes, a start repeat, the events with
      * each direction just before the notes it falls on, a clef change, and the end barline if it isn't a plain one.
      */
-    private fun staffMeasure(d: StaffDrawer, s: Int, g: MeasureGeometry, next: MeasureGeometry?) {
+    private fun staffMeasure(
+        d: StaffDrawer,
+        s: Int,
+        g: MeasureGeometry,
+        next: MeasureGeometry?,
+        space: DirectionSpace,
+    ) {
         val ctx = plan.ctx(s, g.index) ?: return
         val measure = plan.measure(s, g.index) ?: return
         val staffInPart = plan.staves[s].staffInPart
@@ -76,9 +118,8 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             val ref = ElementRef.BarlineRef(measure.id, start = true, staffInPart)
             d.hits += HitTarget(ref, staffBox(d, g.startRepeatX, g.startRepeatX + Barlines.startRepeatWidth))
         }
-        val itemsBefore = d.items.size
         val columnHits = events(d, s, g)
-        val space = DirectionSpace(d.staffTop, d.items.subList(itemsBefore, d.items.size).toList())
+        space.catchUp(d.items)
         // Each direction's tap target goes just before the events at or after its beat. Inserting from the last
         // keeps the earlier positions valid, and keeps directions at the same beat in their own order.
         measure.directions.filter { it.staff == staffInPart }
@@ -165,15 +206,16 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 val startsRepeat = part.measures.getOrNull(g.index)?.startRepeat == true
                 if (startsRepeat && g.startRepeatX != null) d.startRepeat(g.startRepeatX, top, bottom, partTops)
             }
-            if (staves.size > 1) brace(d, left, bottom)
+            if (staves.size > 1) brace(d, left, top, bottom)
             name(d, PartNames.label(part, first), left, (top + bottom + Staff.HEIGHT) / 2)
         }
         if (tops.size > 1) d.endBarline(left + Barlines.thin, Barline.REGULAR, tops.first(), tops.last(), emptyList())
     }
 
-    /** A brace left of the line, from the top of a grand staff to the bottom of its lower staff at [bottom]. */
-    private fun brace(d: StaffDrawer, left: Float, bottom: Float) {
-        val scale = plan.braceScale
+    /** A brace left of the line, from the top line at [top] to the bottom of the staff whose top is [bottom]. */
+    private fun brace(d: StaffDrawer, left: Float, top: Float, bottom: Float) {
+        // The brace is drawn one staff high, scaled to the staves it joins.
+        val scale = (bottom + Staff.HEIGHT - top) / Staff.HEIGHT
         val x = left - PartNames.BRACE_GAP - Bravura.metrics(Glyph.Brace).advance * scale
         d.glyph(Glyph.Brace, x, Staff.y(bottom, Staff.BOTTOM_LINE), owner = null, scale = scale)
     }
@@ -188,6 +230,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
     private companion object {
         /** The narrowest a staff label's tap target is, where a line has no part names. */
         const val MIN_LABEL_WIDTH = 3f
+
+        /** The least room between the notes and marks of neighbouring staves. */
+        const val CLEARANCE = 1f
 
         /** Drop from the middle of the staves to a name's baseline, as a fraction of its size, to centre it. */
         const val TEXT_CENTER = 0.35f

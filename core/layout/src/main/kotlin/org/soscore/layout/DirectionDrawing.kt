@@ -27,54 +27,33 @@ private object DirectionMetrics {
 }
 
 /**
- * Keeps track of what a staff's measure already occupies above and below the staff, so directions sit clear of
- * its notes, stems and ledger lines, and of each other.
+ * Keeps track of what a staff occupies above and below it along a line of music, so directions sit clear of its
+ * notes, stems and ledger lines where they fall, and of each other, even where one runs on into the next measure.
+ * [catchUp] with the staff's items before placing each measure's directions.
  */
-internal class DirectionSpace(staffTop: Float, drawn: List<LayoutItem>) {
-    private var highest = Staff.y(staffTop, Staff.TOP_LINE)
-    private var lowest = Staff.y(staffTop, Staff.BOTTOM_LINE)
-    private val taken = mutableListOf<Rect>()
+internal class DirectionSpace(staffTop: Float, width: Float) {
+    private val topLine = Staff.y(staffTop, Staff.TOP_LINE)
+    private val bottomLine = Staff.y(staffTop, Staff.BOTTOM_LINE)
+    private val skyline = Skyline(width)
+    private var seen = 0
 
-    init {
-        for (item in drawn) {
-            when (item) {
-                is GlyphItem -> item.bounds.let {
-                    highest = minOf(highest, it.top)
-                    lowest = maxOf(lowest, it.bottom)
-                }
-
-                is LineItem -> {
-                    highest = minOf(highest, item.y1, item.y2)
-                    lowest = maxOf(lowest, item.y1, item.y2)
-                }
-
-                is LayoutItem.CurveItem -> {
-                    highest = minOf(highest, item.y + minOf(0f, item.height))
-                    lowest = maxOf(lowest, item.y + maxOf(0f, item.height))
-                }
-
-                is TextItem -> Unit
-            }
-        }
+    /** Takes in the staff's [items] drawn since the last call. */
+    fun catchUp(items: List<LayoutItem>) {
+        skyline.addAll(items.subList(seen, items.size))
+        seen = items.size
     }
 
     /**
-     * The top of a box from [left] to [right], [height] tall, placed below everything else (or above it, where
-     * [above]), and clear of directions placed before. Reserves the box.
+     * The top of a box from [left] to [right], [height] tall, placed below everything else there (or above it,
+     * where [above]), and clear of directions placed before. Reserves the box.
      */
     fun place(left: Float, right: Float, height: Float, above: Boolean): Float {
-        var top = if (above) highest - DirectionMetrics.GAP - height else lowest + DirectionMetrics.GAP
-        while (true) {
-            val box = Rect(left, top, right, top + height)
-            val clash =
-                taken.firstOrNull {
-                    it.left < box.right && box.left < it.right && it.top < box.bottom &&
-                        box.top < it.bottom
-                }
-                    ?: break
-            top = if (above) clash.top - DirectionMetrics.GAP - height else clash.bottom + DirectionMetrics.GAP
+        val top = if (above) {
+            minOf(topLine, skyline.top(left, right) ?: topLine) - DirectionMetrics.GAP - height
+        } else {
+            maxOf(bottomLine, skyline.bottom(left, right) ?: bottomLine) + DirectionMetrics.GAP
         }
-        taken += Rect(left, top, right, top + height)
+        skyline.add(Rect(left, top, right, top + height))
         return top
     }
 }

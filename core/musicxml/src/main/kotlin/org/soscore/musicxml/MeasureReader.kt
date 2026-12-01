@@ -51,9 +51,11 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
      */
     val atStart: Boolean get() = cursor == 0
 
+    /** Moves the cursor. Throws if the measure grows longer than any real one: see [PartReader.checkLength]. */
     fun advance(ticks: Int) {
         cursor = maxOf(0, cursor + ticks)
         end = maxOf(end, cursor)
+        part.checkLength(end)
     }
 
     fun read(): Measure {

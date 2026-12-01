@@ -19,10 +19,14 @@ import org.xmlpull.v1.XmlPullParserFactory
  *
  * @param newId makes the identities of new elements; tests pass a counter so results can be compared.
  * @param maxUnzippedBytes the most a compressed file may unpack to.
+ * @param maxElements the most parts, measures, notes, rests and directions a score may have. Gaps in a file are
+ *   filled with rests, so a small file can describe far more elements than its size suggests; this keeps the
+ *   score within memory whatever the file says.
  */
 class MusicXmlReader(
     private val newId: () -> ElementId = ElementId::random,
     private val maxUnzippedBytes: Long = DEFAULT_MAX_UNZIPPED_BYTES,
+    private val maxElements: Int = DEFAULT_MAX_ELEMENTS,
 ) {
 
     /** Reads [input]. Throws [MusicXmlException], with a message for the user, if it can't be read. */
@@ -68,9 +72,19 @@ class MusicXmlReader(
         val header = Header()
         // Parts by their id in the file, in the order first seen.
         val parts = LinkedHashMap<String, PartReader>()
+        // Every element gets an identity here, so this is where they are counted.
+        var elements = 0
+        val countedId = {
+            if (++elements > maxElements) {
+                throw MusicXmlException(
+                    "The file is too large to open: it has more notes and rests than soscore can hold.",
+                )
+            }
+            newId()
+        }
         fun part(id: String) = parts.getOrPut(id) {
             val info = header.partInfo[id]
-            PartReader(newId(), info?.name ?: "", info?.abbreviation ?: "", newId, warnings)
+            PartReader(countedId(), info?.name ?: "", info?.abbreviation ?: "", countedId, warnings)
         }
         while (XmlNode.nextChild(parser)) {
             when {
@@ -164,5 +178,11 @@ class MusicXmlReader(
 
         /** Compressed scores are rarely more than a few megabytes unpacked. */
         const val DEFAULT_MAX_UNZIPPED_BYTES = 64L * 1024 * 1024
+
+        /**
+         * Meant to be generous for real scores while bounding memory: at a few hundred bytes per element, the
+         * score stays under about 150 MB. An estimate, to revisit once large scores are measured on a device.
+         */
+        const val DEFAULT_MAX_ELEMENTS = 500_000
     }
 }

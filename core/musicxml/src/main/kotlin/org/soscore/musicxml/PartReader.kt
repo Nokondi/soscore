@@ -69,11 +69,33 @@ internal class PartReader(
         staves = count.coerceIn(1, Part.MAX_STAVES)
     }
 
-    /** Converts a MusicXML duration (in divisions) to ticks. */
+    /**
+     * Converts a MusicXML duration (in divisions) to ticks. Throws if it isn't a number. Lengths beyond any
+     * measure are cut to just over [MAX_MEASURE_TICKS]: moving forward that far then fails [checkLength], and
+     * backing up that far stops at the start of the measure, as a backup past the start does. Either way, the
+     * arithmetic can't overflow.
+     */
     fun ticks(duration: String?): Int {
         val value = duration?.toDoubleOrNull() ?: return 0
-        return (value * Duration.TICKS_PER_QUARTER / divisions).roundToInt()
+        val ticks = value * Duration.TICKS_PER_QUARTER / divisions
+        if (!ticks.isFinite()) {
+            throw MusicXmlException("The file is damaged: ${where()} has a length that isn't a number.")
+        }
+        return ticks.coerceIn(-BEYOND_ANY_MEASURE, BEYOND_ANY_MEASURE).roundToInt()
     }
+
+    /**
+     * Throws if a measure has grown to [ticks] long, more than any measure soscore reads. Gaps are filled with
+     * rests, so without this a short file could make enough rests to exhaust memory.
+     */
+    fun checkLength(ticks: Int) {
+        if (ticks > MAX_MEASURE_TICKS) {
+            throw MusicXmlException("The file can't be opened: ${where()} is far longer than any real measure.")
+        }
+    }
+
+    /** The measure being read, in words, such as "measure 12 of Flute". */
+    private fun where() = "measure $measureNumber" + if (name.isBlank()) "" else " of $name"
 
     fun readMeasure(node: XmlNode) {
         measureNumber = node.attr("number") ?: "${measures.size + 1}"
@@ -81,4 +103,13 @@ internal class PartReader(
     }
 
     fun build(): Part = Part(id, name, measures.toList(), abbreviation, staves)
+
+    companion object {
+        /**
+         * The longest measure soscore reads: 64 whole notes, far beyond any time signature or unmetered cadenza.
+         * Gaps are filled with rests, so this keeps a measure to a few hundred of them.
+         */
+        const val MAX_MEASURE_TICKS = 64 * 4 * Duration.TICKS_PER_QUARTER
+        private const val BEYOND_ANY_MEASURE = MAX_MEASURE_TICKS + 1.0
+    }
 }

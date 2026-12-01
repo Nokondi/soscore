@@ -297,6 +297,44 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `a huge gap is refused before it is filled with rests`() {
+        // With divisions 1, this forward is a million quarter notes: 250,000 whole rests if filled.
+        val gap = "<forward><duration>1000000</duration></forward>"
+        val e = assertFailsWith<MusicXmlException> { read(doc(attributes() + note("C", 4, "quarter", 1) + gap)) }
+        assertEquals("The file can't be opened: measure 1 of Piano is far longer than any real measure.", e.message)
+        // Many forwards that are each allowed, but add up to too much, are refused too.
+        val steps = "<forward><duration>200</duration></forward>".repeat(2)
+        assertFailsWith<MusicXmlException> { read(doc(attributes() + steps)) }
+        // So are durations that aren't numbers, which would otherwise crash.
+        val notANumber = "<forward><duration>NaN</duration></forward>"
+        val nan = assertFailsWith<MusicXmlException> { read(doc(attributes() + notANumber)) }
+        assertTrue(nan.message!!.startsWith("The file is damaged"), nan.message)
+    }
+
+    @Test
+    fun `the longest measure allowed still reads, and backing up past the start is harmless`() {
+        val longest = note("C", 4, "quarter", 1) + "<forward><duration>255</duration></forward>"
+        val measure = read(doc(attributes() + longest)).score.parts[0].measures[0]
+        assertEquals(PartReader.MAX_MEASURE_TICKS, measure.ticks, "a quarter note, then rests to 64 whole notes")
+        // Some files back up further than the measure is long; the cursor stops at the start.
+        val backup = "<backup><duration>1000000000</duration></backup>"
+        val result = read(doc(attributes() + note("C", 4, "whole", 4) + backup + note("E", 4, "whole", 4, "<chord/>")))
+        assertEquals(Duration.WHOLE.ticks, result.score.parts[0].measures[0].ticks)
+    }
+
+    @Test
+    fun `a score with too many elements is refused`() {
+        val measures = Array(10) { rest("whole", 4) }
+        var n = 0
+        val reader = MusicXmlReader(newId = { ElementId("e${n++}") }, maxElements = 15)
+        val e = assertFailsWith<MusicXmlException> { reader.read(doc(*measures).byteInputStream()) }
+        assertTrue(e.message!!.startsWith("The file is too large to open"), e.message)
+        // The same score opens with room to spare: a part, and a measure and a rest for each of 10 measures.
+        n = 0
+        MusicXmlReader(newId = { ElementId("e${n++}") }, maxElements = 21).read(doc(*measures).byteInputStream())
+    }
+
+    @Test
     fun `cut time and odd symbols`() {
         val cut = attributes(time(2, 2, "cut"))
         assertEquals(

@@ -323,6 +323,19 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `deeply nested tags don't exhaust the stack`() {
+        // Thousands of nested tags inside a marking soscore doesn't keep: read without recursion, then left out.
+        fun nested(depth: Int) = "<x>".repeat(depth) + "</x>".repeat(depth)
+        val result = read(doc(attributes() + rest("whole", 4) + nested(50_000)))
+        assertTrue(result.warnings.single().message.startsWith("Other markings were left out"))
+        // Beyond what any measure holds, nested or not, the file is refused with a plain message.
+        val tooDeep = assertFailsWith<MusicXmlException> { read(doc(attributes() + nested(200_000))) }
+        assertTrue(tooDeep.message!!.startsWith("The file can't be opened"), tooDeep.message)
+        val tooWide = assertFailsWith<MusicXmlException> { read(doc(attributes() + "<x/>".repeat(200_000))) }
+        assertEquals(tooDeep.message, tooWide.message)
+    }
+
+    @Test
     fun `a score with too many elements is refused`() {
         val measures = Array(10) { rest("whole", 4) }
         var n = 0

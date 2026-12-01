@@ -45,23 +45,33 @@ internal class XmlNode(
             }
         }
 
-        /** Reads the element the parser is on (a START_TAG) and everything inside it, ending on its END_TAG. */
-        fun read(parser: XmlPullParser): XmlNode {
+        /**
+         * Reads the element the parser is on (a START_TAG) and everything inside it, ending on its END_TAG.
+         *
+         * Built with a loop rather than recursion, so deeply nested tags can't exhaust the stack. Throws if the
+         * element holds more than [maxElements] elements in all, however they are nested, which bounds the memory
+         * one tree can take: real measures hold a few thousand at most.
+         */
+        fun read(parser: XmlPullParser, maxElements: Int = MAX_ELEMENTS_PER_TREE): XmlNode {
             parser.require(XmlPullParser.START_TAG, null, null)
-            val name = parser.name
-            val attributes = (0 until parser.attributeCount).associate {
-                parser.getAttributeName(it) to
-                    parser.getAttributeValue(it)
-            }
-            val children = mutableListOf<XmlNode>()
-            val text = StringBuilder()
+            // The elements still open, innermost last.
+            val open = ArrayDeque<Builder>()
+            open.addLast(Builder(parser))
+            var count = 1
             while (true) {
                 when (parser.next()) {
-                    XmlPullParser.START_TAG -> children += read(parser)
+                    XmlPullParser.START_TAG -> {
+                        if (++count > maxElements) throw MusicXmlException(TOO_LARGE)
+                        open.addLast(Builder(parser))
+                    }
 
-                    XmlPullParser.TEXT -> text.append(parser.text)
+                    XmlPullParser.TEXT -> open.last().text.append(parser.text)
 
-                    XmlPullParser.END_TAG -> return XmlNode(name, attributes, children, text.toString())
+                    XmlPullParser.END_TAG -> {
+                        val node = open.removeLast().build()
+                        if (open.isEmpty()) return node
+                        open.last().children += node
+                    }
 
                     XmlPullParser.END_DOCUMENT -> throw MusicXmlException(
                         "The file ends too soon. It may be damaged or cut off.",
@@ -69,6 +79,24 @@ internal class XmlNode(
                 }
             }
         }
+
+        /** Far more than any real measure or part list holds, and at most a few tens of megabytes as a tree. */
+        const val MAX_ELEMENTS_PER_TREE = 100_000
+
+        private const val TOO_LARGE =
+            "The file can't be opened: part of it is far larger or more deeply nested than any score."
+    }
+
+    /** An element being read: its start tag, and its children and text so far. */
+    private class Builder(parser: XmlPullParser) {
+        val name: String = parser.name
+        val attributes = (0 until parser.attributeCount).associate {
+            parser.getAttributeName(it) to parser.getAttributeValue(it)
+        }
+        val children = mutableListOf<XmlNode>()
+        val text = StringBuilder()
+
+        fun build() = XmlNode(name, attributes, children, text.toString())
     }
 }
 

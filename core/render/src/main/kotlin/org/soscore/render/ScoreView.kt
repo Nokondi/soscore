@@ -30,7 +30,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -49,13 +51,6 @@ import org.soscore.layout.ElementRef
 import org.soscore.layout.HitTarget
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
-
-/** Tap tolerance: about a fingertip's width in pixels, but never less than half a staff space. */
-private const val TAP_SLOP_PX = 24f
-private const val MIN_TAP_SLOP = 0.5f
-
-/** Result of a tap on the score: which page, where on it (in staff spaces), and what was hit. */
-data class ScoreTap(val pageIndex: Int, val x: Float, val y: Float, val hit: HitTarget?)
 
 /**
  * Draws a [ScoreLayout] as a vertical stack of pages.
@@ -83,6 +78,7 @@ fun ScoreView(
     val currentOnTap by rememberUpdatedState(onTap)
     var focused by remember { mutableStateOf(false) }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val minTargetPx by rememberUpdatedState(minTouchTargetPx())
 
     val currentSelection by rememberUpdatedState(selection)
     SideEffect {
@@ -122,7 +118,7 @@ fun ScoreView(
             .pointerInput(state) {
                 detectTapGestures(
                     onDoubleTap = { state.fitWidth(currentLayout) },
-                    onTap = { pos -> hitTest(currentLayout, state, pos)?.let(currentOnTap) },
+                    onTap = { pos -> hitTest(currentLayout, state, pos, minTargetPx)?.let(currentOnTap) },
                 )
             },
     ) {
@@ -133,6 +129,13 @@ fun ScoreView(
         }
         AccessibilityNodes(layout, state, selection, describe, onTap)
     }
+}
+
+/** The platform's minimum touch target (48dp), in pixels on this screen. */
+@Composable
+private fun minTouchTargetPx(): Float {
+    val size = LocalViewConfiguration.current.minimumTouchTargetSize
+    return with(LocalDensity.current) { minOf(size.width, size.height).toPx() }
 }
 
 private fun handleZoomKey(
@@ -234,14 +237,15 @@ private fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable
 private val Rect.centerX: Float get() = (left + right) / 2
 private val Rect.centerY: Float get() = (top + bottom) / 2
 
-private fun hitTest(layout: ScoreLayout, state: ScoreViewState, pos: Offset): ScoreTap? {
+/** What was tapped at [pos]. Every symbol's tap area is at least [minTargetPx] screen pixels each way. */
+private fun hitTest(layout: ScoreLayout, state: ScoreViewState, pos: Offset, minTargetPx: Float): ScoreTap? {
     val x = (pos.x - state.offset.x) / state.scale
     val yAll = (pos.y - state.offset.y) / state.scale
     layout.pages.forEachIndexed { i, page ->
         val y = yAll - pageTop(layout, i)
         if (x in 0f..page.width && y in 0f..page.height) {
-            val slop = maxOf(MIN_TAP_SLOP, TAP_SLOP_PX / state.scale)
-            return ScoreTap(i, x, y, page.hitTest(x, y, slop))
+            // state.scale is pixels per staff space.
+            return ScoreTap(i, x, y, page.hitTest(x, y, minTargetSize = minTargetPx / state.scale))
         }
     }
     return null

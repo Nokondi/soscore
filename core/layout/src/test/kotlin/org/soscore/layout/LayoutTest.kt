@@ -254,6 +254,35 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `small symbols get a tap area of the minimum size, centred on them`() {
+        val bounds = Rect(10f, 10f, 11f, 11.5f)
+        val page = PageLayout(50f, 50f, emptyList(), listOf(HitTarget(ElementRef.EventRef(id()), bounds)), emptyList())
+        // The renderer passes 48dp in staff spaces; at 24 px per staff space on a 3x screen that is 144 / 24 = 6.
+        val size = 6f
+        val (cx, cy) = 10.5f to 10.75f
+        val inside = size / 2 - 0.01f
+        val outside = size / 2 + 0.01f
+        for ((dx, dy) in listOf(-inside to 0f, inside to 0f, 0f to -inside, 0f to inside, inside to inside)) {
+            assertNotNull(page.hitTest(cx + dx, cy + dy, minTargetSize = size), "($dx, $dy) is in the tap area")
+        }
+        for ((dx, dy) in listOf(-outside to 0f, outside to 0f, 0f to -outside, 0f to outside)) {
+            assertNull(page.hitTest(cx + dx, cy + dy, minTargetSize = size), "($dx, $dy) is outside the tap area")
+        }
+        // Large symbols keep their own bounds.
+        assertEquals(Rect(0f, 0f, 10f, 10f), Rect(0f, 0f, 10f, 10f).atLeast(size))
+    }
+
+    @Test
+    fun `where tap areas overlap, the nearest symbol wins`() {
+        val left = HitTarget(ElementRef.EventRef(id()), Rect(10f, 10f, 11f, 11f))
+        val right = HitTarget(ElementRef.EventRef(id()), Rect(12f, 10f, 13f, 11f))
+        val page = PageLayout(50f, 50f, emptyList(), listOf(left, right), emptyList())
+        assertEquals(left, page.hitTest(11.4f, 10.5f, minTargetSize = 6f))
+        assertEquals(right, page.hitTest(11.6f, 10.5f, minTargetSize = 6f))
+        assertEquals(right, page.hitTest(15f, 10.5f, minTargetSize = 6f))
+    }
+
+    @Test
     fun `staff step mapping round-trips`() {
         val s = score(measure(note(Step.C, 5), clef = Clef.TREBLE))
         val system = layouter.layout(s).pages.single().systems.single()

@@ -16,6 +16,13 @@ data class Rect(val left: Float, val top: Float, val right: Float, val bottom: F
 
     fun contains(x: Float, y: Float): Boolean = x in left..right && y in top..bottom
     fun inflate(by: Float): Rect = Rect(left - by, top - by, right + by, bottom + by)
+
+    /** This rectangle grown evenly about its centre until it is at least [size] wide and [size] tall. */
+    fun atLeast(size: Float): Rect {
+        val dx = maxOf(0f, (size - width) / 2)
+        val dy = maxOf(0f, (size - height) / 2)
+        return Rect(left - dx, top - dy, right + dx, bottom + dy)
+    }
     fun union(other: Rect): Rect =
         Rect(minOf(left, other.left), minOf(top, other.top), maxOf(right, other.right), maxOf(bottom, other.bottom))
 
@@ -100,16 +107,19 @@ data class PageLayout(
     val hitTargets: List<HitTarget>,
     val systems: List<SystemLayout>,
 ) {
-    /** The target nearest to (x, y), within [slop] staff spaces. */
-    fun hitTest(x: Float, y: Float, slop: Float = DEFAULT_HIT_SLOP): HitTarget? = hitTargets
-        .map { it to it.bounds.distanceTo(x, y) }
-        .filter { (_, distance) -> distance <= slop }
-        // Nearest first; among equally near targets (e.g. a tap inside both), the smaller one wins.
-        .minWithOrNull(compareBy({ it.second }, { it.first.bounds.width * it.first.bounds.height }))
-        ?.first
+    /**
+     * The target tapped at (x, y). Each target's tap area is its bounds grown to at least [minTargetSize] staff
+     * spaces each way, so small symbols such as noteheads still meet the minimum touch-target size (the renderer
+     * passes 48dp converted to staff spaces at the current zoom). Where tap areas overlap, the target whose
+     * symbol is nearest wins; among equally near ones (e.g. a tap inside both), the smaller wins.
+     */
+    fun hitTest(x: Float, y: Float, minTargetSize: Float = DEFAULT_MIN_TARGET_SIZE): HitTarget? = hitTargets
+        .filter { it.bounds.atLeast(minTargetSize).contains(x, y) }
+        .minWithOrNull(compareBy({ it.bounds.distanceTo(x, y) }, { it.bounds.width * it.bounds.height }))
 
     companion object {
-        const val DEFAULT_HIT_SLOP = 0.5f
+        /** For callers with no screen, such as tests. The renderer passes 48dp at the current zoom instead. */
+        const val DEFAULT_MIN_TARGET_SIZE = 2f
     }
 }
 

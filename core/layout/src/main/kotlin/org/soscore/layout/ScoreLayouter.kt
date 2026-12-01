@@ -1,5 +1,6 @@
 package org.soscore.layout
 
+import kotlin.math.floor
 import org.soscore.model.PageFormat
 import org.soscore.model.Score
 
@@ -34,6 +35,9 @@ private const val MIN_STAFF_SPACE_MM = 1f
 /** Shrinks a little more than exactly needed, as the smaller score's lines may break differently. */
 private const val SHRINK_MARGIN = 0.97f
 
+/** Reduced staff sizes are whole multiples of this, in millimetres. */
+private const val STAFF_SPACE_STEP = 0.05f
+
 /**
  * Turns a [Score] into positioned glyphs and lines.
  *
@@ -43,22 +47,58 @@ private const val SHRINK_MARGIN = 0.97f
  * part names, grand-staff braces, line breaking, justification and pages, with the title, credits and copyright.
  * Staves and lines of music are spaced further apart where their notes or marks would meet, and a score whose
  * lines are too tall for the page is drawn with a smaller staff, as large orchestral scores are.
+ *
+ * A layouter remembers its last layout: laying out a new version of the same score plans only the measures that
+ * changed and draws only the lines they fall on, so use one layouter for the successive versions of a score as
+ * it is edited. It can be called from any thread, one layout at a time.
  */
 class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
+    private val plans = PlanCache()
+    private val systems = SystemCache()
 
+    /** The layouter for this score at a smaller staff size, kept so that it can reuse its work too. */
+    private var smaller: ScoreLayouter? = null
+
+    /** How many measures and lines the last layout planned and drew afresh, rather than reusing. */
+    internal val lastWork: Pair<Int, Int> get() = smaller?.lastWork ?: (plans.planned to systems.drawn)
+
+    @Synchronized
     fun layout(score: Score): ScoreLayout {
-        val plan = LayoutPlan(score, options)
-        if (plan.measureCount == 0 || plan.staves.isEmpty()) return ScoreLayout(listOf(emptyPage(score)))
-        val drawer = SystemDrawer(plan, options)
-        val systems = breakIntoSystems(plan).map(drawer::draw)
-        val tallest = systems.maxOf { (it.skyline.lowest ?: it.stavesHeight) - minOf(0f, it.skyline.highest ?: 0f) }
+        plans.start()
+        systems.start()
+        val plan = LayoutPlan(score, options, plans)
+        plans.finish()
+        val empty = plan.measureCount == 0 || plan.staves.isEmpty()
+        val drawn = if (empty) {
+            emptyList()
+        } else {
+            val drawer = SystemDrawer(plan, options)
+            breakIntoSystems(plan).map { sys -> systems.draw(plan.systemKey(sys)) { drawer.draw(sys) } }
+        }
+        systems.finish()
+        smaller = smallerFor(drawn)
+        return when {
+            empty -> ScoreLayout(listOf(emptyPage(score)))
+            else -> smaller?.layout(score) ?: ScoreLayout(paginate(score, drawn))
+        }
+    }
+
+    /**
+     * A layouter with a smaller staff, if the tallest of the [drawn] lines doesn't fit on the page at this size:
+     * the one from last time if it's the same size, so that it can reuse its work.
+     */
+    private fun smallerFor(drawn: List<DrawnSystem>): ScoreLayouter? {
+        val tallest = drawn.maxOfOrNull {
+            (it.skyline.lowest ?: it.stavesHeight) - minOf(0f, it.skyline.highest ?: 0f)
+        } ?: 0f
         val room = options.pageHeight - 2 * options.margin
         val page = options.page
-        if (tallest > room && page.staffSpaceMm > MIN_STAFF_SPACE_MM) {
-            val smaller = maxOf(MIN_STAFF_SPACE_MM, page.staffSpaceMm * room / tallest * SHRINK_MARGIN)
-            return ScoreLayouter(options.copy(page = page.withStaffSpace(smaller))).layout(score)
-        }
-        return ScoreLayout(paginate(score, systems))
+        if (tallest <= room || page.staffSpaceMm <= MIN_STAFF_SPACE_MM) return null
+        // Rounded down to a step, so small edits keep the same size, and the smaller layouter's work.
+        val exact = page.staffSpaceMm * room / tallest * SHRINK_MARGIN
+        val size = maxOf(MIN_STAFF_SPACE_MM, floor(exact / STAFF_SPACE_STEP) * STAFF_SPACE_STEP)
+        return smaller?.takeIf { it.options.page.staffSpaceMm == size }
+            ?: ScoreLayouter(options.copy(page = page.withStaffSpace(size)))
     }
 
     /** Fills each line with as many measures as fit at their natural width. */

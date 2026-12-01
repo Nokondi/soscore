@@ -3,7 +3,6 @@ package org.soscore.layout
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
-import org.soscore.model.ElementId
 import org.soscore.model.Measure
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
@@ -22,9 +21,10 @@ internal class StaffInfo(val partIndex: Int, val part: Part, val staffInPart: In
 /**
  * Everything about the score's layout that doesn't depend on where the lines break: its staves, top to bottom,
  * and every measure planned across all of them. Parts are expected to have the same number of measures; where
- * one has fewer, its staves are left empty from there on.
+ * one has fewer, its staves are left empty from there on. Measures are planned through [plans], which reuses
+ * the plans of measures that haven't changed since the last layout.
  */
-internal class LayoutPlan(score: Score, private val options: LayoutOptions) {
+internal class LayoutPlan(score: Score, private val options: LayoutOptions, plans: PlanCache = PlanCache()) {
     val parts: List<Part> = score.parts
 
     /** Every staff, top to bottom: each part's staves in turn. */
@@ -35,35 +35,11 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions) {
     private val contexts: List<List<Context>> = staves.map { resolveContexts(it.part.measures, it.staffInPart) }
 
     val measures: List<MeasurePlan> = List(measureCount) { i ->
-        MeasurePlanner.plan(
-            i,
+        plans.plan(
             staves.mapIndexed { s, info ->
-                StaffInput(
-                    measure(s, i),
-                    info.staffInPart,
-                    ctx(s, i),
-                    tiedInto(
-                        measure(
-                            s,
-                            i - 1,
-                        ),
-                        info.staffInPart,
-                    ),
-                )
+                StaffInput(measure(s, i), info.staffInPart, ctx(s, i), tiedInto(measure(s, i - 1), info.staffInPart))
             },
         )
-    }
-
-    private val notePlans: Map<ElementId, NoteEventPlan> = measures
-        .flatMap { m -> m.columns.flatMap { c -> c.entries.mapNotNull { it.plan as? NoteEventPlan } } }
-        .associateBy { it.event.id }
-
-    /** Every tie on each staff, top to bottom. */
-    val ties: List<List<Tie>> = staves.mapIndexed { s, info ->
-        val events = (0 until measureCount).flatMap {
-            measure(s, it)?.staves?.getOrNull(info.staffInPart)?.events.orEmpty()
-        }
-        Ties.find(events, notePlans)
     }
 
     /** The clef, key and time on staff [staff] at measure [measure], or null if its part has no such measure. */

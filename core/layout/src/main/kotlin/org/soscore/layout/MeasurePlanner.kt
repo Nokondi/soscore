@@ -110,12 +110,11 @@ internal class RestEventPlan(override val event: RestEvent, override val rightWi
 }
 
 /**
- * Measure [index] across every staff: the [columns] of events that line up, and the staves that hold only a
+ * One measure across every staff: the [columns] of events that line up, and the staves that hold only a
  * whole rest ([measureRests]), which is centred in the measure instead of taking a column. [end] is the length of
  * the longest staff, in ticks.
  */
 internal class MeasurePlan(
-    val index: Int,
     val columns: List<Column>,
     val measureRests: Map<Int, RestEventPlan>,
     val end: Int,
@@ -178,11 +177,11 @@ internal fun resolveContexts(measures: List<Measure>, staff: Int = 0): List<Cont
 internal object MeasurePlanner {
 
     /**
-     * Plans measure [index] on every staff of the score ([staves], top to bottom). Events starting at the same
+     * Plans one measure on every staff of the score ([staves], top to bottom). Events starting at the same
      * moment on any staff share a column. Each column's spring is the natural spacing for the time until the
      * next column, or the end of the measure, so the staves line up and busier staves spread the others out.
      */
-    fun plan(index: Int, staves: List<StaffInput>): MeasurePlan {
+    fun plan(staves: List<StaffInput>): MeasurePlan {
         val starts = sortedMapOf<Int, MutableList<ColumnEntry>>()
         val measureRests = mutableMapOf<Int, RestEventPlan>()
         val beams = mutableListOf<BeamGroupPlan>()
@@ -233,7 +232,7 @@ internal object MeasurePlanner {
             val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
             listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
         }
-        return MeasurePlan(index, columns, measureRests, end, beams)
+        return MeasurePlan(columns, measureRests, end, beams)
     }
 
     private fun planNoteEvent(

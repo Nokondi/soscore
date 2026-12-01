@@ -30,10 +30,23 @@ private object TieMetrics {
     const val STUB = 1.5f
 }
 
+/**
+ * The ties on staff [s] that a line of measures [range] could draw: those of its measures and the ones either
+ * side, as ties run in from the measure before and out to the one after.
+ */
+internal fun LayoutPlan.ties(s: Int, range: IntRange): List<Tie> {
+    val around = maxOf(0, range.first - 1)..minOf(measureCount - 1, range.last + 1)
+    val notePlans = around.flatMap { i -> measures[i].columns }
+        .flatMap { c -> c.entries.mapNotNull { it.plan as? NoteEventPlan } }
+        .associateBy { it.event.id }
+    val events = around.flatMap { measure(s, it)?.staves?.getOrNull(staves[s].staffInPart)?.events.orEmpty() }
+    return Ties.find(events, notePlans)
+}
+
 internal object Ties {
 
     /**
-     * Every tie on one staff, given its [events] in order through the whole score, and the plans of its notes
+     * Every tie on one staff, given its [events] in order, and the plans of its notes
      * (for which way their stems point).
      */
     fun find(events: List<Event>, plans: Map<ElementId, NoteEventPlan>): List<Tie> {

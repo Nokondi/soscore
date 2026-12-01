@@ -59,7 +59,12 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), 0f, left, Staff.HEIGHT))
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
             measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), space) }
-            d.ties(plan.ties[s], lineStart = tieContinuationStart(measures.first().contentLeft), lineEnd = right - 1f)
+            d.ties(
+                plan.ties(s, sys.measureIndices),
+                lineStart = tieContinuationStart(measures.first().contentLeft),
+                lineEnd =
+                    right - 1f,
+            )
             d.staffLines(left, right)
             d
         }

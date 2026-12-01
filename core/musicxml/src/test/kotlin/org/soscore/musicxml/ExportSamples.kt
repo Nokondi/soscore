@@ -1,6 +1,7 @@
 package org.soscore.musicxml
 
 import java.io.File
+import org.soscore.model.LongScore
 import org.soscore.model.Score
 
 /**
@@ -19,6 +20,8 @@ fun main(args: Array<String>) {
 
     export(out, "00-soscore-everything", EverythingScore().build())
     checklist.appendLine("- **00-soscore-everything**: $EVERYTHING_NOTES")
+    export(out, "99-soscore-50-pages", LongScore.create(LONG_SCORE_MEASURES))
+    checklist.appendLine("- **99-soscore-50-pages**: $LONG_NOTES")
 
     val corpus = File(checkNotNull(Score::class.java.getResource("/corpus/musicxml-test-suite")).toURI())
     for ((name, what) in CORPUS_SAMPLES) {
@@ -55,6 +58,12 @@ private val CORPUS_SAMPLES = listOf(
     "46f-IncompleteMeasures" to "measures shorter than the time signature",
     "51c-MultipleRights" to "two copyright notices",
 )
+
+/** Enough measures of [LongScore] to fill 50 pages in soscore, for checking scrolling speed. */
+private const val LONG_SCORE_MEASURES = 590
+
+private const val LONG_NOTES = "a violin and piano piece of 590 measures, 50 pages in soscore, for checking how " +
+    "smoothly a long score scrolls. Its notes are random; check only that it opens."
 
 private const val EVERYTHING_NOTES = "a piano grand staff and a flute. Check: the pickup measure (numbered 0); " +
     "C minor, then E major in measure 2; 1/4 time, then common time in the piano and cut time in the flute; " +

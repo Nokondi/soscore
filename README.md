@@ -58,7 +58,7 @@ CI runs all of these; run them locally before pushing.
 | `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
 | `app` | The Android app: editor screen, view model, sample score. |
-| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. |
+| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. |
 
 ## Licenses
 

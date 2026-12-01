@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.abs
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
@@ -52,6 +53,27 @@ class ScoreViewState {
 
     internal fun scrollBy(delta: Offset) {
         offset -= delta
+    }
+
+    /** Horizontal scroll position for accessibility services: the pages' full width, edge to edge. */
+    internal fun horizontalScroll(layout: ScoreLayout): ScrollAxis =
+        ScrollAxis.of(offset.x, contentWidth(layout) * scale, margin = 0f, viewSize.width.toFloat())
+
+    /** Vertical scroll position for accessibility services: all pages, with the page gap above and below. */
+    internal fun verticalScroll(layout: ScoreLayout): ScrollAxis =
+        ScrollAxis.of(offset.y, contentHeight(layout) * scale, margin = PAGE_GAP * scale, viewSize.height.toFloat())
+
+    /**
+     * Scrolls by [delta] pixels as an accessibility scroll action asks (TalkBack, Switch Access), stopping at the
+     * ends of the score. Returns whether the view moved.
+     */
+    internal fun accessibilityScrollBy(layout: ScoreLayout, delta: Offset): Boolean {
+        if (scale == 0f) return false
+        val dx = horizontalScroll(layout).clampedDelta(delta.x)
+        val dy = verticalScroll(layout).clampedDelta(delta.y)
+        if (dx == 0f && dy == 0f) return false
+        scrollBy(Offset(dx, dy))
+        return true
     }
 
     private val viewCenter: Offset get() = Offset(viewSize.width / 2f, viewSize.height / 2f)
@@ -114,3 +136,37 @@ internal fun pageTop(layout: ScoreLayout, index: Int): Float {
 /** Height of all pages stacked, in staff spaces. */
 internal fun contentHeight(layout: ScoreLayout): Float =
     if (layout.pages.isEmpty()) 0f else pageTop(layout, layout.pages.lastIndex) + layout.pages.last().height
+
+/** Width of the widest page, in staff spaces. Pages are lined up on their left edges. */
+internal fun contentWidth(layout: ScoreLayout): Float = layout.pages.maxOfOrNull { it.width } ?: 0f
+
+/**
+ * One scroll axis as accessibility services see it, in pixels: [value] is how far the view has scrolled from the
+ * start of the content and [max] how far it can go. When the content fits in the view, both are 0, so no scroll
+ * actions are offered in that direction.
+ */
+internal data class ScrollAxis(val value: Float, val max: Float) {
+    /** The part of a scroll of [delta] pixels that stays within the content; 0 if under half a pixel. */
+    fun clampedDelta(delta: Float): Float =
+        ((value + delta).coerceIn(0f, max) - value).takeIf { abs(it) >= HALF_PIXEL } ?: 0f
+
+    companion object {
+        private const val HALF_PIXEL = 0.5f
+
+        /**
+         * The axis for content [length] pixels long that starts at screen position [offset], with [margin] pixels
+         * of space allowed before and after it, in a view [view] pixels long.
+         */
+        fun of(offset: Float, length: Float, margin: Float, view: Float): ScrollAxis {
+            val max = maxOf(0f, length + 2 * margin - view).takeIf { it >= HALF_PIXEL } ?: 0f
+            // Within half a pixel of an end counts as at it, so rounding doesn't leave a scroll action that does
+            // nothing visible.
+            val value = when (val v = (margin - offset).coerceIn(0f, max)) {
+                in 0f..HALF_PIXEL -> 0f
+                in max - HALF_PIXEL..max -> max
+                else -> v
+            }
+            return ScrollAxis(value, max)
+        }
+    }
+}

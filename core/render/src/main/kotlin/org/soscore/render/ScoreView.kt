@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.scrollBy
@@ -153,18 +154,22 @@ private fun handleZoomKey(
     return true
 }
 
-/** Names the view and lets screen readers and switch devices scroll it. */
+/**
+ * Names the view and lets screen readers and switch devices scroll it up, down, and (once zoomed wider than
+ * the view) left and right.
+ */
 private fun Modifier.scoreSemantics(state: ScoreViewState, layout: ScoreLayout): Modifier = semantics {
     contentDescription = "Sheet music"
     isTraversalGroup = true
-    verticalScrollAxisRange = ScrollAxisRange(
-        value = { -state.offset.y },
-        maxValue = { maxOf(0f, contentHeight(layout) * state.scale - state.viewSize.height) },
+    horizontalScrollAxisRange = ScrollAxisRange(
+        value = { state.horizontalScroll(layout).value },
+        maxValue = { state.horizontalScroll(layout).max },
     )
-    scrollBy { x, y ->
-        state.scrollBy(Offset(x, y))
-        true
-    }
+    verticalScrollAxisRange = ScrollAxisRange(
+        value = { state.verticalScroll(layout).value },
+        maxValue = { state.verticalScroll(layout).max },
+    )
+    scrollBy { x, y -> state.accessibilityScrollBy(layout, Offset(x, y)) }
 }
 
 /**

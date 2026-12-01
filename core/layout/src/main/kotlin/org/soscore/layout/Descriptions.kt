@@ -91,7 +91,7 @@ object Descriptions {
 class ScoreDescriber(score: Score) {
     private val measures = score.parts.firstOrNull()?.measures.orEmpty()
     private val events: Map<ElementId, Pair<Int, Event>> = buildMap {
-        measures.forEachIndexed { i, m -> m.events.forEach { put(it.id, i to it) } }
+        measures.forEachIndexed { i, m -> m.staves.forEach { staff -> staff.events.forEach { put(it.id, i to it) } } }
     }
     private val measureIndex: Map<ElementId, Int> = measures.withIndex().associate { (i, m) -> m.id to i }
 
@@ -129,7 +129,7 @@ class ScoreDescriber(score: Score) {
         val index = measureIndex[ref.measureId] ?: return ""
         val m = measures[index]
         val what = when (ref.kind) {
-            AttributeKind.CLEF -> m.clef?.let(Descriptions::clef)
+            AttributeKind.CLEF -> m.staves.first().clef?.let(Descriptions::clef)
             AttributeKind.KEY -> m.key?.let(Descriptions::key)
             AttributeKind.TIME -> m.time?.let(Descriptions::time)
         } ?: return ""

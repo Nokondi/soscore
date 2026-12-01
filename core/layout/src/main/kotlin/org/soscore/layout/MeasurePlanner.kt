@@ -91,7 +91,10 @@ internal class MeasurePlan(val measure: Measure, val events: List<EventPlan>) {
         events.size == 1 && events[0].event is RestEvent && events[0].event.duration.value == NoteValue.WHOLE
 }
 
-/** Works out the clef, key and time in effect at each measure. */
+/**
+ * Works out the clef, key and time in effect at each measure. Only the top staff is laid out until Phase 2
+ * (multi-staff layout), so its clef is the one tracked.
+ */
 internal fun resolveContexts(measures: List<Measure>): List<Context> {
     var clef = Clef.TREBLE
     var key = KeySignature.C_MAJOR
@@ -101,11 +104,13 @@ internal fun resolveContexts(measures: List<Measure>): List<Context> {
     var timeSrc: Measure? = null
     return measures.mapIndexed { i, m ->
         val first = i == 0
-        val clefChanged = m.clef != null && (first || m.clef != clef)
-        val keyChanged = m.key != null && (first || m.key != key)
+        val mClef = m.staves.first().clef
+        val clefChanged = mClef != null && (first || mClef != clef)
+        // A change of mode alone (D major to B minor) looks the same, so it isn't drawn.
+        val keyChanged = m.key?.let { first || it.fifths != key.fifths } ?: false
         val timeChanged = first || (m.time != null && m.time != time)
         val previousKey = key
-        m.clef?.let {
+        mClef?.let {
             clef = it
             clefSrc = m
         }
@@ -131,7 +136,8 @@ internal object MeasurePlanner {
 
     fun plan(measure: Measure, ctx: Context): MeasurePlan {
         val accidentals = AccidentalState(ctx.key)
-        val events = measure.events.map { event ->
+        // Phase 2 lays out every staff; for now, the top one.
+        val events = measure.staves.first().events.map { event ->
             when (event) {
                 is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals)
                 is RestEvent -> planRest(event)

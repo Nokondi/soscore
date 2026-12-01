@@ -86,14 +86,14 @@ class ScoreDescriberTest {
     )
     private val rest = RestEvent(ElementId("rest"), Duration(NoteValue.HALF, 1))
     private val single = NoteEvent(ElementId("single"), listOf(Note(Pitch(Step.B, 4, Pitch.FLAT))), Duration.EIGHTH)
-    private val m1 = Measure(
+    private val m1 = Measure.singleStaff(
         ElementId("m1"),
         listOf(chord, rest),
         clef = Clef.TREBLE,
         key = KeySignature(2),
         time = TimeSignature(4, 4),
     )
-    private val m2 = Measure(ElementId("m2"), listOf(single))
+    private val m2 = Measure.singleStaff(ElementId("m2"), listOf(single))
     private val score = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Piano", listOf(m1, m2))))
     private val describer = ScoreDescriber(score)
 
@@ -143,7 +143,7 @@ class ScoreDescriberTest {
     @Test
     fun `chord navigation is bottom to top whatever order the notes are stored in`() {
         val reversed = chord.copy(notes = chord.notes.reversed())
-        val s = score.copy(parts = listOf(Part(ElementId("p"), "Piano", listOf(m1.copy(events = listOf(reversed))))))
+        val s = score.copy(parts = listOf(Part(ElementId("p"), "Piano", listOf(m1.withEvents(listOf(reversed))))))
         val notes = ScoreLayouter().layout(s).navigationOrder.filterIsInstance<ElementRef.NoteRef>()
         // Index 2 is now the D (lowest), index 0 the A (highest).
         assertEquals(listOf(2, 1, 0), notes.map { it.noteIndex })
@@ -151,8 +151,10 @@ class ScoreDescriberTest {
 
     @Test
     fun `reminder clefs on later lines are not visited twice`() {
-        val measures = (1..40).map { Measure(ElementId("m$it"), listOf(RestEvent(ElementId("r$it"), Duration.WHOLE))) }
-        val first = measures[0].copy(clef = Clef.BASS, time = TimeSignature(4, 4))
+        val measures = (1..40).map {
+            Measure.singleStaff(ElementId("m$it"), listOf(RestEvent(ElementId("r$it"), Duration.WHOLE)))
+        }
+        val first = measures[0].withClef(Clef.BASS).copy(time = TimeSignature(4, 4))
         val s = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Cello", listOf(first) + measures.drop(1))))
         val layout = ScoreLayouter().layout(s)
         assertTrue(layout.pages.sumOf { it.systems.size } > 1)

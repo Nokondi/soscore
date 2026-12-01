@@ -157,6 +157,7 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 ### Phase 2 — Layout & read-only viewer (≈4 weeks)
 - Horizontal spacing (duration-proportional), system breaking, page breaking.
 - Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
+- Draw what the Phase 1 model holds but Phase 0 layout ignores: the second staff of a grand staff, barline types and repeats, dynamics, text and tempo marks. Each gets a spoken description ("forte, beat 1, measure 4"; "repeat sign, end of measure 8"), a place in the reading order, and a hit target.
 - Viewer screen: open file → see engraved pages, zoom and pan.
 - Incremental re-layout: only re-lay out the systems an edit affects, so editing stays smooth.
 - **Exit criteria:** test-corpus files look correct in screenshot tests, a 50-page score scrolls at 60fps on a mid-range tablet, and every element in the corpus files has a spoken description.

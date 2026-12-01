@@ -22,11 +22,14 @@ enum class Clef(val bottomLine: Pitch) {
     fun pitchAt(staffStep: Int): Pitch = Pitch.fromDiatonicIndex(bottomLine.diatonicIndex + staffStep)
 }
 
+enum class KeyMode { MAJOR, MINOR }
+
 /**
  * A key signature, counted around the circle of fifths:
  * positive numbers are sharps, negative numbers are flats (e.g. 2 = D major, -3 = E-flat major).
+ * [mode] doesn't change what is drawn (2 sharps is D major or B minor); it records which key is meant.
  */
-data class KeySignature(val fifths: Int) {
+data class KeySignature(val fifths: Int, val mode: KeyMode = KeyMode.MAJOR) {
     init {
         require(fifths in -MAX_ACCIDENTALS..MAX_ACCIDENTALS) { "fifths must be between -7 and 7, was $fifths" }
     }

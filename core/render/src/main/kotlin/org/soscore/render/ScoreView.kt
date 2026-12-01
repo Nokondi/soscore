@@ -1,0 +1,257 @@
+package org.soscore.render
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.horizontalScrollAxisRange
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.semantics.verticalScrollAxisRange
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.core.content.res.ResourcesCompat
+import kotlin.math.roundToInt
+import org.soscore.layout.Descriptions
+import org.soscore.layout.ElementRef
+import org.soscore.layout.HitTarget
+import org.soscore.layout.Rect
+import org.soscore.layout.ScoreLayout
+
+/**
+ * Draws a [ScoreLayout] as a vertical stack of pages.
+ *
+ * Touch: pinch to zoom, drag to scroll, double-tap to fit the page width, tap to report a [ScoreTap].
+ * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits the width. Callers add their own key
+ * handling (such as moving the selection) through [modifier].
+ * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
+ * order, with its selected state and a click action, and the view supports accessibility scroll actions.
+ * The view scrolls to keep the first selected symbol on screen.
+ */
+@Composable
+fun ScoreView(
+    layout: ScoreLayout,
+    describe: (ElementRef) -> String,
+    modifier: Modifier = Modifier,
+    state: ScoreViewState = rememberScoreViewState(),
+    selection: Set<ElementRef> = emptySet(),
+    colors: ScoreColors = ScoreColors(),
+    onTap: (ScoreTap) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
+    val currentLayout by rememberUpdatedState(layout)
+    val currentOnTap by rememberUpdatedState(onTap)
+    var focused by remember { mutableStateOf(false) }
+    val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val minTargetPx by rememberUpdatedState(minTouchTargetPx())
+
+    val currentSelection by rememberUpdatedState(selection)
+    SideEffect {
+        state.selectionCenter = {
+            currentSelection.firstOrNull()
+                ?.let(currentLayout::locate)
+                ?.let { (page, bounds) -> state.toScreen(currentLayout, page, bounds) }
+                ?.let { Offset(it.centerX, it.centerY) }
+                ?.takeIf { it.x in 0f..state.viewSize.width.toFloat() && it.y in 0f..state.viewSize.height.toFloat() }
+        }
+    }
+
+    LaunchedEffect(selection, layout) {
+        val ref = selection.firstOrNull() ?: return@LaunchedEffect
+        val (page, bounds) = layout.locate(ref) ?: return@LaunchedEffect
+        state.bringIntoView(layout, page, bounds)
+    }
+
+    Box(
+        modifier
+            .onSizeChanged { size ->
+                val first = state.viewSize == IntSize.Zero
+                state.viewSize = size
+                if (first || state.scale == 0f) state.fitWidth(currentLayout)
+            }
+            .onKeyEvent { event -> event.type == KeyEventType.KeyDown && handleZoomKey(event, state, currentLayout) }
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .scoreSemantics(state, layout)
+            .pointerInput(state) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    if (state.scale == 0f) return@detectTransformGestures
+                    state.offset += pan
+                    if (zoom != 1f) state.zoomBy(zoom, centroid)
+                }
+            }
+            .pointerInput(state) {
+                detectTapGestures(
+                    onDoubleTap = { state.fitWidth(currentLayout) },
+                    onTap = { pos -> hitTest(currentLayout, state, pos, minTargetPx)?.let(currentOnTap) },
+                )
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            if (state.scale == 0f) return@Canvas
+            drawScore(layout, state, selection, colors, paints)
+            if (focused && keyboardMode) drawFocusRing(colors)
+        }
+        AccessibilityNodes(layout, state, selection, describe, onTap)
+    }
+}
+
+/** The platform's minimum touch target (48dp), in pixels on this screen. */
+@Composable
+private fun minTouchTargetPx(): Float {
+    val size = LocalViewConfiguration.current.minimumTouchTargetSize
+    return with(LocalDensity.current) { minOf(size.width, size.height).toPx() }
+}
+
+private fun handleZoomKey(
+    event: androidx.compose.ui.input.key.KeyEvent,
+    state: ScoreViewState,
+    layout: ScoreLayout,
+): Boolean {
+    if (!event.isCtrlPressed) return false
+    when (event.key) {
+        Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomIn()
+        Key.Minus, Key.NumPadSubtract -> state.zoomOut()
+        Key.Zero, Key.NumPad0 -> state.fitWidth(layout)
+        else -> return false
+    }
+    return true
+}
+
+/**
+ * Names the view and lets screen readers and switch devices scroll it up, down, and (once zoomed wider than
+ * the view) left and right.
+ */
+private fun Modifier.scoreSemantics(state: ScoreViewState, layout: ScoreLayout): Modifier = semantics {
+    contentDescription = "Sheet music"
+    isTraversalGroup = true
+    horizontalScrollAxisRange = ScrollAxisRange(
+        value = { state.horizontalScroll(layout).value },
+        maxValue = { state.horizontalScroll(layout).max },
+    )
+    verticalScrollAxisRange = ScrollAxisRange(
+        value = { state.verticalScroll(layout).value },
+        maxValue = { state.verticalScroll(layout).max },
+    )
+    scrollBy { x, y -> state.accessibilityScrollBy(layout, Offset(x, y)) }
+}
+
+/**
+ * One invisible accessibility node per symbol on the visible pages, placed over the symbol, so TalkBack
+ * can explore the score by touch or swipe through it in reading order. They carry no pointer input,
+ * so touches still reach the view's own gesture handling.
+ */
+@Composable
+private fun AccessibilityNodes(
+    layout: ScoreLayout,
+    state: ScoreViewState,
+    selection: Set<ElementRef>,
+    describe: (ElementRef) -> String,
+    onTap: (ScoreTap) -> Unit,
+) {
+    val visiblePages by remember(layout) {
+        derivedStateOf {
+            if (state.scale == 0f) return@derivedStateOf emptyList()
+            layout.pages.indices.filter { i ->
+                val top = state.offset.y + pageTop(layout, i) * state.scale
+                top < state.viewSize.height && top + layout.pages[i].height * state.scale > 0f
+            }
+        }
+    }
+    val order = remember(layout) { layout.navigationOrder.withIndex().associate { (i, ref) -> ref to i } }
+
+    for (pageIndex in visiblePages) {
+        layout.pages[pageIndex].hitTargets.forEachIndexed { i, target ->
+            key(pageIndex, i) {
+                val tap = ScoreTap(pageIndex, target.bounds.centerX, target.bounds.centerY, target)
+                SymbolNode(
+                    bounds = { state.toScreen(layout, pageIndex, target.bounds) },
+                    description = describe(target.ref),
+                    selected = target.ref in selection,
+                    order = order[target.ref] ?: Int.MAX_VALUE,
+                    onClick = { onTap(tap) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SymbolNode(bounds: () -> Rect, description: String, selected: Boolean, order: Int, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .placeAt(bounds)
+            .semantics {
+                contentDescription = Descriptions.spoken(description)
+                // Not `selected`: without a role, Compose reports that as "checked" / "not checked".
+                if (selected) stateDescription = "selected"
+                traversalIndex = order.toFloat()
+                onClick(label = "select") {
+                    onClick()
+                    true
+                }
+            },
+    )
+}
+
+/** Sizes and positions this node to [bounds] (in pixels) on every layout pass, without recomposing. */
+private fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->
+    val r = bounds()
+    val placeable = measurable.measure(
+        Constraints.fixed(r.width.roundToInt().coerceAtLeast(1), r.height.roundToInt().coerceAtLeast(1)),
+    )
+    layout(0, 0) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
+}
+
+private val Rect.centerX: Float get() = (left + right) / 2
+private val Rect.centerY: Float get() = (top + bottom) / 2
+
+/** What was tapped at [pos]. Every symbol's tap area is at least [minTargetPx] screen pixels each way. */
+private fun hitTest(layout: ScoreLayout, state: ScoreViewState, pos: Offset, minTargetPx: Float): ScoreTap? {
+    val x = (pos.x - state.offset.x) / state.scale
+    val yAll = (pos.y - state.offset.y) / state.scale
+    layout.pages.forEachIndexed { i, page ->
+        val y = yAll - pageTop(layout, i)
+        if (x in 0f..page.width && y in 0f..page.height) {
+            // state.scale is pixels per staff space.
+            return ScoreTap(i, x, y, page.hitTest(x, y, minTargetSize = minTargetPx / state.scale))
+        }
+    }
+    return null
+}

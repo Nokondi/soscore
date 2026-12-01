@@ -1,2 +1,54 @@
 # soscore
- Android music notation creator and editor
+
+Android music notation creator and editor, built for tablets first. Reads and writes MusicXML.
+
+See [docs/PLAN.md](docs/PLAN.md) for the implementation plan.
+
+## Status
+
+Phase 0 (foundations and rendering trial). The app shows a built-in sample score drawn by our own
+layout engine with the Bravura music font. You can zoom, scroll, select symbols in Edit mode, and see
+which pitch a tap maps to in Add mode. Editing, file open/save, and MusicXML come in later phases.
+
+## Building
+
+Requirements: Android Studio (recent stable), which provides the JDK and Android SDK.
+
+```sh
+./gradlew test            # unit tests (model and layout run on the JVM, no emulator needed)
+./gradlew assembleDebug   # build the debug APK
+./gradlew installDebug    # install on a connected device or running emulator
+```
+
+Or open the folder in Android Studio and run the `app` configuration.
+
+## Code checks
+
+CI runs all of these; run them locally before pushing.
+
+```sh
+./gradlew spotlessApply   # format all Kotlin and Gradle files (ktlint, Android Studio style)
+./gradlew spotlessCheck   # check formatting without changing files
+./gradlew detekt          # static analysis, including Compose rules
+./gradlew lint            # Android lint
+```
+
+- Formatting rules live in [.editorconfig](.editorconfig). The Gradle daemon caches that file, so
+  run `./gradlew --stop` after editing it.
+- Detekt overrides live in [config/detekt/detekt.yml](config/detekt/detekt.yml). Each one says why.
+- `BravuraData.kt` and `Glyph.kt` are generated and excluded from both tools.
+
+## Project layout
+
+| Module | What it contains |
+|---|---|
+| `core/model` | Score model: pitches, durations, clefs, keys, time signatures, measures, parts. Plain Kotlin. |
+| `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
+| `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
+| `app` | The Android app: editor screen, view model, sample score. |
+| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. |
+
+## Licenses
+
+The Bravura font (`core/render/src/main/res/font/bravura.otf`) is © Steinberg Media Technologies GmbH,
+licensed under the SIL Open Font License 1.1. See [licenses/Bravura-OFL.txt](licenses/Bravura-OFL.txt).

@@ -1,0 +1,206 @@
+# soscore: Implementation Plan
+
+An Android app for creating and editing music scores, built for tablets first, that reads and writes MusicXML.
+
+## 1. Baseline requirements
+
+| # | Requirement | What it means in practice |
+|---|---|---|
+| R1 | Save and open MusicXML locally | Open `.musicxml`, `.xml` (MusicXML), and compressed `.mxl`. Save as `.musicxml`, with `.mxl` as an export option. Files live in user-chosen locations via the Storage Access Framework, plus an in-app library of recent files. |
+| R2 | Clean UI for adding and editing elements on a sheet-music page | The score is shown as an engraved page. Users select, insert, change, and delete notation elements directly on it, with undo and redo. |
+| R3 | Tablet-first, phone second | Landscape tablet layout is the main target, with stylus and hardware keyboard support. Phones get the same features in a compact layout. |
+| R4 | Accessible at every step | Everything works with TalkBack, with a hardware keyboard alone, and with Switch Access and other assistive technology. This applies to every phase, not just the end. See §4 Accessibility and [CLAUDE.md](../CLAUDE.md). |
+
+## 2. Key technical decisions
+
+| Area | Decision | Why |
+|---|---|---|
+| Language / UI | Kotlin, Jetpack Compose, Material 3 | Current Android standard. Adaptive layouts via window size classes. |
+| Min / target SDK | minSdk 26 (Android 8), target the latest stable SDK | Covers almost all active tablets and keeps APIs modern. |
+| Architecture | MVVM + unidirectional data flow (ViewModel → `StateFlow<UiState>`) | Predictable state, easy to test. |
+| Score model | Our own immutable Kotlin domain model, separate from MusicXML | The editor shouldn't depend on the XML structure. MusicXML is just one import/export format. |
+| Notation rendering | Our own layout engine, drawing to a Compose `Canvas` with the **Bravura** SMuFL font (SIL OFL) | An editor needs hit-testing, selection highlights, a live input cursor, and drag previews. Display-only renderers make those hard. |
+| Rendering fallback | Evaluate **Verovio** (C++, LGPL, via JNI) in the Phase 0 spike | If writing our own layout engine proves too slow, Verovio can render while we keep the editing model. |
+| XML parsing | `XmlPullParser` to read, `XmlSerializer` to write (both built into Android). `java.util.zip` for `.mxl` | No extra dependencies. Streaming handles large scores. |
+| Persistence | SAF (`ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT`) with persisted URI permissions. Room for the recent-files list. Autosave drafts to app-internal storage | Works with local storage, SD cards, and cloud providers without broad storage permissions. |
+| Undo / redo | Command pattern. Each edit is a pure function from one `Score` to the next, kept on a bounded history stack | Falls naturally out of the immutable model. |
+| DI | Hilt (or manual DI while the app is small) | Standard choice. Can be decided in Phase 0. |
+| Testing | JUnit for core modules, Roborazzi screenshot tests for rendering, Compose UI tests for the editor | Rendering regressions show up visually, so screenshot tests matter here. |
+
+### Module layout
+
+```
+:app                    – Activity, navigation, DI wiring
+:core:model             – pure Kotlin: Score, Part, Measure, Note, Rest, Clef, KeySig, TimeSig, Pitch, Duration…
+:core:musicxml          – MusicXML 4.0 reader/writer (+ .mxl zip handling); depends only on :core:model
+:core:layout            – turns a Score into positioned glyphs (systems, measures, beams, stems, spacing)
+:core:render            – Compose Canvas drawing of layout output, hit-testing, SMuFL font metadata
+:core:editing           – edit commands, selection model, input cursor, undo/redo
+:feature:library        – home screen: recent files, new score, open file
+:feature:editor         – score editor screen, palettes, toolbars, inspectors
+```
+
+`:core:model`, `:core:musicxml`, `:core:layout`, and `:core:editing` should be plain Kotlin/JVM modules, so most tests run fast without an emulator.
+
+## 3. MVP notation scope
+
+**In scope for v1:**
+- Score metadata: title, subtitle, composer, lyricist
+- Parts: single-staff instruments, and piano grand staff (2 staves in one part)
+- Clefs: treble, bass, alto, tenor, with mid-score clef changes
+- Key signatures (all major/minor) and time signatures (common, cut, any simple or compound meter), including changes
+- Notes and rests: whole through 32nd, single and double dots, chords
+- Accidentals: sharp, flat, natural, double sharp, double flat (courtesy accidentals optional)
+- Ties. Slurs if time allows
+- Automatic beaming based on the time signature
+- Barlines: regular, double, final, repeat start/end
+- Measures: insert, append, delete. Measure-duration validation, with underfull/overfull warnings
+- Basic dynamics (pp–ff) and text directions. Tempo marking
+
+**Deferred (planned, not v1):** multiple voices per staff, tuplets, lyrics, articulations, grace notes, ornaments, multi-measure rests, page layout overrides, playback/MIDI, part extraction, PDF export, transposition.
+
+**Unsupported MusicXML content:** when a file contains elements we don't model yet, we keep the score readable, show a non-blocking notice ("Some elements in this file aren't supported yet and may be lost on save"), and log what was dropped. Later, opaque passthrough of unknown elements can improve round-trip fidelity.
+
+## 4. UI / UX design
+
+### Tablet landscape (primary)
+
+```
+┌───────────────────────────────────────────────────────────────────────┐
+│ ◀ Title of Score              ↶ ↷   Mode: [ Add | Edit ]  ⋯   Save    │  top bar
+├──────┬──────────────────────────────────────────────────┬─────────────┤
+│ 𝅝 𝅗𝅥 ♩│                                                  │ Inspector   │
+│ ♪ 𝅘𝅥𝅯 𝅘𝅥𝅰│          engraved page (pinch-zoom, pan,          │ (selected   │
+│ ·  𝄽 │           continuous or page view)               │  element    │
+│ ♯ ♭ ♮│                                                  │  properties)│
+│ ⁀ 𝄐  │                                                  │ collapsible │
+│ clef │                                                  │             │
+│ key  │                                                  │             │
+│ time │                                                  │             │
+└──────┴──────────────────────────────────────────────────┴─────────────┘
+```
+
+- **Left palette:** durations, rests, dots, accidentals, ties, plus pop-out panels for clefs, keys, time signatures, and barlines. Large touch targets (≥48dp). Icons drawn with Bravura so they match the score.
+- **Page canvas:** shows a real page (Letter/A4 proportions) with systems and margins. Pinch to zoom, two-finger pan, double-tap to fit the page width.
+- **Inspector (right):** properties of the current selection (pitch, duration, accidental, stem direction, and so on). Collapses to give the page more room.
+
+### Editing modes: Add and Edit
+The user switches between two modes with a toggle in the top bar (`Ctrl+E` on a hardware keyboard). The current mode is always visible, and the canvas cursor/ghost styling differs per mode so it's never ambiguous.
+
+**Add mode** places new symbols where the user taps:
+- Pick a symbol in the palette (a note duration, rest, clef, key or time signature, barline, dynamic), then tap the page to place it. For notes, vertical position sets the pitch.
+- A ghost symbol follows the finger or stylus and snaps to staff lines/spaces and rhythmic positions, so the user sees where it will land before lifting.
+- Tapping on top of an existing note at a different pitch adds that pitch to it as a chord.
+- **Without touch:** an input cursor marks where the next symbol goes. `←/→` move it between rhythmic positions, `↑/↓` move it by staff step, and the status line announces its pitch and measure ("F 5, beat 3, measure 8"). The pitch is the one the note would sound, taking the key signature and earlier accidentals in the measure into account: in D major the F line is "F sharp 5", not "F 5". The same moves are accessibility actions on the score ("Move cursor up", "Next position"), so TalkBack and Switch Access users can place symbols at empty positions, not only on existing ones.
+- Placing a symbol that makes a measure too long moves the extra notes into the next measure (see Phase 3).
+
+**Edit mode** moves and changes symbols that are already on the page:
+- Tap to select a symbol. Drag across the page to select a range. Long-press opens a context menu (delete, copy, cut, paste, change duration).
+- **Drag vertically** to move a note up or down the scale. It moves by staff step and follows the key signature. Accidentals are changed through the palette or inspector.
+- **Drag horizontally** to swap a symbol with its neighbor. Dragging past the next symbol swaps their order. Durations stay with the symbols, and the measures are rebalanced if a swap crosses a barline.
+- **Replace a symbol:** select it, then tap a different symbol in the palette to swap it in place. Swapping keeps the symbol's position (and pitch, for notes). Allowed replacements:
+  - note ↔ note of another duration, note ↔ rest, rest ↔ rest
+  - clef ↔ clef, key signature ↔ key signature, time signature ↔ time signature, barline ↔ barline, dynamic ↔ dynamic
+  - accidental: added, changed, or removed on the selected note
+
+  Palette items that can't replace the current selection are greyed out. When a replacement makes a measure longer, the extra notes move into the next measure. When it makes a measure shorter, the leftover time is filled with rests. With a range selected, the replacement applies to every compatible symbol in it (e.g. turning a run of quarter notes into eighths).
+
+Both modes:
+- Undo/redo for every edit, with at least 100 levels.
+- Copy, cut, and paste of measure ranges.
+
+### Input methods
+1. **Touch:** as described for each mode above.
+2. **Stylus:** same as touch, plus hover preview for pens that support it (S Pen, USI). Palm rejection comes from treating stylus input as primary when one is present.
+3. **Hardware keyboard:** `Ctrl+E` toggles the mode. `←/→` move the selection to the previous/next symbol, `Home/End` to the first/last, `Esc` clears it. `Ctrl+=`/`Ctrl+-` zoom, `Ctrl+0` fits the page width. `A`–`G` enter pitches (Add mode), `1`–`7` pick durations, `↑/↓` move the selected note by step, `Ctrl+↑/↓` by octave, `Alt+←/→` swap with the neighbor (Edit mode), `+`/`-` sharpen/flatten, `.` adds a dot, `T` adds a tie, `Ctrl+Z/Y` undo/redo, `Ctrl+S` saves. Common on tablets with keyboard covers.
+
+### Accessibility
+The score is drawn on a canvas, which assistive technology can't see by itself, so the editor adds that information explicitly:
+- **Screen readers:** each symbol on screen is exposed as an accessibility node with a spoken description ("F sharp 4, dotted quarter note, measure 3"; "treble clef, measure 1"; "key signature, 2 sharps"), its selected state, and a click action. TalkBack users can explore by touch or swipe symbol by symbol in reading order.
+- **Keyboard:** the score is a focusable control with a visible focus ring. Arrow keys move through symbols in reading order and the view scrolls to keep the selection on screen. Every editing action has a shortcut (see Input methods).
+- **No gesture-only actions:** zoom has buttons and shortcuts, as well as pinch. In Phase 3, dragging a note up/down or sideways also has keys and accessibility actions ("Move up a step", "Swap with next"), and the palette replaces symbols without dragging.
+- **Announcements:** the status line is a live region, so selection changes and the results of edits are read out.
+- **Not color alone:** a selected symbol is highlighted with a tinted box as well as a color change.
+- **Descriptions in one place:** `core/layout/.../Descriptions.kt` produces all spoken text, so the screen, TalkBack and tests agree. They move to string resources when the app is localized.
+- **Pronunciation:** speech engines read the note "A 4" as "uh 4". Accessibility labels go through `Descriptions.spoken()`, which adds an invisible zero-width space after the note name A so it's read as the letter. TalkBack ignored speech tags (`TtsSpan`) in testing, and a comma showed up in braille, so neither is used. The screen and braille show plain "A 4".
+
+**Deferred:**
+- **Add mode does nothing until Phase 3.** Phase 0 had a tap-only preview of the pitch and measure a note would get. It was removed because keyboard and screen-reader users couldn't reach it: accessibility clicks only land on existing symbols, not empty staff positions. Add mode now says that placing notes is coming. The input cursor that makes it accessible is part of Phase 3.
+
+**Not yet verified:**
+- **Braille display.** Going by liblouis's English (UEB) tables, which TalkBack uses, the zero-width space after "A" is either dropped or shown as one blank cell, so braille shows "A 4", possibly with an extra blank. Check on a real braille display that "A 4" looks like the other notes. The project owner is getting a display to test with. If an extra blank cell appears, look for another way to fix the pronunciation.
+
+### Phone layout (secondary)
+- Portrait: the palette becomes a bottom toolbar with an expandable sheet. The inspector becomes a bottom sheet.
+- Continuous horizontal scroll view instead of page view by default.
+- Same feature set, just denser. Driven by Compose `WindowSizeClass` (Compact / Medium / Expanded).
+
+### Library (home) screen
+- Recent files grid with thumbnails rendered from the first system, plus New Score and Open File.
+- New Score wizard: title, composer, instruments, key, time signature, tempo, number of measures.
+- Accepts `ACTION_VIEW` / `ACTION_SEND` intents for MusicXML MIME types (`application/vnd.recordare.musicxml+xml`, `application/vnd.recordare.musicxml`), so files open from Files, email, Drive, and other apps.
+
+## 5. Phased delivery
+
+### Phase 0 — Foundations & rendering spike (≈2 weeks)
+- Project skeleton: Gradle version catalog, modules above, CI (GitHub Actions: build, lint, unit tests), ktlint/detekt.
+- **Spike:** render a hard-coded single-staff measure with Bravura on a Compose Canvas, with zoom/pan and tap hit-testing. Compare against a Verovio JNI prototype on effort, performance, and interactivity, then make the rendering decision.
+- Accessibility foundations: symbols exposed to TalkBack, keyboard navigation and zoom, live status line.
+- **Exit criteria:** the rendering approach is decided, the skeleton builds in CI, and the viewer works with TalkBack and keyboard alone.
+
+### Phase 1 — Core model + MusicXML I/O (≈3 weeks)
+- Domain model for the MVP scope (§3).
+- MusicXML 4.0 `score-partwise` reader and writer, plus `.mxl` container support. Convert `score-timewise` on import.
+- Round-trip test corpus: the official MusicXML sample files and the LilyPond MusicXML test suite. Each test checks that parse → write → parse produces an equivalent model.
+- **Exit criteria:** in-scope sample files round-trip without losing information, and exported files open cleanly in MuseScore and Finale/Dorico.
+
+### Phase 2 — Layout & read-only viewer (≈4 weeks)
+- Horizontal spacing (duration-proportional), system breaking, page breaking.
+- Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
+- Viewer screen: open file → see engraved pages, zoom and pan.
+- Incremental re-layout: only re-lay out the systems an edit affects, so editing stays smooth.
+- **Exit criteria:** test-corpus files look correct in screenshot tests, a 50-page score scrolls at 60fps on a mid-range tablet, and every element in the corpus files has a spoken description.
+
+### Phase 3 — Editor (≈5 weeks)
+- Selection model, input cursor (keys and accessibility actions, see Add mode), Add and Edit modes with the mode toggle.
+- Add-mode placement with snapping ghost preview. Edit-mode vertical drag (pitch), horizontal drag (swap with neighbor), and replace-from-palette.
+- Edit commands: insert/delete/change note and rest, chord add, accidental, dot, tie, clef/key/time change, measure insert/delete. Undo/redo.
+- Palette, inspector, keyboard shortcuts, and accessibility actions for every edit (so TalkBack and Switch Access users can move pitch, swap and replace symbols without dragging).
+- Automatic measure rebalancing: when an edit makes a measure too long, the extra notes move into the next measure. A note that crosses the barline is split into tied notes. The shift ripples through later measures as needed, and new measures are added at the end of the score if it runs out.
+- **Exit criteria:** a user can create a 16-bar piano piece from scratch and edit an imported file using touch alone, keyboard alone, stylus, and TalkBack.
+
+### Phase 4 — Files, library & polish (≈3 weeks)
+- SAF open/save/save-as, persisted permissions, recent files (Room), autosave and crash recovery, "unsaved changes" prompts.
+- New Score wizard, intent filters for opening files from other apps.
+- Phone layout pass, dark mode (paper stays white, chrome goes dark).
+- Full accessibility audit: Accessibility Scanner, TalkBack, Switch Access, keyboard-only, largest font and display size.
+- **Exit criteria:** all four baseline requirements met. Internal beta on the Play Console internal track.
+
+**Total: ~17 weeks for one experienced Android developer.** Phases 1 and 2 can overlap if two people are working.
+
+## 6. Testing strategy
+- **Unit (JVM):** model invariants (measure durations, pitch math), edit commands, undo/redo, and MusicXML parsing of each supported element.
+- **Round-trip:** the corpus tests from Phase 1, run in CI.
+- **Screenshot (Roborazzi):** a golden image per corpus file and per edit scenario, to catch layout regressions.
+- **UI (Compose test):** editor flows (place note, change duration, undo, save/open).
+- **Accessibility:** unit tests for spoken descriptions and navigation order; Compose semantics tests for each screen; a keyboard-only and a TalkBack walkthrough for every UI change.
+- **Interop (manual, each release):** open our exported files in MuseScore 4 and one commercial app, and open their exports in ours.
+- **Devices:** a reference tablet (e.g. Samsung Galaxy Tab S-series with S Pen), a Pixel Tablet, one budget tablet, one phone. Resizable emulators for the rest.
+
+## 7. Risks & mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Building a layout engine is the largest and least predictable piece of work | Schedule | Phase 0 spike with a Verovio fallback. Keep layout rules simple in v1, without collision avoidance for every case. |
+| MusicXML is large and inconsistent across exporting apps | Lost data on round-trip | Clearly defined subset, unsupported-content warnings, and a broad test corpus from several exporters. |
+| Performance on large scores | Laggy editing | Incremental layout, caching glyph paths, and profiling with Macrobenchmark from Phase 2. |
+| SAF quirks with cloud providers (e.g. no rewrite support) | Save failures | Write to a temporary file and then copy. Fall back to Save As on failure. Test with Drive and OneDrive. |
+| A canvas-drawn score is invisible to assistive technology | Unusable with TalkBack or Switch Access | Expose every symbol as an accessibility node from the layout's hit targets, with descriptions from one shared place, and test them from Phase 0 on. |
+| Touch precision when placing notes | Frustrating UX | Ghost-note preview, snapping to lines/spaces, zoom-aware hit slop, and drag-to-adjust before committing. |
+
+## 8. Open questions for the team
+1. **Which instruments and ensembles matter most first?** Piano and solo instruments vs. choir (which pulls lyrics and multiple voices into v1) vs. band.
+2. **Playback:** is audio playback needed soon? It affects whether we design MIDI/sound-font support into the model now.
+3. **Cloud sync / sharing:** local-only for now as specified, but should the file layer be built to plug in sync later?
+4. **Licensing / distribution:** is this open source? Verovio (LGPL) and Bravura (OFL) are both fine either way, but this affects the choice.
+5. **Handwriting recognition** for stylus input: is it a goal for later? If so, the input layer should be designed to accommodate it.

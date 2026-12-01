@@ -1,0 +1,23 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+# Note: the Gradle daemon caches this file. After changing it, run `./gradlew --stop`.
+# Android Studio's Kotlin style, so the IDE's "Reformat Code" and ktlint agree.
+ktlint_code_style = android_studio
+max_line_length = 120
+# Trailing commas keep diffs to one line when an argument or list item is added.
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# Composable functions are named like types (EditorScreen, ScoreView).
+ktlint_function_naming_ignore_when_annotated_with = Composable
+
+[*.{yml,yaml,toml}]
+indent_size = 2

@@ -1,0 +1,161 @@
+package org.soscore.layout
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.soscore.model.Clef
+import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.KeySignature
+import org.soscore.model.Measure
+import org.soscore.model.Note
+import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Part
+import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.ScoreMetadata
+import org.soscore.model.Step
+import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
+
+class DescriptionsTest {
+    @Test
+    fun `pitches are spoken in words`() {
+        assertEquals("F sharp 4", Descriptions.pitch(Pitch(Step.F, 4, Pitch.SHARP)))
+        assertEquals("B flat 3", Descriptions.pitch(Pitch(Step.B, 3, Pitch.FLAT)))
+        assertEquals("C 4", Descriptions.pitch(Pitch(Step.C, 4)))
+        assertEquals("E double flat 5", Descriptions.pitch(Pitch(Step.E, 5, Pitch.DOUBLE_FLAT)))
+    }
+
+    @Test
+    fun `durations include dots`() {
+        assertEquals("quarter", Descriptions.durationValue(Duration.QUARTER))
+        assertEquals("dotted half", Descriptions.durationValue(Duration(NoteValue.HALF, 1)))
+        assertEquals("double-dotted eighth", Descriptions.durationValue(Duration(NoteValue.EIGHTH, 2)))
+    }
+
+    @Test
+    fun `attributes are described without symbols`() {
+        assertEquals("key signature, 1 sharp", Descriptions.key(KeySignature(1)))
+        assertEquals("key signature, 3 flats", Descriptions.key(KeySignature(-3)))
+        assertEquals("key signature, no sharps or flats", Descriptions.key(KeySignature.C_MAJOR))
+        assertEquals("time signature, 6 over 8", Descriptions.time(TimeSignature(6, 8)))
+        assertEquals("time signature, common time", Descriptions.time(TimeSignature(4, 4, TimeSymbol.COMMON)))
+        assertEquals("bass clef", Descriptions.clef(Clef.BASS))
+    }
+
+    @Test
+    fun `spoken form marks the note A so it is read as a letter, not the word a`() {
+        val zwsp = "​"
+        assertEquals("A 4", Descriptions.pitch(Pitch(Step.A, 4)))
+        assertEquals("A$zwsp 4, quarter note", Descriptions.spoken("A 4, quarter note"))
+        assertEquals("Selected A$zwsp flat 3, half note", Descriptions.spoken("Selected A flat 3, half note"))
+        assertEquals("chord of D 4, F sharp 4, A$zwsp 4", Descriptions.spoken("chord of D 4, F sharp 4, A 4"))
+        // The article stays a word, and other letters are unchanged.
+        assertEquals("A note here would be F 5", Descriptions.spoken("A note here would be F 5"))
+        assertEquals("treble clef, measure 1", Descriptions.spoken("treble clef, measure 1"))
+        // Every accidental and octave: "A 4" and "A flat 4" are read as "uh 4", "uh flat 4".
+        for (alter in Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP) {
+            for (octave in 0..8) {
+                val pitch = Descriptions.pitch(Pitch(Step.A, octave, alter))
+                val text = Descriptions.spoken(pitch)
+                assertTrue(text.startsWith("A$zwsp "), "'$text' would be read with the word 'a'")
+                // Only the invisible character is added, so braille shows the same text as the screen.
+                assertEquals(pitch, text.replace(zwsp, ""))
+            }
+        }
+    }
+
+    @Test
+    fun `no description contains symbols a screen reader would mispronounce`() {
+        val pitches = Step.entries.flatMap { s -> (Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP).map { Pitch(s, 4, it) } }
+        for (p in pitches) {
+            val text = Descriptions.pitch(p)
+            assertTrue(text.none { it in "#♯♭♮/" }, "'$text' contains a symbol")
+        }
+    }
+}
+
+class ScoreDescriberTest {
+    private val chord = NoteEvent(
+        ElementId("chord"),
+        listOf(Note(Pitch(Step.D, 4)), Note(Pitch(Step.F, 4, Pitch.SHARP)), Note(Pitch(Step.A, 4))),
+        Duration.QUARTER,
+    )
+    private val rest = RestEvent(ElementId("rest"), Duration(NoteValue.HALF, 1))
+    private val single = NoteEvent(ElementId("single"), listOf(Note(Pitch(Step.B, 4, Pitch.FLAT))), Duration.EIGHTH)
+    private val m1 = Measure(
+        ElementId("m1"),
+        listOf(chord, rest),
+        clef = Clef.TREBLE,
+        key = KeySignature(2),
+        time = TimeSignature(4, 4),
+    )
+    private val m2 = Measure(ElementId("m2"), listOf(single))
+    private val score = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Piano", listOf(m1, m2))))
+    private val describer = ScoreDescriber(score)
+
+    @Test
+    fun `chord notes say where they are in the chord`() {
+        assertEquals(
+            "F sharp 4, quarter note, note 2 of 3 in chord, measure 1",
+            describer.describe(ElementRef.NoteRef(chord.id, 1)),
+        )
+    }
+
+    @Test
+    fun `single notes and rests`() {
+        assertEquals("B flat 4, eighth note, measure 2", describer.describe(ElementRef.NoteRef(single.id, 0)))
+        assertEquals("dotted half rest, measure 1", describer.describe(ElementRef.EventRef(rest.id)))
+    }
+
+    @Test
+    fun `attributes name their measure`() {
+        assertEquals(
+            "key signature, 2 sharps, measure 1",
+            describer.describe(ElementRef.AttributeRef(m1.id, AttributeKind.KEY)),
+        )
+        assertEquals("treble clef, measure 1", describer.describe(ElementRef.AttributeRef(m1.id, AttributeKind.CLEF)))
+    }
+
+    @Test
+    fun `navigation visits everything once in reading order`() {
+        val layout = ScoreLayouter().layout(score)
+        val order = layout.navigationOrder
+        val expected = listOf(
+            ElementRef.AttributeRef(m1.id, AttributeKind.CLEF),
+            ElementRef.AttributeRef(m1.id, AttributeKind.KEY),
+            ElementRef.AttributeRef(m1.id, AttributeKind.TIME),
+            // Chord notes bottom to top.
+            ElementRef.NoteRef(chord.id, 0),
+            ElementRef.NoteRef(chord.id, 1),
+            ElementRef.NoteRef(chord.id, 2),
+            ElementRef.EventRef(rest.id),
+            ElementRef.NoteRef(single.id, 0),
+        )
+        assertEquals(expected, order)
+        // Every navigable element can be described.
+        for (ref in order) assertTrue(describer.describe(ref).isNotBlank(), "no description for $ref")
+    }
+
+    @Test
+    fun `chord navigation is bottom to top whatever order the notes are stored in`() {
+        val reversed = chord.copy(notes = chord.notes.reversed())
+        val s = score.copy(parts = listOf(Part(ElementId("p"), "Piano", listOf(m1.copy(events = listOf(reversed))))))
+        val notes = ScoreLayouter().layout(s).navigationOrder.filterIsInstance<ElementRef.NoteRef>()
+        // Index 2 is now the D (lowest), index 0 the A (highest).
+        assertEquals(listOf(2, 1, 0), notes.map { it.noteIndex })
+    }
+
+    @Test
+    fun `reminder clefs on later lines are not visited twice`() {
+        val measures = (1..40).map { Measure(ElementId("m$it"), listOf(RestEvent(ElementId("r$it"), Duration.WHOLE))) }
+        val first = measures[0].copy(clef = Clef.BASS, time = TimeSignature(4, 4))
+        val s = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Cello", listOf(first) + measures.drop(1))))
+        val layout = ScoreLayouter().layout(s)
+        assertTrue(layout.pages.sumOf { it.systems.size } > 1)
+        assertEquals(1, layout.navigationOrder.count { it is ElementRef.AttributeRef && it.kind == AttributeKind.CLEF })
+    }
+}

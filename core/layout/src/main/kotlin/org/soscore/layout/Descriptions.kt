@@ -145,6 +145,28 @@ class ScoreDescriber(score: Score) {
             }
         }
     }
+
+    /** Notes tied to the next note, and notes a tie reaches from the one before, as (event, note index). */
+    private val tiedForward = mutableSetOf<Pair<ElementId, Int>>()
+    private val tiedBack = mutableSetOf<Pair<ElementId, Int>>()
+
+    init {
+        for (part in score.parts) {
+            for (staff in 0 until part.staves) {
+                val events = part.measures.flatMap { it.staves.getOrNull(staff)?.events.orEmpty() }
+                events.forEachIndexed { e, event ->
+                    val next = events.getOrNull(e + 1) as? NoteEvent
+                    (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
+                        if (!note.tiedToNext) return@forEachIndexed
+                        tiedForward += event.id to i
+                        val to = next?.notes?.indexOfFirst { it.pitch == note.pitch } ?: -1
+                        if (next != null && to >= 0) tiedBack += next.id to to
+                    }
+                }
+            }
+        }
+    }
+
     private val directions: Map<ElementId, Pair<Located, Direction>> = buildMap {
         for (located in measures.values) located.measure.directions.forEach { put(it.id, located to it) }
     }
@@ -184,7 +206,14 @@ class ScoreDescriber(score: Score) {
         val pitch = Descriptions.pitch(notes[ref.noteIndex].pitch)
         val value = Descriptions.durationValue(event.duration)
         val chord = if (notes.size > 1) ", note ${ref.noteIndex + 1} of ${notes.size} in chord" else ""
-        return "$pitch, $value note$chord, ${measure(located)}"
+        val key = ref.eventId to ref.noteIndex
+        val tie = when {
+            key in tiedBack && key in tiedForward -> ", tied from the previous note and to the next"
+            key in tiedBack -> ", tied from the previous note"
+            key in tiedForward -> ", tied to the next note"
+            else -> ""
+        }
+        return "$pitch, $value note$chord$tie, ${measure(located)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {

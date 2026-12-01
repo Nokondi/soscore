@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -160,6 +161,11 @@ private fun DrawScope.drawPage(
                     native.drawText(item.glyph.text, origin.x + item.x * s, origin.y + item.y * s, paints.glyph)
                 }
 
+                is LayoutItem.CurveItem -> drawPath(
+                    tiePath(item, origin, s),
+                    color = if (matcher.isSelected(item.owner)) colors.selection else colors.ink,
+                )
+
                 is LayoutItem.TextItem -> {
                     paints.text.textSize = item.size * s
                     paints.text.typeface = paints.typefaces.getValue(item.style)
@@ -175,6 +181,30 @@ private fun DrawScope.drawPage(
         }
     }
 }
+
+/**
+ * A tie as a filled shape: an outer curve bowing the full height, and an inner one bowing less by the tie's
+ * thickness, meeting at the ends so it tapers to a point. Control points 4/3 of the bow away make a cubic curve
+ * reach the full bow at its middle.
+ */
+private fun tiePath(tie: LayoutItem.CurveItem, origin: Offset, s: Float): Path {
+    val x1 = origin.x + tie.x1 * s
+    val x2 = origin.x + tie.x2 * s
+    val y = origin.y + tie.y * s
+    val third = (x2 - x1) / 3
+    val direction = if (tie.height < 0) -1f else 1f
+    val outer = tie.height * s * CUBIC_REACH
+    val inner = (tie.height - direction * tie.thickness) * s * CUBIC_REACH
+    return Path().apply {
+        moveTo(x1, y)
+        cubicTo(x1 + third, y + outer, x2 - third, y + outer, x2, y)
+        cubicTo(x2 - third, y + inner, x1 + third, y + inner, x1, y)
+        close()
+    }
+}
+
+/** How far a cubic curve's control points sit from its ends, relative to how far its middle bows. */
+private const val CUBIC_REACH = 4f / 3f
 
 /** Ring around the whole view while it has keyboard focus. */
 internal fun DrawScope.drawFocusRing(colors: ScoreColors) {

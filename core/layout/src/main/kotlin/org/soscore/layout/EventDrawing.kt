@@ -4,6 +4,8 @@ import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.NoteValue
 
+private val DOT_WIDTH = Bravura.metrics(Glyph.AugmentationDot).width
+
 /** Draws a note or chord whose main notehead column starts at [x]. */
 internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float) {
     val head = NotationRules.noteheadGlyph(plan.event.duration.value)
@@ -44,6 +46,9 @@ private fun StaffDrawer.note(plan: NoteEventPlan, n: NotePlan, head: Glyph, x: F
     val dotsX = x + headW * (if (plan.displacedRight) 2 else 1) + Engraving.DOT_GAP
     val dotStep = if (Staff.isLine(n.staffStep)) n.staffStep + 1 else n.staffStep
     dots(plan.event.duration.dots, dotsX, dotStep, ref)
+    val dots = plan.event.duration.dots
+    val right = if (dots > 0) dotsX + (dots - 1) * Engraving.DOT_SPACING + DOT_WIDTH else headX + headW
+    heads[ref] = HeadPosition(headX, right, y(n.staffStep))
 
     hits += HitTarget(ref, hitBox.inflate(Engraving.NOTE_HIT_SLOP))
 }

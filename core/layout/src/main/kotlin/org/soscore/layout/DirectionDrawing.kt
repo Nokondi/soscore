@@ -48,6 +48,11 @@ internal class DirectionSpace(staffTop: Float, drawn: List<LayoutItem>) {
                     lowest = maxOf(lowest, item.y1, item.y2)
                 }
 
+                is LayoutItem.CurveItem -> {
+                    highest = minOf(highest, item.y + minOf(0f, item.height))
+                    lowest = maxOf(lowest, item.y + maxOf(0f, item.height))
+                }
+
                 is TextItem -> Unit
             }
         }

@@ -85,6 +85,23 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `a note tied over a barline is written without its accidental, the next one with it`() {
+        val fSharp = note(Step.F, 4, Duration.WHOLE, alter = 1, tied = true)
+        val measures = listOf(
+            Measure.singleStaff(id(), listOf(fSharp), Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(4, 4)),
+            Measure.singleStaff(
+                id(),
+                listOf(note(Step.F, 4, Duration.HALF, alter = 1), note(Step.F, 4, Duration.HALF, alter = 1)),
+            ),
+        )
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Oboe", measures))).toMusicXml()
+        // The same notes soscore draws a sharp on: the first F sharp, and the one after the tied-over note.
+        assertEquals(2, Regex("<accidental>sharp</accidental>").findAll(xml).count())
+        val notes = xml.split("<note>").drop(1)
+        assertTrue("<accidental>" in notes[0] && "<accidental>" !in notes[1] && "<accidental>" in notes[2])
+    }
+
+    @Test
     fun `a subtitle without a title stays a subtitle`() {
         val score = Score(ScoreMetadata(subtitle = "Second movement"), emptyList())
         assertEquals(score.metadata, readMusicXml(score.toMusicXml()).score.metadata)

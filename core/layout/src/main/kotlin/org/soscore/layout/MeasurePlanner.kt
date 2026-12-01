@@ -10,6 +10,7 @@ import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
+import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.TimeSignature
 
@@ -108,9 +109,16 @@ internal class MeasurePlan(
     val eventsWidth: Float = columns.sumOf { it.naturalWidth.toDouble() }.toFloat()
 }
 
-/** One staff's part of a measure, for planning: the part's measure (null if the part has none this far), which
- * of its staves, and the clef, key and time in effect there. */
-internal class StaffInput(val measure: Measure?, val staffInPart: Int, val ctx: Context?)
+/**
+ * One staff's part of a measure, for planning: the part's measure (null if the part has none this far), which of
+ * its staves, the clef, key and time in effect there, and the pitches tied over into it from the measure before.
+ */
+internal class StaffInput(
+    val measure: Measure?,
+    val staffInPart: Int,
+    val ctx: Context?,
+    val tiedIn: Set<Pitch> = emptySet(),
+)
 
 /** Works out the clef, key and time in effect at each of a part's [measures], on staff [staff] of the part. */
 internal fun resolveContexts(measures: List<Measure>, staff: Int = 0): List<Context> {
@@ -173,12 +181,14 @@ internal object MeasurePlanner {
             }
             // Accidentals carry through the measure on their own staff only.
             val accidentals = AccidentalState(ctx.key)
+            var tiedIn = input.tiedIn
             var t = 0
             for (event in events) {
                 val plan = when (event) {
-                    is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals)
+                    is NoteEvent -> planNoteEvent(event, ctx.clef, accidentals, tiedIn)
                     is RestEvent -> planRest(event)
                 }
+                tiedIn = (event as? NoteEvent)?.tiedPitches().orEmpty()
                 starts.getOrPut(t) { mutableListOf() } += ColumnEntry(staff, plan)
                 t += event.duration.ticks
             }
@@ -196,9 +206,14 @@ internal object MeasurePlanner {
         return MeasurePlan(index, columns, measureRests, end)
     }
 
-    private fun planNoteEvent(event: NoteEvent, clef: Clef, accidentals: AccidentalState): NoteEventPlan {
+    private fun planNoteEvent(
+        event: NoteEvent,
+        clef: Clef,
+        accidentals: AccidentalState,
+        tiedIn: Set<Pitch>,
+    ): NoteEventPlan {
         val notes = event.notes.mapIndexed { i, n ->
-            NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch))
+            NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch, tiedOver = n.pitch in tiedIn))
         }
         val hasStem = event.duration.value != NoteValue.WHOLE
         val stemUp = NotationRules.stemUp(notes.map { it.staffStep })
@@ -258,3 +273,6 @@ internal object MeasurePlanner {
         return RestEventPlan(event, right)
     }
 }
+
+/** The pitches of this event's notes that are tied to the next event. */
+internal fun NoteEvent.tiedPitches(): Set<Pitch> = notes.filter { it.tiedToNext }.map { it.pitch }.toSet()

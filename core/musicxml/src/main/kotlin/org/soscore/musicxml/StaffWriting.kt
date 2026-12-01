@@ -55,7 +55,7 @@ internal object StaffWriting {
                 s,
                 chord = i > 0,
                 tieStop = note.pitch in tiedIn,
-                accidentals.accidentalFor(note.pitch),
+                accidentals.accidentalFor(note.pitch, tiedOver = note.pitch in tiedIn),
             )
         }
         p.tiedIn[s].clear()

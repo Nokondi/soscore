@@ -166,7 +166,7 @@ Steps, in order:
 2. What the model holds but isn't drawn: barline types and repeats, dynamics, text and tempo marks, lyricist and copyright. Move the page geometry `TitlePage.kt` copies into one shared place. **Done.** The page and title block live in `PageFormat` and `TitleBlock` in `:core:model`. Left for later:
    - A key change at the start of a line isn't announced by a courtesy key signature at the end of the line before, as a clef change is.
    - Directions keep clear of the notes in their own measure only, and text widths are estimated, as the layout has no fonts to measure with.
-3. Ties.
+3. Ties. **Done.** A tie bows away from the stem (in a chord, upper notes' ties up and lower ones down), is split in two across a line break, and is spoken with its notes ("tied to the next note"). A note tied over a barline shows no accidental, on screen and in MusicXML export, and the next note of that pitch shows it again. Left for later: directions aren't kept clear of ties.
 4. Automatic beaming, drawn and written to MusicXML.
 5. Viewer: open a `.musicxml` or `.mxl` file and see its pages, with import warnings readable by TalkBack.
 6. Screenshot tests of the corpus files.

@@ -3,9 +3,18 @@ package org.soscore.layout
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
+import org.soscore.model.ElementId
 import org.soscore.model.Measure
+import org.soscore.model.NoteEvent
 import org.soscore.model.Part
+import org.soscore.model.Pitch
 import org.soscore.model.Score
+
+/** The pitches tied over from [before], the measure before, on staff [staff] of its part: its last event's. */
+private fun tiedInto(before: Measure?, staff: Int): Set<Pitch> {
+    val last = before?.staves?.getOrNull(staff)?.events?.lastOrNull()
+    return (last as? NoteEvent)?.tiedPitches().orEmpty()
+}
 
 /** A staff of the score: staff [staffInPart] (0 at the top) of [part], the part at [partIndex]. */
 internal class StaffInfo(val partIndex: Int, val part: Part, val staffInPart: Int)
@@ -28,8 +37,33 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions) {
     val measures: List<MeasurePlan> = List(measureCount) { i ->
         MeasurePlanner.plan(
             i,
-            staves.mapIndexed { s, info -> StaffInput(measure(s, i), info.staffInPart, ctx(s, i)) },
+            staves.mapIndexed { s, info ->
+                StaffInput(
+                    measure(s, i),
+                    info.staffInPart,
+                    ctx(s, i),
+                    tiedInto(
+                        measure(
+                            s,
+                            i - 1,
+                        ),
+                        info.staffInPart,
+                    ),
+                )
+            },
         )
+    }
+
+    private val notePlans: Map<ElementId, NoteEventPlan> = measures
+        .flatMap { m -> m.columns.flatMap { c -> c.entries.mapNotNull { it.plan as? NoteEventPlan } } }
+        .associateBy { it.event.id }
+
+    /** Every tie on each staff, top to bottom. */
+    val ties: List<List<Tie>> = staves.mapIndexed { s, info ->
+        val events = (0 until measureCount).flatMap {
+            measure(s, it)?.staves?.getOrNull(info.staffInPart)?.events.orEmpty()
+        }
+        Ties.find(events, notePlans)
     }
 
     /** The clef, key and time on staff [staff] at measure [measure], or null if its part has no such measure. */

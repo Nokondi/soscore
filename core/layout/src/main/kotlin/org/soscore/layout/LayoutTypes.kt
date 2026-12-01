@@ -115,6 +115,19 @@ sealed interface LayoutItem {
         override val owner: ElementRef? = null,
     ) : LayoutItem
 
+    /**
+     * A tie: a curve from ([x1], [y]) to ([x2], [y]) that bows [height] away from the notes, upward where
+     * [height] is negative. It is [thickness] thick at its middle, tapering to a point at each end.
+     */
+    data class CurveItem(
+        val x1: Float,
+        val x2: Float,
+        val y: Float,
+        val height: Float,
+        val thickness: Float,
+        override val owner: ElementRef? = null,
+    ) : LayoutItem
+
     /** Text such as the title or a tempo mark, drawn with a serif text font. [y] is the baseline. */
     data class TextItem(
         val text: String,

@@ -7,6 +7,12 @@ import org.soscore.layout.smufl.EngravingDefaults
 import org.soscore.layout.smufl.Glyph
 
 /**
+ * Where a notehead was drawn: its left edge, its right edge including any dots after it (where a tie starts), and
+ * the y of its staff position.
+ */
+internal class HeadPosition(val left: Float, val right: Float, val y: Float)
+
+/**
  * Collects the drawn items and tap targets for one staff: staff [staff] of its part (0 at the top), whose top
  * line is at [staffTop]. Also used for the lines and text that belong to a whole line of music.
  *
@@ -16,6 +22,9 @@ import org.soscore.layout.smufl.Glyph
 internal class StaffDrawer(val staffTop: Float, val staff: Int = 0) {
     val items = mutableListOf<LayoutItem>()
     val hits = mutableListOf<HitTarget>()
+
+    /** Where each note drawn so far sits, so ties can be drawn between them once the line is done. */
+    val heads = mutableMapOf<ElementRef.NoteRef, HeadPosition>()
 
     val defaults: EngravingDefaults = Bravura.engravingDefaults
 

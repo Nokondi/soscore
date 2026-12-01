@@ -109,6 +109,13 @@ class ScoreDescriberTest {
     fun `single notes and rests`() {
         assertEquals("B flat 4, eighth note, measure 2", describer.describe(ElementRef.NoteRef(single.id, 0)))
         assertEquals("dotted half rest, measure 1", describer.describe(ElementRef.EventRef(rest.id)))
+        val measureRest = RestEvent(ElementId("mr"), Duration.WHOLE, fullMeasure = true)
+        val s =
+            Score(
+                ScoreMetadata(),
+                listOf(Part(ElementId("p"), "Piano", listOf(m1, m2.withEvents(listOf(measureRest))))),
+            )
+        assertEquals("measure rest, measure 2", ScoreDescriber(s).describe(ElementRef.EventRef(measureRest.id)))
     }
 
     @Test

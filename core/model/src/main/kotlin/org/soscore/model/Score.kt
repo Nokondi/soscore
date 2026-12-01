@@ -33,10 +33,20 @@ data class NoteEvent(override val id: ElementId, val notes: List<Note>, override
     }
 }
 
-data class RestEvent(override val id: ElementId, override val duration: Duration) : Event
+/**
+ * A rest. A [fullMeasure] rest fills its whole measure, whatever the time signature, and is drawn as a whole
+ * rest centred in the measure; its [duration] is then always [Duration.WHOLE].
+ */
+data class RestEvent(override val id: ElementId, override val duration: Duration, val fullMeasure: Boolean = false) :
+    Event {
+    init {
+        require(!fullMeasure || duration == Duration.WHOLE) { "a full-measure rest has a whole rest's duration" }
+    }
+}
 
 /** One staff's content in one measure: its events in time order, and its clef where the clef changes. */
 data class StaffMeasure(val events: List<Event>, val clef: Clef? = null) {
+    /** Total length of the events. A full-measure rest counts as a whole rest. */
     val ticks: Int get() = events.sumOf { it.duration.ticks }
 }
 

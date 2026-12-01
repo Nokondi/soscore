@@ -1,0 +1,315 @@
+package org.soscore.musicxml
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import org.soscore.model.Barline
+import org.soscore.model.Clef
+import org.soscore.model.DirectionContent
+import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.KeyMode
+import org.soscore.model.KeySignature
+import org.soscore.model.Note
+import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Pitch
+import org.soscore.model.Placement
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.Step
+import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
+
+class MusicXmlReaderTest {
+
+    private fun read(xml: String): ImportResult {
+        var n = 0
+        return MusicXmlReader { ElementId("e${n++}") }.read(xml.byteInputStream())
+    }
+
+    /** A one-part score-partwise document with [measures] (each the inside of a `<measure>`). */
+    private fun doc(vararg measures: String, partList: String = PART_LIST, header: String = ""): String = """
+        <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+        <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN"
+            "http://www.musicxml.org/dtds/partwise.dtd">
+        <score-partwise version="4.0">
+          $header
+          $partList
+          <part id="P1">
+            ${measures.mapIndexed { i, m -> "<measure number=\"${i + 1}\">$m</measure>" }.joinToString("\n")}
+          </part>
+        </score-partwise>
+    """.trim()
+
+    private fun note(step: String, octave: Int, type: String, duration: Int, extra: String = "") =
+        "<note><pitch><step>$step</step><octave>$octave</octave></pitch><duration>$duration</duration>" +
+            "<voice>1</voice><type>$type</type>$extra</note>"
+
+    private fun rest(type: String, duration: Int, extra: String = "") =
+        "<note><rest/><duration>$duration</duration><voice>1</voice><type>$type</type>$extra</note>"
+
+    private fun attributes(inner: String = "", divisions: Int = 1) =
+        "<attributes><divisions>$divisions</divisions>$inner</attributes>"
+
+    private fun time(beats: Int, beatType: Int, symbol: String? = null): String {
+        val attribute = symbol?.let { """ symbol="$it"""" }.orEmpty()
+        return "<time$attribute><beats>$beats</beats><beat-type>$beatType</beat-type></time>"
+    }
+
+    private fun Score.staff(measure: Int, staff: Int = 0): List<Event> = parts[0].measures[measure].staves[staff].events
+
+    private fun Event.pitches(): List<Pitch> = (this as NoteEvent).notes.map { it.pitch }
+
+    @Test
+    fun `reads titles, creators and part names`() {
+        val header = """
+            <work><work-title>Sonata</work-title></work>
+            <movement-title>Allegro</movement-title>
+            <identification>
+              <creator type="composer">C. Composer</creator>
+              <creator type="lyricist">L. Lyricist</creator>
+              <encoding><software>Somewhere</software></encoding>
+            </identification>
+        """
+        val partList = """<part-list><score-part id="P1"><part-name>Flute</part-name>
+            <part-abbreviation>Fl.</part-abbreviation></score-part></part-list>"""
+        val score = read(doc(rest("whole", 4), partList = partList, header = header)).score
+        assertEquals("Sonata", score.metadata.title)
+        assertEquals("Allegro", score.metadata.subtitle)
+        assertEquals("C. Composer", score.metadata.composer)
+        assertEquals("L. Lyricist", score.metadata.lyricist)
+        assertEquals("Flute", score.parts[0].name)
+        assertEquals("Fl.", score.parts[0].abbreviation)
+
+        val movementOnly = read(doc(rest("whole", 4), header = "<movement-title>Étude</movement-title>")).score
+        assertEquals("Étude", movementOnly.metadata.title)
+        assertEquals("", movementOnly.metadata.subtitle)
+    }
+
+    @Test
+    fun `reads notes, chords, dots, accidentals, ties and rests`() {
+        val m = """
+            ${attributes("<key><fifths>2</fifths></key>${time(4, 4)}<clef><sign>G</sign><line>2</line></clef>", 2)}
+            ${note("F", 4, "quarter", 3, "<dot/>").replace("<step>F</step>", "<step>F</step><alter>1</alter>")}
+            ${note("A", 4, "eighth", 1, "<tie type=\"start\"/>")}
+            ${note("A", 4, "quarter", 2)}
+            ${note("C", 5, "quarter", 2, "").replace("<note>", "<note><chord/>")}
+            ${rest("quarter", 2)}
+        """
+        val result = read(doc(m))
+        val measure = result.score.parts[0].measures[0]
+        assertEquals(KeySignature(2), measure.key)
+        assertEquals(TimeSignature(4, 4), measure.time)
+        assertEquals(Clef.TREBLE, measure.staves[0].clef)
+
+        val events = result.score.staff(0)
+        assertEquals(4, events.size)
+        assertEquals(Duration(NoteValue.QUARTER, dots = 1), events[0].duration)
+        assertEquals(listOf(Pitch(Step.F, 4, Pitch.SHARP)), events[0].pitches())
+        assertEquals(Note(Pitch(Step.A, 4), tiedToNext = true), (events[1] as NoteEvent).notes.single())
+        assertEquals(listOf(Pitch(Step.A, 4), Pitch(Step.C, 5)), events[2].pitches())
+        assertEquals(RestEvent(events[3].id, Duration.QUARTER), events[3])
+        assertEquals(TimeSignature(4, 4).measureTicks, measure.ticks)
+        assertEquals(emptyList(), result.warnings)
+    }
+
+    @Test
+    fun `clef, key and time are recorded only where they change`() {
+        val attrs = """<attributes><divisions>1</divisions><key><fifths>-3</fifths><mode>minor</mode></key>
+            <time symbol="common"><beats>4</beats><beat-type>4</beat-type></time>
+            <clef><sign>F</sign><line>4</line></clef></attributes>"""
+        val score = read(doc(attrs + rest("whole", 4), attrs + rest("whole", 4))).score
+        val (first, second) = score.parts[0].measures
+        assertEquals(KeySignature(-3, KeyMode.MINOR), first.key)
+        assertEquals(TimeSignature.COMMON, first.time)
+        assertEquals(Clef.BASS, first.staves[0].clef)
+        assertEquals(null, second.key)
+        assertEquals(null, second.time)
+        assertEquals(null, second.staves[0].clef)
+    }
+
+    @Test
+    fun `a grand staff puts each note on its staff`() {
+        val m = """
+            <attributes><divisions>1</divisions><staves>2</staves>
+              <clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef>
+            </attributes>
+            ${note("E", 5, "half", 2, "<staff>1</staff>")}${note("D", 5, "half", 2, "<staff>1</staff>")}
+            <backup><duration>4</duration></backup>
+            ${note("C", 3, "whole", 4, "<staff>2</staff>").replace("<voice>1</voice>", "<voice>5</voice>")}
+        """
+        val score = read(doc(m)).score
+        assertEquals(2, score.parts[0].staves)
+        val staves = score.parts[0].measures[0].staves
+        assertEquals(listOf(Clef.TREBLE, Clef.BASS), staves.map { it.clef })
+        assertEquals(listOf(Pitch(Step.E, 5), Pitch(Step.D, 5)), staves[0].events.flatMap { it.pitches() })
+        assertEquals(listOf(Pitch(Step.C, 3)), staves[1].events.flatMap { it.pitches() })
+    }
+
+    @Test
+    fun `a grand staff with an empty staff gets a measure rest there`() {
+        val m = attributes("<staves>2</staves>") + note("C", 5, "whole", 4, "<staff>1</staff>")
+        val staves = read(doc(m)).score.parts[0].measures[0].staves
+        assertEquals(listOf(Clef.TREBLE, Clef.BASS), staves.map { it.clef }, "the first measure always has clefs")
+        assertEquals(RestEvent(staves[1].events[0].id, Duration.WHOLE, fullMeasure = true), staves[1].events.single())
+    }
+
+    @Test
+    fun `measure rests fill the measure whatever the time`() {
+        val threeFour = attributes(time(3, 4))
+        val score = read(
+            doc(
+                threeFour + """<note><rest measure="yes"/><duration>3</duration><type>whole</type></note>""",
+                "<note><rest/><duration>3</duration><voice>1</voice></note>",
+            ),
+        ).score
+        for (i in 0..1) {
+            val rest = score.staff(i).single() as RestEvent
+            assertTrue(rest.fullMeasure, "measure ${i + 1}")
+        }
+    }
+
+    @Test
+    fun `an incomplete first measure is a pickup`() {
+        val xml = doc(attributes() + note("G", 4, "quarter", 1), note("C", 5, "whole", 4))
+            .replace("""<measure number="1">""", """<measure number="0" implicit="yes">""")
+        val measures = read(xml).score.parts[0].measures
+        assertTrue(measures[0].pickup)
+        assertEquals(1, measures[0].staves[0].events.size, "a pickup isn't filled out with rests")
+        assertEquals(false, measures[1].pickup)
+    }
+
+    @Test
+    fun `reads dynamics, text and tempo marks`() {
+        val m = """
+            <attributes><divisions>2</divisions></attributes>
+            <direction placement="above"><direction-type><words>Allegro</words></direction-type>
+              <direction-type>
+                <metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome>
+              </direction-type>
+              <sound tempo="120"/></direction>
+            <direction placement="below"><direction-type><dynamics><f/></dynamics></direction-type></direction>
+            ${note("C", 5, "half", 4)}
+            <direction><direction-type><words>dolce</words></direction-type><offset>1</offset></direction>
+            ${note("C", 5, "half", 4)}
+        """
+        val directions = read(doc(m)).score.parts[0].measures[0].directions
+        assertEquals(
+            listOf(
+                DirectionContent.Tempo("Allegro", Duration.QUARTER, 120),
+                DirectionContent.Dynamic(DynamicMark.F),
+                DirectionContent.Text("dolce"),
+            ),
+            directions.map { it.content },
+        )
+        assertEquals(listOf(0, 0, 2400), directions.map { it.offset }, "dolce is a half note plus an eighth in")
+        assertEquals(listOf(Placement.ABOVE, Placement.BELOW, null), directions.map { it.placement })
+    }
+
+    @Test
+    fun `reads repeats, double and final barlines`() {
+        val left = """<barline location="left"><bar-style>heavy-light</bar-style>
+            <repeat direction="forward"/></barline>"""
+        val right = { style: String, repeat: String ->
+            """<barline location="right"><bar-style>$style</bar-style>$repeat</barline>"""
+        }
+        val measures = read(
+            doc(
+                "<attributes><divisions>1</divisions></attributes>" + left + rest("whole", 4) +
+                    right("light-heavy", "<repeat direction=\"backward\"/>"),
+                rest("whole", 4) + right("light-light", ""),
+                rest("whole", 4) + right("light-heavy", ""),
+                rest("whole", 4),
+            ),
+        ).score.parts[0].measures
+        assertEquals(listOf(true, false, false, false), measures.map { it.startRepeat })
+        assertEquals(
+            listOf(Barline.REPEAT_END, Barline.DOUBLE, Barline.FINAL, Barline.REGULAR),
+            measures.map { it.endBarline },
+        )
+    }
+
+    @Test
+    fun `other voices and tuplets are replaced by rests, with warnings`() {
+        val triplet = "<time-modification><actual-notes>3</actual-notes>" +
+            "<normal-notes>2</normal-notes></time-modification>"
+        val m = """
+            <attributes><divisions>3</divisions></attributes>
+            ${listOf("C", "D", "E").joinToString("") { note(it, 5, "eighth", 1, triplet) }}
+            ${note("F", 5, "quarter", 3)}${note("G", 5, "half", 6)}
+            <backup><duration>12</duration></backup>
+            ${note("C", 4, "whole", 12).replace("<voice>1</voice>", "<voice>2</voice>")}
+        """
+        val result = read(doc(m))
+        val events = result.score.staff(0)
+        val tripletTime = events[0]
+        assertTrue(
+            tripletTime is RestEvent && tripletTime.duration == Duration.QUARTER,
+            "the triplet's quarter of time",
+        )
+        assertEquals(listOf(Pitch(Step.F, 5), Pitch(Step.G, 5)), events.drop(1).flatMap { it.pitches() })
+        assertEquals(TimeSignature.FOUR_FOUR.measureTicks, result.score.parts[0].measures[0].ticks)
+        assertEquals(
+            listOf(
+                "Tuplets, such as triplets, were replaced by rests: Piano, measure 1.",
+                "Second and later voices on a staff were left out, and only the first voice was kept: " +
+                    "Piano, measure 1.",
+            ),
+            result.warnings.map { it.message },
+        )
+    }
+
+    @Test
+    fun `markings outside the v1 scope are reported once per kind, with where they were`() {
+        val slur = "<notations><slur type=\"start\"/></notations>"
+        val measures = (1..8).map { note("C", 5, "whole", 4, slur) }.toTypedArray()
+        measures[0] = "<attributes><divisions>1</divisions></attributes>" + measures[0]
+        val partList = """<part-list><score-part id="P1"><part-name>Oboe</part-name></score-part></part-list>"""
+        val result = read(doc(*measures, partList = partList))
+        assertEquals(
+            listOf("Slurs were left out: Oboe, measures 1, 2, 3, 4, 5 and 3 more."),
+            result.warnings.map { it.message },
+        )
+    }
+
+    @Test
+    fun `a clef change partway through a measure moves to the next measure`() {
+        val m1 = """<attributes><divisions>1</divisions></attributes>${note("C", 5, "half", 2)}
+            <attributes><clef><sign>F</sign><line>4</line></clef></attributes>${note("C", 3, "half", 2)}"""
+        val result = read(doc(m1, note("C", 3, "whole", 4)))
+        val measures = result.score.parts[0].measures
+        assertEquals(Clef.TREBLE, measures[0].staves[0].clef)
+        assertEquals(Clef.BASS, measures[1].staves[0].clef)
+        assertEquals(1, result.warnings.size)
+    }
+
+    @Test
+    fun `files that aren't partwise MusicXML give a plain message`() {
+        val notXml = assertFailsWith<MusicXmlException> { read("<html><body>hi</body></html>") }
+        assertEquals("This file isn't MusicXML.", notXml.message)
+        val timewise = assertFailsWith<MusicXmlException> { read("<score-timewise version=\"4.0\"></score-timewise>") }
+        assertTrue(timewise.message!!.contains("score-timewise"))
+        val damaged = assertFailsWith<MusicXmlException> { read(doc(rest("whole", 4)).dropLast(40)) }
+        assertTrue(damaged.message!!.startsWith("The file"), damaged.message)
+        assertFailsWith<MusicXmlException> { read("") }
+    }
+
+    @Test
+    fun `cut time and odd symbols`() {
+        val cut = attributes(time(2, 2, "cut"))
+        assertEquals(
+            TimeSignature(2, 2, TimeSymbol.CUT),
+            read(doc(cut + rest("whole", 4))).score.parts[0].measures[0].time,
+        )
+        val wrong = attributes(time(3, 4, "common"))
+        assertEquals(TimeSignature(3, 4), read(doc(wrong + rest("half", 2, "<dot/>"))).score.parts[0].measures[0].time)
+    }
+
+    private companion object {
+        const val PART_LIST = """<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>"""
+    }
+}

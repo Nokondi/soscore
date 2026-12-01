@@ -114,7 +114,9 @@ class ScoreDescriber(score: Score) {
         val (index, event) = events[ref.eventId] ?: return ""
         val value = Descriptions.durationValue(event.duration)
         val what = when (event) {
-            is RestEvent -> "$value rest"
+            // A rest filling the measure is drawn as a whole rest whatever the time signature, so musicians call it
+            // a measure rest rather than by its length.
+            is RestEvent -> if (event.fullMeasure) "measure rest" else "$value rest"
 
             is NoteEvent -> if (event.notes.size == 1) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"

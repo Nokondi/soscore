@@ -91,6 +91,11 @@ internal object BarlineReading {
         if (b.has("fermata") || b.has("segno") || b.has("coda")) part.warn("Other barline markings were left out")
         val style = b.childText("bar-style")
         val repeat = b.child("repeat")?.attr("direction")
+        if ((b.child("repeat")?.attr("times") ?: "2") !=
+            "2"
+        ) {
+            part.warn("Repeat counts, such as play 3 times, were left out")
+        }
         when (b.attr("location") ?: "right") {
             "left" -> readLeft(m, style, repeat)
 

@@ -174,6 +174,11 @@ data class ScoreMetadata(
     val subtitle: String = "",
     val composer: String = "",
     val lyricist: String = "",
+    /**
+     * Copyright notices, one per line, kept so that re-saving someone else's score keeps their notice
+     * (e.g. "Words © 2020 A. Poet" and "Music © 2021 B. Composer").
+     */
+    val copyright: String = "",
 )
 
 data class Score(val metadata: ScoreMetadata, val parts: List<Part>)

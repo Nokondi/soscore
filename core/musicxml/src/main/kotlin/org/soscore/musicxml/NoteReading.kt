@@ -108,19 +108,25 @@ internal object NoteReading {
     private fun tieStarts(n: XmlNode): Boolean = n.children("tie").any { it.attr("type") == "start" } ||
         n.children("notations").any { notations -> notations.children("tied").any { it.attr("type") == "start" } }
 
-    private fun warnAboutMarkings(m: MeasureReader, n: XmlNode) {
-        if (n.has("lyric")) m.part.warn("Lyrics were left out")
-        val accidental = n.child("accidental")
-        if (accidental != null && (accidental.attr("cautionary") == "yes" || accidental.attr("parentheses") == "yes")) {
+    private fun warnAboutAccidental(m: MeasureReader, accidental: XmlNode) {
+        if (accidental.attr("cautionary") == "yes" || accidental.attr("parentheses") == "yes") {
             m.part.warn("Courtesy accidentals were left out")
         }
-        n.child("notehead")?.text?.let {
-            if (it !=
-                "normal"
-            ) {
-                m.part.warn("Special noteheads were shown as normal noteheads")
-            }
+        // Other signs (quarter tones, arrows, Turkish and Persian accidentals) can mark a note whose written
+        // pitch has no alteration, so without this the sign would vanish unnoticed.
+        if (accidental.text !in STANDARD_ACCIDENTALS) {
+            m.part.warn("Accidentals other than sharps, flats and naturals, such as quarter-tone signs, were left out")
         }
+    }
+
+    /** `<accidental>` values that a pitch's alteration fully describes. */
+    private val STANDARD_ACCIDENTALS = setOf("sharp", "flat", "natural", "double-sharp", "sharp-sharp", "flat-flat")
+
+    private fun warnAboutMarkings(m: MeasureReader, n: XmlNode) {
+        if (n.has("lyric")) m.part.warn("Lyrics were left out")
+        n.child("accidental")?.let { warnAboutAccidental(m, it) }
+        val notehead = n.childText("notehead")
+        if (notehead != null && notehead != "normal") m.part.warn("Special noteheads were shown as normal noteheads")
         for (notations in n.children("notations")) {
             for (mark in notations.children) {
                 NOTATIONS[mark.name]?.let(m.part::warn)

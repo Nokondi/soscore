@@ -70,7 +70,9 @@ internal object AttributesReading {
             "cut" -> TimeSymbol.CUT
             else -> TimeSymbol.NUMBERS
         }
-        val time = if (beats == null || beatType == null) {
+        // Several beats/beat-type pairs (3/8 + 2/8) are a composite time signature, which v1 doesn't have.
+        val composite = t.children("beats").size > 1
+        val time = if (beats == null || beatType == null || composite) {
             null
         } else {
             // A common or cut symbol on a time it doesn't stand for: keep the numbers.

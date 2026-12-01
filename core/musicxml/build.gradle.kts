@@ -27,4 +27,24 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // The corpus round-trip test also reads files placed in corpus-local/ (git-ignored; see its README), and
+    // writes a report of what each corpus file loses on import.
+    val localCorpus = layout.projectDirectory.dir("corpus-local")
+    inputs.dir(localCorpus).optional().withPropertyName("localCorpus")
+    systemProperty("soscore.corpus.local", localCorpus.asFile.absolutePath)
+    systemProperty(
+        "soscore.corpus.report",
+        layout.buildDirectory.file("reports/musicxml-corpus.txt").get().asFile.absolutePath,
+    )
+}
+
+// Sample exports for checking in other notation apps: ./gradlew :core:musicxml:exportSamples
+tasks.register<JavaExec>("exportSamples") {
+    description = "Writes sample MusicXML exports and a checklist to build/exports, to open in other notation apps."
+    group = "verification"
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.soscore.musicxml.ExportSamplesKt")
+    args(layout.buildDirectory.dir("exports").get().asFile.absolutePath)
+}

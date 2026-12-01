@@ -27,19 +27,38 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
     /** For each staff, the pitches tied into the next event, carried across barlines. */
     val tiedIn = List(part.staves) { mutableSetOf<Pitch>() }
 
+    /** Length of the measure being written, in ticks. */
+    private var measureLength = TimeSignature.FOUR_FOUR.measureTicks
+
+    /** Ticks [event] lasts: a full-measure rest lasts the whole measure. */
+    fun length(event: Event): Int = if (event is RestEvent && event.fullMeasure) measureLength else event.duration.ticks
+
+    /**
+     * Starts measure [m]: updates the key and time in effect, and the measure's length. A pickup is as long as
+     * its longest staff (not counting measure rests), however long the time signature says a measure is.
+     */
+    private fun enter(m: Measure) {
+        m.key?.let { key = it }
+        m.time?.let { time = it }
+        val written = m.staves.maxOf { s ->
+            s.events.sumOf {
+                if (it is RestEvent &&
+                    it.fullMeasure
+                ) {
+                    0
+                } else {
+                    it.duration.ticks
+                }
+            }
+        }
+        measureLength = if (m.pickup && written > 0) written else time.measureTicks
+    }
+
     init {
+        // Works out the unit by going through the part once; then starts again for writing.
         unit = commonUnit()
         key = KeySignature.C_MAJOR
         time = TimeSignature.FOUR_FOUR
-    }
-
-    /** Ticks [event] lasts: a full-measure rest lasts the whole measure. */
-    fun length(event: Event): Int = if (event is RestEvent &&
-        event.fullMeasure
-    ) {
-        time.measureTicks
-    } else {
-        event.duration.ticks
     }
 
     /** [ticks] in MusicXML duration units. */
@@ -47,8 +66,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
 
     fun write() = xml.tag("part", "id" to id) {
         part.measures.forEachIndexed { i, m ->
-            m.key?.let { key = it }
-            m.time?.let { time = it }
+            enter(m)
             writeMeasure(i, m)
         }
     }
@@ -116,8 +134,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
     private fun commonUnit(): Int {
         var g = Duration.TICKS_PER_QUARTER
         for (m in part.measures) {
-            m.key?.let { key = it }
-            m.time?.let { time = it }
+            enter(m)
             for (staff in m.staves) for (event in staff.events) g = gcd(g, length(event))
             for (d in m.directions) g = gcd(g, d.offset)
         }

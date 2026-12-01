@@ -1,0 +1,137 @@
+package org.soscore.musicxml
+
+import org.soscore.model.Barline
+import org.soscore.model.Clef
+import org.soscore.model.Direction
+import org.soscore.model.DirectionContent
+import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.KeyMode
+import org.soscore.model.KeySignature
+import org.soscore.model.Measure
+import org.soscore.model.Note
+import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Part
+import org.soscore.model.Pitch
+import org.soscore.model.Placement
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.ScoreMetadata
+import org.soscore.model.StaffMeasure
+import org.soscore.model.Step
+import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
+
+/**
+ * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
+ * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
+ * barlines, dynamics, text, a tempo mark, and all the metadata. Used by the writer tests and the sample export.
+ */
+internal class EverythingScore {
+    private var n = 0
+    private fun id() = ElementId("x${n++}")
+    private fun note(step: Step, octave: Int, d: Duration = Duration.QUARTER, alter: Int = 0, tied: Boolean = false) =
+        NoteEvent(id(), listOf(Note(Pitch(step, octave, alter), tied)), d)
+    private fun rest(d: Duration = Duration.QUARTER) = RestEvent(id(), d)
+    private fun measureRest() = RestEvent(id(), Duration.WHOLE, fullMeasure = true)
+
+    /** Every kind of content the model holds, on a grand staff and a single staff. */
+    fun build(): Score {
+        val md =
+            ScoreMetadata(
+                "Nocturne",
+                "No. 2",
+                "A. Composer",
+                "B. Lyricist",
+                "Words © 2020 B. Lyricist\nMusic © 2021 A. Composer",
+            )
+        return Score(md, listOf(piano(), flute()))
+    }
+
+    private fun piano(): Part = Part(
+        id(),
+        "Piano",
+        listOf(pianoPickup(), pianoRepeat(), pianoAltoAndTenor()),
+        abbreviation = "Pno.",
+        staves = 2,
+    )
+
+    private fun pianoPickup() = Measure(
+        id(),
+        listOf(StaffMeasure(listOf(note(Step.G, 4)), Clef.TREBLE), StaffMeasure(listOf(note(Step.G, 2)), Clef.BASS)),
+        key = KeySignature(-3, KeyMode.MINOR),
+        time = TimeSignature(1, 4),
+        pickup = true,
+    )
+
+    private fun pianoRepeat(): Measure {
+        val chord = NoteEvent(
+            id(),
+            listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4, Pitch.FLAT)), Note(Pitch(Step.G, 4))),
+            Duration.HALF,
+        )
+        val top = listOf(note(Step.C, 5, Duration(NoteValue.QUARTER, 1)), note(Step.D, 5, Duration.EIGHTH), chord)
+        return Measure(
+            id(),
+            listOf(StaffMeasure(top), StaffMeasure(listOf(measureRest()))),
+            time = TimeSignature.COMMON,
+            startRepeat = true,
+            endBarline = Barline.REPEAT_END,
+            directions = listOf(
+                Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
+                Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
+                Direction(id(), 1920, DirectionContent.Text("cresc."), placement = Placement.BELOW),
+            ),
+        )
+    }
+
+    private fun pianoAltoAndTenor(): Measure {
+        // E major has G sharp, so G natural needs a sign, once: it carries through the measure.
+        val top = listOf(
+            note(Step.G, 4, Duration(NoteValue.HALF, 2), Pitch.NATURAL, tied = true),
+            note(Step.G, 4, Duration.EIGHTH),
+        )
+        val bottom = listOf(rest(Duration.HALF), rest(Duration.QUARTER), note(Step.F, 3, alter = Pitch.DOUBLE_SHARP))
+        return Measure(
+            id(),
+            listOf(StaffMeasure(top, Clef.ALTO), StaffMeasure(bottom, Clef.TENOR)),
+            key = KeySignature(4),
+            endBarline = Barline.DOUBLE,
+            directions = listOf(Direction(id(), 720, DirectionContent.Dynamic(DynamicMark.MF))),
+        )
+    }
+
+    private fun flute(): Part = Part(
+        id(),
+        "Flute",
+        listOf(
+            Measure.singleStaff(
+                id(),
+                listOf(note(Step.B, 5)),
+                Clef.TREBLE,
+                KeySignature(-3, KeyMode.MINOR),
+                TimeSignature(1, 4),
+            )
+                .copy(pickup = true),
+            Measure.singleStaff(
+                id(),
+                listOf(note(Step.C, 6, Duration.SIXTEENTH), note(Step.D, 6, Duration.THIRTY_SECOND, tied = true)) +
+                    listOf(
+                        note(Step.D, 6, Duration.THIRTY_SECOND),
+                        rest(Duration(NoteValue.EIGHTH, 1)),
+                        rest(Duration.HALF),
+                        rest(Duration(NoteValue.EIGHTH, 1)),
+                    ),
+                time = TimeSignature(2, 2, TimeSymbol.CUT),
+            ),
+            Measure.singleStaff(
+                id(),
+                listOf(measureRest()),
+                key = KeySignature(4),
+            ).copy(endBarline = Barline.FINAL),
+        ),
+    )
+}

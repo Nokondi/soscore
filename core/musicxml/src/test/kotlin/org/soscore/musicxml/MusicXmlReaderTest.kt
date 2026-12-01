@@ -307,7 +307,32 @@ class MusicXmlReaderTest {
         assertEquals(TimeSignature(3, 4), read(doc(wrong + rest("half", 2, "<dot/>"))).score.parts[0].measures[0].time)
     }
 
+    @Test
+    fun `losses that leave no other trace are still reported`() {
+        val header = """<identification><creator type="composer">C</creator><creator type="arranger">A</creator>
+            <rights>© Someone</rights></identification>"""
+        val m1 = attributes() + note("C", 5, "whole", 4, "<accidental>quarter-sharp</accidental>") +
+            """<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward" times="3"/></barline>"""
+        val composite =
+            attributes("<time><beats>3</beats><beat-type>8</beat-type><beats>2</beats><beat-type>8</beat-type></time>")
+        val result = read(doc(m1, composite + rest("whole", 4), header = header, partList = NAMELESS_PART))
+        assertEquals(null, result.score.parts[0].measures[1].time, "a composite time isn't read as its first part")
+        assertEquals("© Someone", result.score.metadata.copyright)
+        assertEquals(
+            listOf(
+                "Credits other than composer and lyricist, such as arranger, were left out.",
+                "Accidentals other than sharps, flats and naturals, such as quarter-tone signs, were left out: " +
+                    "measure 1.",
+                "Repeat counts, such as play 3 times, were left out: measure 1.",
+                "Unusual time signatures, such as 3+2/8 or no time signature, were left out: measure 2.",
+            ),
+            result.warnings.map { it.message },
+            "a part with no name is left out of the message",
+        )
+    }
+
     private companion object {
+        const val NAMELESS_PART = """<part-list><score-part id="P1"><part-name></part-name></score-part></part-list>"""
         const val PART_LIST = """<part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>"""
     }
 }

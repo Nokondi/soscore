@@ -84,19 +84,28 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
         pending.clear()
     }
 
-    /** Records a clef for this measure if it differs from the one in effect (or this is the first measure). */
+    /**
+     * The clefs, key and time in effect before this measure. A change is recorded only if it differs from these,
+     * so a change that is undone within the measure (such as a held mid-measure change, then the file's own
+     * change back) records nothing.
+     */
+    private val clefsBefore = part.clefs.copyOf()
+    private val keyBefore = part.key
+    private val timeBefore = part.time
+
+    /** Records a clef for this measure if it differs from the one before it, or this is the first measure. */
     fun changeClef(staff: Int, clef: Clef) {
-        if (part.isFirstMeasure || part.clefs[staff] != clef) clefs[staff] = clef
+        clefs[staff] = clef.takeIf { part.isFirstMeasure || it != clefsBefore[staff] }
         part.clefs[staff] = clef
     }
 
     fun changeKey(key: KeySignature) {
-        if (part.isFirstMeasure || part.key != key) this.key = key
+        this.key = key.takeIf { part.isFirstMeasure || it != keyBefore }
         part.key = key
     }
 
     fun changeTime(time: TimeSignature) {
-        if (part.isFirstMeasure || part.time != time) this.time = time
+        this.time = time.takeIf { part.isFirstMeasure || it != timeBefore }
         part.time = time
     }
 

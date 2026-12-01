@@ -45,7 +45,7 @@ An Android app for creating and editing music scores, built for tablets first, t
 ## 3. MVP notation scope
 
 **In scope for v1:**
-- Score metadata: title, subtitle, composer, lyricist
+- Score metadata: title, subtitle, composer, lyricist, copyright
 - Parts: single-staff instruments, and piano grand staff (2 staves in one part)
 - Clefs: treble, bass, alto, tenor, with mid-score clef changes
 - Key signatures (all major/minor) and time signatures (common, cut, any simple or compound meter), including changes
@@ -151,7 +151,7 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 ### Phase 1 — Core model + MusicXML I/O (≈3 weeks)
 - Domain model for the MVP scope (§3).
 - MusicXML 4.0 `score-partwise` reader and writer, plus `.mxl` container support. Convert `score-timewise` on import.
-- Round-trip test corpus: the official MusicXML sample files and the LilyPond MusicXML test suite. Each test checks that parse → write → parse produces an equivalent model.
+- Round-trip test corpus: the LilyPond MusicXML test suite (MIT licence, maintained by the W3C Music Notation Community Group), committed under `core/musicxml/src/test/resources/corpus/`. Each test checks that parse → write → parse produces an equivalent model, as plain MusicXML and as `.mxl`. MakeMusic's official sample files have no licence that allows redistribution, so they aren't committed: put them in the git-ignored `core/musicxml/corpus-local/` to include them in local runs. `build/reports/musicxml-corpus.txt` lists what each file loses on import, to review for in-scope losses.
 - **Exit criteria:** in-scope sample files round-trip without losing information, and exported files open cleanly in MuseScore and Finale/Dorico.
 - **Known gaps, for later phases:**
   - The writer doesn't write beams yet, so other apps show flags on eighth notes and shorter. Phase 2's beaming rules will write `<beam>` as well as draw beams, so the file and the screen agree.
@@ -161,7 +161,7 @@ The score is drawn on a canvas, which assistive technology can't see by itself, 
 - Horizontal spacing (duration-proportional), system breaking, page breaking.
 - Stems, beams, accidentals, ledger lines, ties, key/time/clef rendering, multi-staff alignment, grand-staff braces.
 - Automatic beaming, drawn and written to MusicXML as `<beam>` (see Phase 1's known gaps).
-- Draw what the Phase 1 model holds but Phase 0 layout ignores: the second staff of a grand staff, barline types and repeats, dynamics, text and tempo marks. Each gets a spoken description ("forte, beat 1, measure 4"; "repeat sign, end of measure 8"), a place in the reading order, and a hit target.
+- Draw what the Phase 1 model holds but Phase 0 layout ignores: the second staff of a grand staff, barline types and repeats, dynamics, text and tempo marks, and the copyright notice at the foot of the first page. Each gets a spoken description ("forte, beat 1, measure 4"; "repeat sign, end of measure 8"), a place in the reading order, and a hit target.
 - Viewer screen: open file → see engraved pages, zoom and pan.
 - Incremental re-layout: only re-lay out the systems an edit affects, so editing stays smooth.
 - **Exit criteria:** test-corpus files look correct in screenshot tests, a 50-page score scrolls at 60fps on a mid-range tablet, and every element in the corpus files has a spoken description.

@@ -52,7 +52,7 @@ internal class WarningCollector {
 
     fun add(what: String, part: String? = null, measure: String? = null) {
         val places = byWhat.getOrPut(what) { Places() }
-        part?.let(places.parts::add)
+        part?.takeIf { it.isNotBlank() }?.let(places.parts::add)
         measure?.let(places.measures::add)
     }
 

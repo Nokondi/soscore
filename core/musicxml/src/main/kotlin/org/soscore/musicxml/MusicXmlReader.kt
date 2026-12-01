@@ -76,7 +76,7 @@ class MusicXmlReader(
             when {
                 !timewise && parser.name == "part" -> readPart(parser, part(parser.getAttributeValue(null, "id") ?: ""))
                 timewise && parser.name == "measure" -> readTimewiseMeasure(XmlNode.read(parser), ::part)
-                else -> header.add(XmlNode.read(parser))
+                else -> header.add(XmlNode.read(parser), warnings)
             }
         }
         // Parts in the order of the part list, then any the list left out.
@@ -110,22 +110,31 @@ class MusicXmlReader(
         var movementTitle: String? = null
         val creators = mutableMapOf<String, MutableList<String>>()
         val partInfo = mutableMapOf<String, PartInfo>()
+        val rights = mutableListOf<String>()
 
-        fun add(node: XmlNode) {
+        fun add(node: XmlNode, warnings: WarningCollector) {
             when (node.name) {
                 "work" -> workTitle = node.childText("work-title")
 
                 "movement-title" -> movementTitle = node.text
 
-                "identification" -> for (c in node.children("creator")) {
-                    creators.getOrPut(c.attr("type") ?: "") { mutableListOf() } += c.text
-                }
+                "identification" -> addIdentification(node, warnings)
 
                 "part-list" -> for (p in node.children("score-part")) {
                     val id = p.attr("id") ?: continue
                     partInfo[id] = PartInfo(p.childText("part-name") ?: "", p.childText("part-abbreviation") ?: "")
                 }
             }
+        }
+
+        private fun addIdentification(node: XmlNode, warnings: WarningCollector) {
+            for (c in node.children("creator")) {
+                // A poet is the lyricist by another name.
+                val type = c.attr("type")?.let { if (it == "poet") "lyricist" else it }
+                if (type !in KEPT_CREATORS) warnings.add(OTHER_CREDITS)
+                creators.getOrPut(type ?: "") { mutableListOf() } += c.text
+            }
+            rights += node.children("rights").map { it.text }.filter { it.isNotEmpty() }
         }
 
         /**
@@ -140,11 +149,15 @@ class MusicXmlReader(
                 subtitle = subtitle,
                 composer = creators["composer"].orEmpty().joinToString(", "),
                 lyricist = creators["lyricist"].orEmpty().joinToString(", "),
+                copyright = rights.joinToString("\n"),
             )
         }
     }
 
     private companion object {
+        val KEPT_CREATORS = setOf("composer", "lyricist")
+        const val OTHER_CREDITS = "Credits other than composer and lyricist, such as arranger, were left out"
+
         /** Enough of the start of a file to tell a zip from XML. */
         const val MAGIC_LENGTH = 4
 

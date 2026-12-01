@@ -43,6 +43,8 @@ class MusicXmlWriter {
         tag("identification") {
             if (md.composer.isNotEmpty()) text("creator", md.composer, "type" to "composer")
             if (md.lyricist.isNotEmpty()) text("creator", md.lyricist, "type" to "lyricist")
+            // One <rights> per notice, as files with several notices have them.
+            md.copyright.lines().filter { it.isNotBlank() }.forEach { text("rights", it) }
             tag("encoding") { text("software", "soscore") }
         }
         tag("part-list") {

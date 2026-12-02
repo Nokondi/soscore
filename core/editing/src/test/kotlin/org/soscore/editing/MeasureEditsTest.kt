@@ -61,6 +61,13 @@ class MeasureEditsTest {
     }
 
     @Test
+    fun `a range keeps its measure rests, and a shortened tied note loses a tie that would reach a rest`() {
+        val s = n.score("G5h~ G5h", "R")
+        val result = done(LengthEdits.value(NoteValue.QUARTER), s, range(s, 0, 1))
+        assertEquals(listOf("G5q r:q G5q r:q", "R"), result.score.staffText())
+    }
+
+    @Test
     fun `measures are inserted before the selection, as many as are selected`() {
         val s = n.score("C5w", "D5w", "E5w")
         val result = done(MeasureEdits.insert(), s, range(s, 1, 2))

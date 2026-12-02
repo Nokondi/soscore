@@ -68,7 +68,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val openFile = rememberOpenFile(viewModel::open)
     // Shown in wide windows until it's hidden, and hidden in narrow ones until it's shown.
     val inspectorShown = state.inspector ?: (LocalConfiguration.current.screenWidthDp >= WIDE_DP)
-    val notices = remember(viewModel) { NoticeActions.of(viewModel.notices) }
+    val notices = remember(viewModel) { NoticeActions.of(viewModel) }
 
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
     val layout by rememberUpdatedState(state.layout)
@@ -85,6 +85,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { event ->
             inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
+                newScoreKey(event) { viewModel.documents.newScore() } ||
                 handleScreenKey(event, state, viewModel, openFile)
         },
         topBar = { EditorTopBar(TopBarState.of(state), topBarActions, inspectorShown) },
@@ -145,6 +146,7 @@ private class TopBarActions(
     val zoomOut: () -> Unit,
     val fitWidth: () -> Unit,
     val inspector: (shown: Boolean) -> Unit,
+    val newScore: () -> Unit,
 ) {
     companion object {
         /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
@@ -159,6 +161,7 @@ private class TopBarActions(
                 zoomOut = viewState::zoomOut,
                 fitWidth = { viewState.fitWidth(layout()) },
                 inspector = viewModel.notices::toggleInspector,
+                newScore = { viewModel.documents.newScore() },
             )
     }
 }
@@ -191,6 +194,7 @@ private fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: 
     TopAppBar(
         title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         actions = {
+            TextButton(onClick = actions.newScore, enabled = !state.opening) { Text("New") }
             TextButton(onClick = actions.open, enabled = !state.opening) { Text("Open") }
             // Named with the edit they'd undo or redo, so screen-reader users know what will change.
             val undo = state.undoName?.let { "Undo ${it.lowercase()}" } ?: "Undo"

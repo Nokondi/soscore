@@ -135,4 +135,12 @@ class EntryTest {
         session.redo()
         assertEquals(at(0, q, step = 5), session.cursor)
     }
+
+    @Test
+    fun `moving to another staff puts the cursor on its middle line`() {
+        val s = Notation().score("C5w | C3w")
+        val low = InputCursor.START.copy(step = -2)
+        assertEquals(InputCursor(0, 1, 0, 0, MIDDLE_LINE), Cursors.otherStaff(s, low, 1))
+        assertEquals(null, Cursors.otherStaff(s, low, -1))
+    }
 }

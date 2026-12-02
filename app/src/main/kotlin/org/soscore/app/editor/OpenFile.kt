@@ -21,6 +21,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.FileNotFoundException
@@ -103,5 +110,25 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
         title = { Text("Couldn't open ${error.name}") },
         text = { Text(error.message) },
         confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
+    )
+}
+
+/** `Ctrl+N` starts a new score with [newScore]. Returns whether the key was used. */
+internal fun newScoreKey(event: KeyEvent, newScore: () -> Unit): Boolean {
+    val used = event.type == KeyEventType.KeyDown && event.isCtrlPressed && !event.isShiftPressed &&
+        event.key == Key.N
+    if (used) newScore()
+    return used
+}
+
+/** Asks before starting a new score, as the edits to this one would be lost: they can't be saved yet. */
+@Composable
+internal fun ConfirmNewDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Start a new score?") },
+        text = { Text("The changes to this score will be lost, as saving isn't available yet.") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("Start a new score") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Keep this score") } },
     )
 }

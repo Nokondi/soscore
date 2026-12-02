@@ -172,6 +172,7 @@ private class LengthEdit(
                 said = step.done
             }
         }
+        result = result.untiedWhereBroken(targets.map { it.event.id })
         return when {
             said.isEmpty() -> EditResult.Refused("They're already that length.")
             targets.size > 1 -> EditResult.Done(result, selection, "Changed the notes and rests")
@@ -187,6 +188,8 @@ private class LengthEdit(
         val old = at.event
         val duration = change(old.duration) ?: return EditResult.Refused(limit(old))
         val measureRest = old is RestEvent && old.fullMeasure
+        // A range's measure rests stay: cutting them up would only clutter the measures.
+        if (inRange && measureRest) return null
         if (duration == old.duration && !measureRest) {
             return if (inRange) null else EditResult.Refused("It's already ${name(old).lowercaseFirst()}.")
         }

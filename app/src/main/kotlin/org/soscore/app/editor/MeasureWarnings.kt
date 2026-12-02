@@ -114,6 +114,7 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
     if (state.measureList) {
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }
+    if (state.confirmNew) ConfirmNewDialog(notices.confirmNew, notices.cancelNew)
 }
 
 /** What the notices and dialogs do, as plain functions, so composables don't hold the view model's inner classes. */
@@ -127,9 +128,11 @@ internal class NoticeActions(
     val hideMeasures: () -> Unit,
     val hideMeasureNotice: () -> Unit,
     val selectProblem: (MeasureProblem) -> Unit,
+    val confirmNew: () -> Unit = {},
+    val cancelNew: () -> Unit = {},
 ) {
     companion object {
-        fun of(n: EditorViewModel.Notices) = NoticeActions(
+        fun of(viewModel: EditorViewModel, n: EditorViewModel.Notices = viewModel.notices) = NoticeActions(
             n::showDetails,
             n::dismiss,
             n::hideDetails,
@@ -139,6 +142,8 @@ internal class NoticeActions(
             n::hideMeasures,
             n::hideMeasureNotice,
             n::selectProblem,
+            { viewModel.documents.newScore(confirmed = true) },
+            viewModel.documents::cancelNew,
         )
     }
 }

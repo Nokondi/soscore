@@ -31,7 +31,11 @@ android {
 
     buildFeatures { compose = true }
 
-    testOptions { unitTests.all { it.useJUnitPlatform() } }
+    testOptions {
+        // The editor flow tests draw the score, with the Bravura font from resources.
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 dependencies {
@@ -58,4 +62,11 @@ dependencies {
     // Android has an XmlPull parser built in; JVM tests need one.
     testImplementation(libs.kxml2)
     testRuntimeOnly(libs.junit.platform.launcher)
+    // Compose UI tests of the editor's flows, run on Robolectric.
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+    testRuntimeOnly(libs.junit.vintage.engine)
 }

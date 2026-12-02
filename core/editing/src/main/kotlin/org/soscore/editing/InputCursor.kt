@@ -90,11 +90,15 @@ object Cursors {
     fun moved(cursor: InputCursor, steps: Int): InputCursor? =
         (cursor.step + steps).takeIf { it in InputCursor.STEPS }?.let { cursor.copy(step = it) }
 
-    /** The same moment on the staff [delta] staves down the score (up, if negative), or null if there's none. */
+    /**
+     * The same moment on the staff [delta] staves down the score (up, if negative), on its middle line, so notes
+     * entered there start in that staff's range rather than where the cursor was on the other; or null if there's
+     * no such staff.
+     */
     fun otherStaff(score: Score, cursor: InputCursor, delta: Int): InputCursor? {
         val staves = score.parts.flatMapIndexed { p, part -> (0 until part.staves).map { p to it } }
         val target = staves.getOrNull(staves.indexOf(cursor.part to cursor.staff) + delta) ?: return null
-        return valid(score, cursor.copy(part = target.first, staff = target.second))
+        return valid(score, cursor.copy(part = target.first, staff = target.second, step = MIDDLE_LINE))
     }
 
     /**

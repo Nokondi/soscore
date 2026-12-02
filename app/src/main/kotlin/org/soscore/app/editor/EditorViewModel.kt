@@ -21,6 +21,7 @@ import org.soscore.editing.Entry
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
+import org.soscore.editing.NewScores
 import org.soscore.editing.Ranges
 import org.soscore.editing.Snapping
 import org.soscore.layout.Descriptions
@@ -90,6 +91,8 @@ data class EditorUiState(
     val measureList: Boolean = false,
     /** Whether the inspector is shown, or null until it's shown or hidden: then it's shown in wide windows. */
     val inspector: Boolean? = null,
+    /** Whether to ask before starting a new score, as this one has edits that would be lost. */
+    val confirmNew: Boolean = false,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -214,17 +217,23 @@ class EditorViewModel : ViewModel() {
         val session = session
         val selected = _state.value.selection
         viewModelScope.launch {
+            val timing = EditTiming()
             val shown = withContext(editor) {
                 val status = action(session)
+                timing.mark("action")
                 // Laying out an edited score redoes only the lines it changed.
+                val layout = layouter.layout(session.score)
+                timing.mark("layout")
+                val problems = MeasureCheck.problems(session.score)
+                timing.mark("check")
                 Shown(
                     session.score,
-                    layouter.layout(session.score),
+                    layout,
                     session.selection to session.cursor,
                     status,
                     session.describer,
                     session.undoName to session.redoName,
-                    MeasureCheck.problems(session.score),
+                    problems,
                 )
             }
             // Another file was opened meanwhile: this edit was to the score it replaced.
@@ -244,6 +253,7 @@ class EditorViewModel : ViewModel() {
                     measureNoticeHidden = s.measureNoticeHidden && shown.problems.size == s.measureProblems.size,
                 )
             }
+            timing.total("shown")
         }
     }
 
@@ -296,7 +306,28 @@ class EditorViewModel : ViewModel() {
         }
     }
 
-    private fun show(opened: OpenResult.Opened) {
+    /** New scores. Opening files is [open]. */
+    val documents = Documents()
+
+    inner class Documents {
+        /** Starts a new score, asking first if this one has edits that would be lost: see [NewScores.piano]. */
+        fun newScore(confirmed: Boolean = false) {
+            if (!confirmed && _state.value.undoName != null) {
+                _state.update { it.copy(confirmNew = true) }
+                return
+            }
+            val score = NewScores.piano()
+            show(
+                OpenResult.Opened(UNTITLED, score, layouter.layout(score), emptyList()),
+                "New piano score, ${NewScores.MEASURES} empty measures. Press Control E for Add mode to enter notes.",
+            )
+        }
+
+        /** Keeps the score shown, rather than starting a new one. */
+        fun cancelNew() = _state.update { it.copy(confirmNew = false) }
+    }
+
+    private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened)) {
         session = EditSession(opened.score)
         describer = session.describer
         update {
@@ -304,7 +335,8 @@ class EditorViewModel : ViewModel() {
                 score = opened.score,
                 layout = opened.layout,
                 selection = emptySet(),
-                status = openedStatus(opened),
+                status = status,
+                confirmNew = false,
                 document = it.document + 1,
                 fileName = opened.name,
                 opening = false,
@@ -593,6 +625,9 @@ class EditorViewModel : ViewModel() {
     }
 
     companion object {
+        /** The name of a new score, until it's saved with one. */
+        const val UNTITLED = "Untitled score"
+
         /** What tapping does in Add mode, until placing notes by touch arrives. */
         const val TAP_IN_ADD_MODE = "Tap a note or rest to move the cursor there. Placing notes by touch comes later."
 

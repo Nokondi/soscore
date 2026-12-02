@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
 
     testImplementation(project(":core:musicxml"))
+    testImplementation(project(":core:editing"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(kotlin("test"))

@@ -331,6 +331,7 @@ internal fun WithPalette(
     state: EditorUiState,
     actions: PaletteActions,
     modifier: Modifier = Modifier,
+    inspector: @Composable (wide: Boolean) -> Unit = {},
     score: @Composable () -> Unit,
 ) {
     val selected = remember(state.score, state.selection) { Edits.summary(state.score, state.selection) }
@@ -340,13 +341,14 @@ internal fun WithPalette(
         Row(Modifier.weight(1f)) {
             if (!across) Palette(palette, actions, across = false)
             Box(Modifier.weight(1f)) { score() }
+            inspector(!across)
         }
         if (across) Palette(palette, actions, across = true)
     }
 }
 
 /** Window widths, in dp, from which the palette goes down the left rather than across the bottom. */
-private const val WIDE_DP = 600
+internal const val WIDE_DP = 600
 
 /**
  * The palette's buttons: in Add mode they set what's entered; in Edit mode they change the selected notes and rests,

@@ -44,8 +44,19 @@ sealed interface Event {
     val duration: Duration
 }
 
-/** A single note or a chord. All notes share one duration and stem. */
-data class NoteEvent(override val id: ElementId, val notes: List<Note>, override val duration: Duration) : Event {
+/** Which way a note's stem points, when it's set rather than left to the layout. */
+enum class StemDirection { UP, DOWN }
+
+/**
+ * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
+ * it's null, the way engraving rules give for its notes.
+ */
+data class NoteEvent(
+    override val id: ElementId,
+    val notes: List<Note>,
+    override val duration: Duration,
+    val stem: StemDirection? = null,
+) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }
     }

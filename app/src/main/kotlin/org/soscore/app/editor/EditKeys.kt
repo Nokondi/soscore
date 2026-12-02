@@ -7,6 +7,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import org.soscore.editing.Edit
+import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.layout.ElementRef
@@ -52,7 +53,8 @@ internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit
 /**
  * The edit [event] asks for in Edit mode, if any:
  * - up and down arrows move the selected notes a step, or an octave with Control;
- * - plus and minus sharpen and flatten them; T ties them to the next note, or removes the tie;
+ * - plus and minus sharpen and flatten them; T ties them to the next note, or removes the tie; X turns their stems
+ *   up, then down, then back to automatic;
  * - 2 to 7 make the selected notes and rests a thirty-second to a whole, as in other notation programs (1, their
  *   sixty-fourth, explains there are none yet); the period adds or removes a dot;
  * - Delete or Backspace turns a note into a rest, or takes a selected note out of its chord;
@@ -98,6 +100,7 @@ private val SIGN_KEYS: Map<Key, Edit> = mapOf(
 /** Edits picked by what's selected when they're made. */
 private val CHOSEN_KEYS: Map<Key, EditChoice> = mapOf(
     Key.T to NoteEdits::tieOrUntie,
+    Key.X to Inspector::nextStem,
     Key.Period to LengthEdits::dotOrUndot,
     Key.NumPadDot to LengthEdits::dotOrUndot,
     Key.Delete to LengthEdits::deletion,

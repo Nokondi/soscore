@@ -261,10 +261,10 @@ internal class Pour(private val ids: IdSource) {
         val durations = Lengths.tied(ticks) ?: throw UnwritableLength()
         return durations.mapIndexed { i, d ->
             val last = i == durations.lastIndex
-            NoteEvent(
-                if (i == 0) event.id else ids.next(),
-                if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
-                d,
+            event.copy(
+                id = if (i == 0) event.id else ids.next(),
+                notes = if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
+                duration = d,
             )
         }
     }

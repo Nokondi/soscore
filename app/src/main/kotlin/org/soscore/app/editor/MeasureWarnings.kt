@@ -14,6 +14,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -23,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
+import org.soscore.layout.ElementRef
 import org.soscore.model.Score
 
 /**
@@ -140,3 +142,8 @@ internal class NoticeActions(
         )
     }
 }
+
+/** The measures to outline as too short or too long, worked out again only when the score changes. */
+@Composable
+internal fun rememberFlagged(state: EditorUiState): List<ElementRef.RangeRef> =
+    remember(state.score, state.measureProblems) { state.measureProblems.map { MeasureCheck.ref(state.score, it) } }

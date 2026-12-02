@@ -151,17 +151,18 @@ object Edits {
 private val NoteAt.tied: Boolean get() = event.notes[index].tiedToNext
 
 /** The notes [selection] picks out: a note, or every note of a chord. */
-private fun selectedNotes(lines: List<StaffLine>, selection: Set<ElementRef>): List<NoteAt> = selection.flatMap { ref ->
-    when (ref) {
-        is ElementRef.NoteRef -> listOfNotNull(lines.note(ref.eventId, ref.noteIndex))
+internal fun selectedNotes(lines: List<StaffLine>, selection: Set<ElementRef>): List<NoteAt> =
+    selection.flatMap { ref ->
+        when (ref) {
+            is ElementRef.NoteRef -> listOfNotNull(lines.note(ref.eventId, ref.noteIndex))
 
-        is ElementRef.EventRef -> lines.note(ref.eventId, 0)
-            ?.let { first -> first.event.notes.indices.map { NoteAt(first.line, first.position, it) } }
-            .orEmpty()
+            is ElementRef.EventRef -> lines.note(ref.eventId, 0)
+                ?.let { first -> first.event.notes.indices.map { NoteAt(first.line, first.position, it) } }
+                .orEmpty()
 
-        else -> emptyList()
+            else -> emptyList()
+        }
     }
-}
 
 private fun Pitch.inRange(): Pitch? = takeIf { octave in Pitch.MIN_OCTAVE..Pitch.MAX_OCTAVE }
 
@@ -181,7 +182,7 @@ private fun tooLow(p: Pitch) = "${Descriptions.pitch(p)} is as low as notes go."
  * Changes each selected note's pitch with [change], given the key at the note, or refuses with [limit] if
  * [change] gives null for one. Every note tied to a changed note gets the same pitch.
  */
-private class PitchEdit(
+internal class PitchEdit(
     override val name: String,
     private val done: String,
     private val change: (Pitch, KeySignature) -> Pitch?,

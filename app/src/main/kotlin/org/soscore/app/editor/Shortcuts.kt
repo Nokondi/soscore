@@ -47,6 +47,7 @@ internal val SHORTCUTS = listOf(
                 "Control Delete, or Control Backspace",
                 "Delete the selected measures, or the cursor's measure",
             ),
+            Shortcut("Ctrl+I", "Control I", "Show or hide the inspector"),
             Shortcut("Ctrl+/", "Control slash", "List keyboard shortcuts"),
         ),
     ),
@@ -95,6 +96,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move up or down an octave"),
             Shortcut("+ and −", "Plus and minus", "Sharpen and flatten"),
             Shortcut("T", "T", "Add or remove a tie to the next note"),
+            Shortcut("X", "X", "Turn the stem up, then down, then back to automatic"),
             Shortcut(
                 "2 to 7",
                 "2 to 7",

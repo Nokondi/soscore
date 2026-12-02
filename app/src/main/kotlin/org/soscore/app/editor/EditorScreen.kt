@@ -66,6 +66,8 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
     val openFile = rememberOpenFile(viewModel::open)
+    // Shown in wide windows until it's hidden, and hidden in narrow ones until it's shown.
+    val inspectorShown = state.inspector ?: (LocalConfiguration.current.screenWidthDp >= WIDE_DP)
     val notices = remember(viewModel) { NoticeActions.of(viewModel.notices) }
 
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
@@ -81,8 +83,11 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     LaunchedEffect(state.document) { if (state.document > 0) viewState.fitWidth(state.layout) }
 
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { event -> handleScreenKey(event, state, viewModel, openFile) },
-        topBar = { EditorTopBar(TopBarState.of(state), topBarActions) },
+        modifier = modifier.onPreviewKeyEvent { event ->
+            inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
+                handleScreenKey(event, state, viewModel, openFile)
+        },
+        topBar = { EditorTopBar(TopBarState.of(state), topBarActions, inspectorShown) },
         bottomBar = {
             StatusLine(state.status.ifEmpty { defaultStatus(state.mode) })
         },
@@ -91,7 +96,10 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             if (state.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
             ScoreNotices(state, notices)
             val paletteActions = remember(viewModel) { paletteActions(viewModel) }
-            WithPalette(state, paletteActions, Modifier.weight(1f)) {
+            val inspectorActions = remember(viewModel) { inspectorActions(viewModel) }
+            val inspectorModel = rememberInspectorModel(state, viewModel::describe)
+            val inspector = inspectorSlot(inspectorShown, inspectorModel, inspectorActions)
+            WithPalette(state, paletteActions, Modifier.weight(1f), inspector) {
                 val editMode = state.mode == EditMode.EDIT
                 ScoreView(
                     layout = state.layout,
@@ -104,21 +112,12 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     placing = if (state.mode == EditMode.ADD) viewModel.touch.placing else null,
                     dragging = if (editMode) viewModel.drags.dragging else null,
                     onMenu = viewModel.menus::openAt,
-                    flagged = remember(state.score, state.measureProblems) {
-                        state.measureProblems.map { MeasureCheck.ref(state.score, it) }
-                    },
+                    flagged = rememberFlagged(state),
                     ranging = if (editMode) viewModel.ranges.dragging else null,
                     modifier = Modifier
                         .fillMaxSize()
                         .focusRequester(scoreFocus)
-                        .onKeyEvent { event ->
-                            event.type == KeyEventType.KeyDown &&
-                                (
-                                    handleMenuKey(event, state, viewModel.menus, viewState) ||
-                                        handleRangeKey(event, state, viewModel) ||
-                                        handleScoreKey(event, state, viewModel)
-                                    )
-                        },
+                        .onKeyEvent { event -> scoreKey(event, state, viewModel, viewState) },
                 )
                 state.menu?.let { ContextMenuView(it, viewModel.menus.items(it.ref), viewModel.menus::close) }
             }
@@ -145,6 +144,7 @@ private class TopBarActions(
     val zoomIn: () -> Unit,
     val zoomOut: () -> Unit,
     val fitWidth: () -> Unit,
+    val inspector: (shown: Boolean) -> Unit,
 ) {
     companion object {
         /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
@@ -158,6 +158,7 @@ private class TopBarActions(
                 zoomIn = viewState::zoomIn,
                 zoomOut = viewState::zoomOut,
                 fitWidth = { viewState.fitWidth(layout()) },
+                inspector = viewModel.notices::toggleInspector,
             )
     }
 }
@@ -186,7 +187,7 @@ private data class TopBarState(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditorTopBar(state: TopBarState, actions: TopBarActions) {
+private fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: Boolean) {
     TopAppBar(
         title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         actions = {
@@ -202,6 +203,9 @@ private fun EditorTopBar(state: TopBarState, actions: TopBarActions) {
             TextSymbolButton("−", "Zoom out", actions.zoomOut)
             TextSymbolButton("+", "Zoom in", actions.zoomIn)
             TextButton(onClick = actions.fitWidth) { Text("Fit width") }
+            TextButton(onClick = { actions.inspector(inspector) }) {
+                Text(if (inspector) "Hide inspector" else "Show inspector")
+            }
             TextButton(onClick = actions.shortcuts) { Text("Shortcuts") }
         },
     )
@@ -262,6 +266,15 @@ private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: Edi
         !event.isAltPressed &&
             (handleSelectionKey(event, state, viewModel) || handleEditKey(event, state, viewModel))
 }
+
+/** The keys the score takes while it has focus: the menu, ranges and measures, then the mode's own. */
+private fun scoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel, view: ScoreViewState): Boolean =
+    event.type == KeyEventType.KeyDown &&
+        (
+            handleMenuKey(event, state, viewModel.menus, view) ||
+                handleRangeKey(event, state, viewModel) ||
+                handleScoreKey(event, state, viewModel)
+            )
 
 /** Arrow keys, Home and End move the selection through the score in reading order; Escape clears it. */
 private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {

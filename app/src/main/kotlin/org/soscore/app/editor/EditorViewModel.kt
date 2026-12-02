@@ -88,6 +88,8 @@ data class EditorUiState(
     val measureNoticeHidden: Boolean = false,
     /** Whether the list of [measureProblems] is open. */
     val measureList: Boolean = false,
+    /** Whether the inspector is shown, or null until it's shown or hidden: then it's shown in wide windows. */
+    val inspector: Boolean? = null,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -339,6 +341,11 @@ class EditorViewModel : ViewModel() {
         fun dismissError() = _state.update { it.copy(openError = null) }
 
         fun showMeasures() = _state.update { it.copy(measureList = true) }
+
+        /** Shows the inspector if it's [shown] now, or hides it, and says which. */
+        fun toggleInspector(shown: Boolean) = _state.update {
+            it.copy(inspector = !shown, status = if (shown) "Inspector hidden" else "Inspector shown")
+        }
 
         fun hideMeasures() = _state.update { it.copy(measureList = false) }
 

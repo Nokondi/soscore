@@ -49,7 +49,7 @@ class TieTest {
         // Between the heads: from after the first to before the second.
         assertTrue(lowTie.x1 > head(page, low).bounds.right && lowTie.x2 < head(page, lowEnd).x)
         assertTrue(lowTie.height > 0, "stem up, so the tie bows down")
-        assertTrue(lowTie.y > head(page, low).y)
+        assertTrue(lowTie.y1 > head(page, low).y)
         assertTrue(highTie.height < 0, "stem down, so the tie bows up")
         assertEquals(ElementRef.NoteRef(low.id, 0), lowTie.owner, "highlighted with the note it starts from")
     }
@@ -80,7 +80,7 @@ class TieTest {
         val secondLine = firstPage.systems[1]
         val ties = curves(firstPage)
         // The last note of the first line is tied on: its tie runs to the end of the line.
-        val lineEnders = ties.filter { it.y < secondLine.top && it.x2 > firstLine.right - 2f }
+        val lineEnders = ties.filter { it.y1 < secondLine.top && it.x2 > firstLine.right - 2f }
         assertEquals(1, lineEnders.size)
         // And the first note of the next line is reached by a tie starting before it.
         val firstNoteNextLine = firstPage.items.filterIsInstance<GlyphItem>()
@@ -88,7 +88,7 @@ class TieTest {
             .minBy { it.x }
         assertTrue(
             ties.any {
-                it.y > secondLine.top - 2f && it.x2 < firstNoteNextLine.x &&
+                it.y1 > secondLine.top - 2f && it.x2 < firstNoteNextLine.x &&
                     it.x2 > firstNoteNextLine.x - 1f
             },
         )
@@ -118,5 +118,18 @@ class TieTest {
             describe(ElementRef.NoteRef(b.id, 0)),
         )
         assertEquals("F 4, half note, tied from the previous note, measure 2", describe(ElementRef.NoteRef(c.id, 0)))
+    }
+
+    @Test
+    fun `a tie across a clef change ends at each note's own height`() {
+        // G4 sits on the treble staff's second line; after a change to bass clef the same pitch is above the staff.
+        val start = note(Step.G, 4, tied = true)
+        val end = note(Step.G, 4)
+        val second = measure(end, note(Step.C, 4)).withClef(Clef.BASS)
+        val page = ScoreLayouter().layout(score(measure(note(Step.C, 5), start, first = true), second)).pages.single()
+        val tie = curves(page).single()
+        val offset = tie.y1 - head(page, start).y
+        assertTrue(head(page, start).y != head(page, end).y, "the clef moves the pitch")
+        assertEquals(head(page, end).y + offset, tie.y2, 0.001f, "the tie reaches the second note")
     }
 }

@@ -24,25 +24,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.io.FileNotFoundException
-import java.io.InputStream
 import org.soscore.app.files.OpenResult
+import org.soscore.app.files.PickedFile
 
 /**
- * Returns an action that asks the user for a file with the system's file picker, then passes its name and a way to
- * read it to [onOpen].
+ * Returns an action that asks the user for a file with the system's file picker, then passes it to [onOpen]. Its
+ * name and contents are only looked up when asked for, as a slow document provider would hold up the main thread.
  *
  * Every kind of file is offered: many file providers don't label `.musicxml` and `.mxl` files as MusicXML, and the
  * reader works out what a file is from its contents, so a wrong choice gets a plain message instead.
  */
 @Composable
-fun rememberOpenFile(onOpen: (name: String, input: () -> InputStream) -> Unit): () -> Unit {
+fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
     val resolver = LocalContext.current.contentResolver
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         // Null when the user backs out of the picker: nothing to do.
         uri ?: return@rememberLauncherForActivityResult
-        onOpen(displayName(resolver, uri)) {
-            resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
-        }
+        onOpen(
+            object : PickedFile {
+                override fun name() = displayName(resolver, uri)
+
+                override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+            },
+        )
     }
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
 }

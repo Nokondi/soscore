@@ -386,6 +386,20 @@ class ScoreLayouterTest {
     }
 
     @Test
+    fun `lines with start repeats, on the barline or after a key change, still end at the right margin`() {
+        val quarters = { List(4) { note(Step.G, 4) }.toTypedArray() }
+        val measures = (0 until 40).map { i ->
+            val m = measure(*quarters(), key = if (i % 8 == 4) KeySignature(i % 5 - 2) else null)
+            if (i % 2 == 1 || i % 8 == 4) m.copy(startRepeat = true) else m
+        }
+        val first = measures[0].withClef(Clef.TREBLE).copy(time = TimeSignature(4, 4))
+        val systems = layouter.layout(score(first, *measures.drop(1).toTypedArray())).pages.flatMap { it.systems }
+        assertTrue(systems.size > 1)
+        val opts = LayoutOptions()
+        for (sys in systems.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, sys.right, 0.01f)
+    }
+
+    @Test
     fun `tapping a notehead hits that note`() {
         val target = note(Step.B, 4)
         val s = score(measure(note(Step.G, 4), target, rest(Duration.HALF), clef = Clef.TREBLE))
@@ -445,5 +459,31 @@ class ScoreLayouterTest {
         val wholeNote = NoteEvent(id(), listOf(Note(Pitch(Step.C, 5))), Duration(NoteValue.WHOLE))
         val page = layouter.layout(score(measure(wholeNote, clef = Clef.TREBLE))).pages.single()
         assertEquals(1, glyphs(page, Glyph.NoteheadWhole).size)
+    }
+
+    @Test
+    fun `a full-measure rest lasts the measure, whatever the time`() {
+        fun plan(time: TimeSignature, pickup: Boolean, vararg other: Event): MeasurePlan {
+            val m = Measure(
+                id(),
+                listOf(
+                    StaffMeasure(listOf(RestEvent(id(), Duration.WHOLE, fullMeasure = true)), clef = Clef.TREBLE),
+                    StaffMeasure(other.toList(), clef = Clef.BASS),
+                ),
+                time = time,
+                pickup = pickup,
+            )
+            val ctx = resolveContexts(listOf(m)).single()
+            return MeasurePlanner.plan(listOf(StaffInput(m, 0, ctx), StaffInput(m, 1, ctx)))
+        }
+        val quarter = Duration.QUARTER.ticks
+        // In 3/4, three quarters on the other staff: no fourth beat after the last of them.
+        val threeFour = plan(TimeSignature(3, 4), pickup = false, rest(), rest(), rest())
+        assertEquals(3 * quarter, threeFour.end)
+        assertEquals(NotationRules.spacingFor(quarter), threeFour.columns.last().spring)
+        // In 6/4, the measure runs past a whole note's length.
+        assertEquals(6 * quarter, plan(TimeSignature(6, 4), pickup = false, rest(Duration.HALF)).end)
+        // In a pickup, the measure is as long as what's written on the other staff.
+        assertEquals(quarter, plan(TimeSignature(3, 4), pickup = true, rest()).end)
     }
 }

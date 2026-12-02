@@ -80,7 +80,7 @@ internal fun LayoutItem.box(): Rect = when (this) {
         maxOf(y1, y2) + thickness / 2,
     )
 
-    is CurveItem -> Rect(x1, y + minOf(0f, height), x2, y + maxOf(0f, height))
+    is CurveItem -> Rect(x1, minOf(y1, y2) + minOf(0f, height), x2, maxOf(y1, y2) + maxOf(0f, height))
 
     is TextItem -> TextMetrics.bounds(
         text,
@@ -97,7 +97,7 @@ internal fun Rect.movedDown(dy: Float): Rect = Rect(left, top + dy, right, botto
 internal fun LayoutItem.movedDown(dy: Float): LayoutItem = when (this) {
     is GlyphItem -> copy(y = y + dy)
     is LineItem -> copy(y1 = y1 + dy, y2 = y2 + dy)
-    is CurveItem -> copy(y = y + dy)
+    is CurveItem -> copy(y1 = y1 + dy, y2 = y2 + dy)
     is TextItem -> copy(y = y + dy)
 }
 

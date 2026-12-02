@@ -19,10 +19,36 @@ sealed interface OpenResult {
 }
 
 /**
+ * A file the user chose: its name as they know it, and its contents. Both can come from a document provider, which
+ * may be slow or fail, so they are only asked for by [ScoreOpener.open], off the main thread.
+ */
+interface PickedFile {
+    /** The file's name, such as "Sonata.musicxml". */
+    fun name(): String
+
+    /** The file's contents, which the caller closes. */
+    fun open(): InputStream
+}
+
+/**
  * Opens a MusicXML file (plain or compressed; the reader works out which) and lays it out. Runs on whichever
  * thread calls it, so callers keep it off the main thread.
  */
 class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
+
+    /**
+     * Gets [file]'s name, then reads it. A name the provider can't give doesn't stop the file opening: it is called
+     * "the file" instead.
+     */
+    fun open(file: PickedFile): OpenResult {
+        @Suppress("TooGenericExceptionCaught") // Providers can fail in any way; the name is only for showing.
+        val name = try {
+            file.name()
+        } catch (_: RuntimeException) {
+            UNNAMED
+        }
+        return open(name, file::open)
+    }
 
     /** Reads the file named [name] from [input], which this closes. */
     @Suppress("TooGenericExceptionCaught") // See the last catch.
@@ -42,5 +68,6 @@ class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
 
     private companion object {
         const val UNREADABLE = "soscore couldn't read this file."
+        const val UNNAMED = "the file"
     }
 }

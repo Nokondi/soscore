@@ -68,6 +68,12 @@ class IncrementalLayoutTest {
         assertEquals(1, pitch.first, "one measure planned")
         assertTrue(pitch.second in 1..2, "one line drawn, or two if the line breaks moved: $pitch")
 
+        // The first measure sets the clef, key and time for the measures after it, which don't change with its notes.
+        score = edit(score, 0, 0) { m -> withNote(m) { it.copy(notes = listOf(Note(Pitch(Step.D, 5)))) } }
+        val first = check(layouter, score, "changing a note in the first measure")
+        assertEquals(1, first.first, "one measure planned, not every measure after it: $first")
+        assertTrue(first.second in 1..2, "one line drawn, or two if the line breaks moved: $first")
+
         score = edit(score, 1, 70) { m ->
             m.copy(directions = m.directions + Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP)))
         }

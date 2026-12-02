@@ -29,9 +29,6 @@ internal object Barlines {
     /** Width of a start-repeat sign: thick line, thin line, dots. */
     val startRepeatWidth: Float = thick + defaults.thinThickBarlineSeparation + thin + dotGap + dotWidth
 
-    /** Space a start-repeat sign takes in a measure, beyond the usual space after a barline. */
-    val startRepeatRoom: Float = startRepeatWidth + Engraving.MEASURE_PAD_LEFT
-
     /** Space an end barline takes in a measure, beyond the usual space before a barline. */
     fun endRoom(type: Barline): Float = endWidth(type) - thin
 

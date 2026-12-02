@@ -1,15 +1,12 @@
 package org.soscore.layout
 
-import org.soscore.model.Clef
-import org.soscore.model.KeySignature
-import org.soscore.model.TimeSignature
-
 /*
  * What one layout keeps for the next, so that after an edit only what changed is planned and drawn again.
  *
  * The score model is immutable, and an edit replaces only the objects on the path to what changed, so an
  * unchanged measure is the same object in the old and new score. Keys compare measures by identity, which is
- * quick however much a measure holds, and compare everything else a measure's layout depends on by value.
+ * quick however much a measure holds, and compare everything else a measure's layout depends on by value,
+ * including each [Context], which names the measures that set its clef, key and time by their stable IDs.
  */
 
 /** Wraps [value] so it equals only the very same object. */
@@ -18,33 +15,9 @@ private class Same(val value: Any?) {
     override fun hashCode(): Int = System.identityHashCode(value)
 }
 
-/**
- * A [Context] as a key: by value, except the measures that set its clef, key and time, which are compared by
- * identity rather than by their whole content.
- */
-private data class ContextKey(
-    val clef: Clef,
-    val key: KeySignature,
-    val time: TimeSignature,
-    val sources: List<Same>,
-    val changed: List<Boolean>,
-    val previousKey: KeySignature,
-) {
-    constructor(c: Context) : this(
-        c.clef,
-        c.key,
-        c.time,
-        listOf(Same(c.clefSource), Same(c.keySource), Same(c.timeSource)),
-        listOf(c.clefChanged, c.keyChanged, c.timeChanged),
-        c.previousKey,
-    )
-}
-
-private fun Context?.asKey(): ContextKey? = this?.let(::ContextKey)
-
 /** Everything a measure's plan depends on, on every staff. */
 private fun planKey(inputs: List<StaffInput>): Any =
-    inputs.map { listOf(Same(it.measure), it.staffInPart, it.ctx.asKey(), it.tiedIn) }
+    inputs.map { listOf(Same(it.measure), it.staffInPart, it.ctx, it.tiedIn) }
 
 /** The measure plans of the last layout, reused for measures whose plan would come out the same. */
 internal class PlanCache {
@@ -83,7 +56,7 @@ internal class PlanCache {
 internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val range = sys.measureIndices
     val measures = (range.first - 1..range.last + 1).flatMap { i ->
-        staves.indices.flatMap { s -> listOf(Same(measure(s, i)), ctx(s, i).asKey()) }
+        staves.indices.flatMap { s -> listOf(Same(measure(s, i)), ctx(s, i)) }
     }
     val barlines = range.flatMap { i -> parts.map { endBarline(it, i) } }
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }

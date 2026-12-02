@@ -19,7 +19,7 @@ internal fun StaffDrawer.attributes(columns: AttributeColumns, ctx: Context, atS
 }
 
 private fun StaffDrawer.clef(x: Float, ctx: Context) {
-    val owner = ElementRef.AttributeRef(ctx.clefSource.id, AttributeKind.CLEF, staff)
+    val owner = ElementRef.AttributeRef(ctx.clefSource, AttributeKind.CLEF, staff)
     glyph(NotationRules.clefGlyph(ctx.clef), x, y(NotationRules.clefStep(ctx.clef)), owner)
 }
 
@@ -40,7 +40,7 @@ internal fun clefChangeWidth(next: Context?): Float = if (next?.clefChanged == t
  * the full-size clef. Both refer to the measure that changes clef.
  */
 internal fun StaffDrawer.clefChange(x0: Float, next: Context) {
-    val owner = ElementRef.AttributeRef(next.clefSource.id, AttributeKind.CLEF, staff)
+    val owner = ElementRef.AttributeRef(next.clefSource, AttributeKind.CLEF, staff)
     val glyph = NotationRules.clefGlyph(next.clef, change = true)
     glyph(glyph, x0 + Engraving.CLEF_CHANGE_GAP, y(NotationRules.clefStep(next.clef)), owner)
 }
@@ -50,7 +50,7 @@ internal fun StaffDrawer.clefChange(x0: Float, next: Context) {
  * The whole group is one hit target, so a change to C major, drawn as naturals only, can still be selected.
  */
 private fun StaffDrawer.keySignature(x0: Float, ctx: Context) {
-    val owner = ElementRef.AttributeRef(ctx.keySource.id, AttributeKind.KEY, staff)
+    val owner = ElementRef.AttributeRef(ctx.keySource, AttributeKind.KEY, staff)
     var x = x0
     fun draw(glyph: Glyph, steps: List<Int>) {
         for (step in steps) {
@@ -64,7 +64,7 @@ private fun StaffDrawer.keySignature(x0: Float, ctx: Context) {
 }
 
 private fun StaffDrawer.timeSignature(x: Float, ctx: Context) {
-    val owner = ElementRef.AttributeRef(ctx.timeSource.id, AttributeKind.TIME, staff)
+    val owner = ElementRef.AttributeRef(ctx.timeSource, AttributeKind.TIME, staff)
     val width = AttributeMetrics.timeWidth(ctx.time)
     when (ctx.time.symbol) {
         TimeSymbol.COMMON -> glyph(Glyph.TimeSigCommon, x, y(Staff.MIDDLE_LINE), owner)

@@ -189,22 +189,26 @@ private fun DrawScope.drawPage(
 }
 
 /**
- * A tie as a filled shape: an outer curve bowing the full height, and an inner one bowing less by the tie's
- * thickness, meeting at the ends so it tapers to a point. Control points 4/3 of the bow away make a cubic curve
- * reach the full bow at its middle.
+ * A tie as a filled shape: an outer curve bowing the full height away from the line between its ends, and an inner
+ * one bowing less by the tie's thickness, meeting at the ends so it tapers to a point. Control points 4/3 of the
+ * bow away from that line make a cubic curve reach the full bow at its middle.
  */
 private fun tiePath(tie: LayoutItem.CurveItem, origin: Offset, s: Float): Path {
     val x1 = origin.x + tie.x1 * s
     val x2 = origin.x + tie.x2 * s
-    val y = origin.y + tie.y * s
+    val y1 = origin.y + tie.y1 * s
+    val y2 = origin.y + tie.y2 * s
     val third = (x2 - x1) / 3
+    // The line between the ends, a third and two thirds along.
+    val yA = y1 + (y2 - y1) / 3
+    val yB = y2 - (y2 - y1) / 3
     val direction = if (tie.height < 0) -1f else 1f
     val outer = tie.height * s * CUBIC_REACH
     val inner = (tie.height - direction * tie.thickness) * s * CUBIC_REACH
     return Path().apply {
-        moveTo(x1, y)
-        cubicTo(x1 + third, y + outer, x2 - third, y + outer, x2, y)
-        cubicTo(x2 - third, y + inner, x1 + third, y + inner, x1, y)
+        moveTo(x1, y1)
+        cubicTo(x1 + third, yA + outer, x2 - third, yB + outer, x2, y2)
+        cubicTo(x2 - third, yB + inner, x1 + third, yA + inner, x1, y1)
         close()
     }
 }

@@ -7,6 +7,7 @@ import org.soscore.model.BeamType
 import org.soscore.model.Beaming
 import org.soscore.model.Clef
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -21,10 +22,13 @@ internal data class Context(
     val clef: Clef,
     val key: KeySignature,
     val time: TimeSignature,
-    /** Measures that last set each attribute, so reminder clefs and keys can be selected. */
-    val clefSource: Measure,
-    val keySource: Measure,
-    val timeSource: Measure,
+    /**
+     * The IDs of the measures that last set each attribute, so reminder clefs and keys can be selected. IDs, not
+     * the measures, so that editing the notes of a measure that sets the clef doesn't change every context after it.
+     */
+    val clefSource: ElementId,
+    val keySource: ElementId,
+    val timeSource: ElementId,
     /** Whether this measure itself changes the attribute. */
     val clefChanged: Boolean,
     val keyChanged: Boolean,
@@ -166,7 +170,7 @@ internal fun resolveContexts(measures: List<Measure>, staff: Int = 0): List<Cont
         }
         Context(
             clef, key, time,
-            clefSrc ?: m, keySrc ?: m, timeSrc ?: m,
+            (clefSrc ?: m).id, (keySrc ?: m).id, (timeSrc ?: m).id,
             clefChanged, keyChanged, timeChanged,
             previousKey,
         )
@@ -193,7 +197,7 @@ internal object MeasurePlanner {
             val only = events.singleOrNull()
             if (only is RestEvent && only.duration.value == NoteValue.WHOLE) {
                 measureRests[staff] = planRest(only)
-                end = maxOf(end, only.duration.ticks)
+                end = maxOf(end, if (only.fullMeasure) fullMeasureTicks(staves, ctx) else only.duration.ticks)
                 return@forEachIndexed
             }
             // Accidentals carry through the measure on their own staff only.
@@ -233,6 +237,19 @@ internal object MeasurePlanner {
             listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
         }
         return MeasurePlan(columns, measureRests, end, beams)
+    }
+
+    /**
+     * How long a full-measure rest lasts in the measure [staves] share: what the other staves hold, in a pickup,
+     * else a full measure in [ctx]'s time. Its whole rest's duration is only how it's drawn.
+     */
+    private fun fullMeasureTicks(staves: List<StaffInput>, ctx: Context): Int {
+        val written = staves.maxOfOrNull { input ->
+            val events = input.measure?.staves?.getOrNull(input.staffInPart)?.events.orEmpty()
+            events.sumOf { if (it is RestEvent && it.fullMeasure) 0 else it.duration.ticks }
+        } ?: 0
+        val pickup = staves.any { it.measure?.pickup == true }
+        return if (pickup && written > 0) written else ctx.time.measureTicks
     }
 
     private fun planNoteEvent(

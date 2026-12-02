@@ -91,24 +91,34 @@ internal fun StaffDrawer.ties(ties: List<Tie>, lineStart: Float, lineEnd: Float)
         val from = heads[tie.from]
         val to = tie.to?.let { heads[it] }
         when {
-            from != null && to != null -> tie(from.right + TieMetrics.GAP, to.left - TieMetrics.GAP, from.y, tie)
+            // Each end at its own note's height: a clef change between them moves the pitch on the staff.
+            from != null && to != null -> tie(from.right + TieMetrics.GAP, from.y, to.left - TieMetrics.GAP, to.y, tie)
 
             from != null -> {
                 val end = if (tie.to == null) from.right + TieMetrics.STUB else lineEnd
-                tie(from.right + TieMetrics.GAP, end, from.y, tie)
+                tie(from.right + TieMetrics.GAP, from.y, end, from.y, tie)
             }
 
-            to != null -> tie(lineStart, to.left - TieMetrics.GAP, to.y, tie)
+            to != null -> tie(lineStart, to.y, to.left - TieMetrics.GAP, to.y, tie)
         }
     }
 }
 
-private fun StaffDrawer.tie(x1: Float, x2: Float, headY: Float, tie: Tie) {
+/** A tie from [x1] to [x2], whose ends are by noteheads centred at [y1] and [y2]. */
+private fun StaffDrawer.tie(x1: Float, y1: Float, x2: Float, y2: Float, tie: Tie) {
     val length = x2 - x1
     if (length <= 0f) return
     val height = (length * TieMetrics.BOW).coerceIn(TieMetrics.MIN_HEIGHT, TieMetrics.MAX_HEIGHT)
-    val y = headY + if (tie.up) -TieMetrics.OFFSET else TieMetrics.OFFSET
-    items += LayoutItem.CurveItem(x1, x2, y, if (tie.up) -height else height, TieMetrics.THICKNESS, tie.from)
+    val offset = if (tie.up) -TieMetrics.OFFSET else TieMetrics.OFFSET
+    items += LayoutItem.CurveItem(
+        x1,
+        y1 + offset,
+        x2,
+        y2 + offset,
+        if (tie.up) -height else height,
+        TieMetrics.THICKNESS,
+        tie.from,
+    )
 }
 
 /** Where a tie continued from the line before starts, before the first note it could reach. */

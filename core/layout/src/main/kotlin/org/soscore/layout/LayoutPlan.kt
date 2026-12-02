@@ -57,11 +57,11 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
     /** Room at the end of measure [i] for a clef change in the next measure, on any staff. */
     fun clefChangesWidth(i: Int): Float = staves.indices.maxOfOrNull { clefChangeWidth(ctx(it, i + 1)) } ?: 0f
 
-    fun naturalWidth(i: Int, firstInSystem: Boolean): Float = Engraving.MEASURE_PAD_LEFT +
-        (if (firstInSystem) 0f else AttributeColumns.changes(0f, contexts(i)).end) +
+    /** Measure [i]'s width at its natural spacing: the same as it's drawn, before the line is justified. */
+    fun naturalWidth(i: Int, firstInSystem: Boolean): Float = MeasureOpening(this, i, 0f, firstInSystem).contentLeft +
         measures[i].eventsWidth +
         clefChangesWidth(i) +
-        barlineRoom(i) +
+        endRoom(i) +
         Engraving.MEASURE_PAD_RIGHT
 
     /**
@@ -76,10 +76,8 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
     /** Whether measure [i] starts a repeat in any part. */
     fun startsRepeat(i: Int): Boolean = parts.any { it.measures.getOrNull(i)?.startRepeat == true }
 
-    /** Room measure [i] needs for its barline and any start-repeat sign, beyond plain barlines. */
-    private fun barlineRoom(i: Int): Float =
-        (parts.mapNotNull { endBarline(it, i) }.maxOfOrNull(Barlines::endRoom) ?: 0f) +
-            if (startsRepeat(i)) Barlines.startRepeatRoom else 0f
+    /** Room measure [i] needs for its end barline, beyond a plain one. */
+    fun endRoom(i: Int): Float = parts.mapNotNull { endBarline(it, i) }.maxOfOrNull(Barlines::endRoom) ?: 0f
 
     /**
      * The usual space above staff [s], from the bottom line of the staff above: less between the staves of one

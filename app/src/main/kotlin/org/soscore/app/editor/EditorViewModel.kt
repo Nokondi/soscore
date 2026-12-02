@@ -2,7 +2,6 @@ package org.soscore.app.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -11,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.soscore.app.files.OpenResult
+import org.soscore.app.files.PickedFile
 import org.soscore.app.files.ScoreOpener
 import org.soscore.app.sample.SampleScore
 import org.soscore.layout.ElementRef
@@ -70,18 +70,22 @@ class EditorViewModel : ViewModel() {
     fun describe(ref: ElementRef): String = describer.describe(ref)
 
     /**
-     * Opens the file named [name], read from [input], off the main thread. The status line says it's opening, then
+     * Opens [file] off the main thread, looking up its name there too. The status line says it's opening, then
      * what was opened or why it couldn't be.
      */
-    fun open(name: String, input: () -> InputStream) {
+    fun open(file: PickedFile) {
         if (_state.value.opening) return
-        _state.update { it.copy(opening = true, status = "Opening $name") }
+        _state.update { it.copy(opening = true, status = "Opening the file") }
         viewModelScope.launch {
-            when (val result = withContext(Dispatchers.IO) { opener.open(name, input) }) {
+            when (val result = withContext(Dispatchers.IO) { opener.open(file) }) {
                 is OpenResult.Opened -> show(result)
 
                 is OpenResult.Failed -> _state.update {
-                    it.copy(opening = false, openError = result, status = "Couldn't open $name. ${result.message}")
+                    it.copy(
+                        opening = false,
+                        openError = result,
+                        status = "Couldn't open ${result.name}. ${result.message}",
+                    )
                 }
             }
         }

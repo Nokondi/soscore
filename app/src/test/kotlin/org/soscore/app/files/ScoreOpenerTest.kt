@@ -52,4 +52,23 @@ class ScoreOpenerTest {
         val failed = assertIs<OpenResult.Failed>(opener.open("gone.mxl") { throw IOException("ENOENT (No such file)") })
         assertEquals("The file couldn't be read. It may have been moved or deleted.", failed.message)
     }
+
+    @Test
+    fun `the name is looked up by the opener, and a provider that fails to give it doesn't stop the file opening`() {
+        var asked = false
+        val named = object : PickedFile {
+            override fun name() = "Etude.musicxml".also { asked = true }
+
+            override fun open() = score(wholeNote).byteInputStream()
+        }
+        assertEquals("Etude.musicxml", assertIs<OpenResult.Opened>(opener.open(named)).name)
+        assertTrue(asked)
+
+        val nameless = object : PickedFile {
+            override fun name(): String = throw SecurityException("Permission Denial")
+
+            override fun open() = score(wholeNote).byteInputStream()
+        }
+        assertEquals("the file", assertIs<OpenResult.Opened>(opener.open(nameless)).name)
+    }
 }

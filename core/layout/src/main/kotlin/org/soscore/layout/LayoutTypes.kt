@@ -116,13 +116,15 @@ sealed interface LayoutItem {
     ) : LayoutItem
 
     /**
-     * A tie: a curve from ([x1], [y]) to ([x2], [y]) that bows [height] away from the notes, upward where
-     * [height] is negative. It is [thickness] thick at its middle, tapering to a point at each end.
+     * A tie: a curve from ([x1], [y1]) to ([x2], [y2]) that bows [height] away from the straight line between
+     * them, upward where [height] is negative. The ends differ in height where a clef change between the notes
+     * moves their pitch on the staff. It is [thickness] thick at its middle, tapering to a point at each end.
      */
     data class CurveItem(
         val x1: Float,
+        val y1: Float,
         val x2: Float,
-        val y: Float,
+        val y2: Float,
         val height: Float,
         val thickness: Float,
         override val owner: ElementRef? = null,

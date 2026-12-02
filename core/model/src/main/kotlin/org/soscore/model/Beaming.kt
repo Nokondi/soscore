@@ -22,7 +22,7 @@ object Beaming {
      */
     fun groups(events: List<Event>, time: TimeSignature, pickup: Boolean = false): List<List<Int>> {
         val total = events.sumOf { it.duration.ticks }
-        val boundaries = boundaries(time)
+        val beats = beatGroups(time)
         var t = if (pickup) (time.measureTicks - total).coerceAtLeast(0) else 0
         val groups = mutableListOf<List<Int>>()
         var run = mutableListOf<Int>()
@@ -34,9 +34,9 @@ object Beaming {
         events.forEachIndexed { i, event ->
             val start = t
             t += event.duration.ticks
-            val group = groupOf(start, boundaries)
+            val group = beats.of(start)
             val beamable = event is NoteEvent && event.duration.value.ticks <= NoteValue.EIGHTH.ticks &&
-                groupOf(t - 1, boundaries) == group
+                beats.of(t - 1) == group
             if (!beamable || group != runGroup) close()
             if (beamable) {
                 run += i
@@ -75,38 +75,38 @@ object Beaming {
     private fun levels(value: NoteValue): Int =
         generateSequence(NoteValue.EIGHTH.ticks) { it / 2 }.takeWhile { it >= value.ticks }.count()
 
-    /** Where each beat group of a measure in [time] ends, in ticks from its start. */
-    private fun boundaries(time: TimeSignature): List<Int> {
-        val unit = NoteValue.WHOLE.ticks / time.beatType
+    /**
+     * The beat groups of a measure in [time]: [count] groups of [first] ticks, then groups of [rest] ticks, going on
+     * past the end of the measure. Worked out from the tick, not listed, so a time signature with a huge number of
+     * beats costs nothing.
+     */
+    private class BeatGroups(val first: Int, val count: Int, val rest: Int) {
+        /** The beat group [tick] falls in. */
+        fun of(tick: Int): Int {
+            val head = first * count
+            return if (tick < head) tick / first else count + (tick - head) / rest
+        }
+    }
+
+    private fun beatGroups(time: TimeSignature): BeatGroups {
         val eighth = NoteValue.EIGHTH.ticks
         val two = 2 * eighth
         val three = EIGHTHS_PER_BEAT_IN_COMPOUND * eighth
-        val lengths: List<Int> = when {
-            time.beatType == EIGHTHS && time.beats % EIGHTHS_PER_BEAT_IN_COMPOUND == 0 ->
-                List(time.beats / EIGHTHS_PER_BEAT_IN_COMPOUND) { three }
+        return when {
+            time.beatType == EIGHTHS && time.beats % EIGHTHS_PER_BEAT_IN_COMPOUND == 0 -> BeatGroups(three, 0, three)
 
-            time.beatType == EIGHTHS && time.beats == FIVE -> listOf(three, two)
+            // 5/8 is 3+2; other odd eighths are twos ending with a three, as 7/8 is 2+2+3.
+            time.beatType == EIGHTHS && time.beats == FIVE -> BeatGroups(three, 1, two)
 
             time.beatType == EIGHTHS && time.beats % 2 == 1 ->
-                List((time.beats / 2 - 1).coerceAtLeast(0)) { two } + three
+                BeatGroups(two, (time.beats / 2 - 1).coerceAtLeast(0), three)
 
-            time.beatType == EIGHTHS -> List(time.beats / 2) { two }
+            time.beatType == EIGHTHS -> BeatGroups(two, 0, two)
 
-            time.beatType > EIGHTHS -> List((time.measureTicks / NoteValue.QUARTER.ticks).coerceAtLeast(1)) {
-                NoteValue.QUARTER.ticks
-            }
+            time.beatType > EIGHTHS -> BeatGroups(NoteValue.QUARTER.ticks, 0, NoteValue.QUARTER.ticks)
 
-            else -> List(time.beats) { unit }
+            else -> (NoteValue.WHOLE.ticks / time.beatType).let { BeatGroups(it, 0, it) }
         }
-        return lengths.runningReduce(Int::plus)
-    }
-
-    /** The beat group [tick] falls in; past the end of the measure, groups go on at the last group's length. */
-    private fun groupOf(tick: Int, boundaries: List<Int>): Int {
-        val inside = boundaries.indexOfFirst { tick < it }
-        if (inside >= 0) return inside
-        val last = boundaries.last() - (boundaries.getOrNull(boundaries.lastIndex - 1) ?: 0)
-        return boundaries.size + (tick - boundaries.last()) / last.coerceAtLeast(1)
     }
 
     /** In 4/4, two beamed beats that are exactly four plain eighths filling half the measure become one group. */

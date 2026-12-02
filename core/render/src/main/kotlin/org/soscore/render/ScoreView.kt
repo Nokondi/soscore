@@ -33,10 +33,13 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -63,7 +66,8 @@ import org.soscore.layout.ScoreLayout
  * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits the width. Callers add their own key
  * handling (such as moving the selection) through [modifier].
  * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
- * order, with its selected state and a click action, and the view supports accessibility scroll actions.
+ * order, with its selected state, a click action, and the custom [actions] for it, and the view supports
+ * accessibility scroll actions.
  * The view scrolls to keep the first selected symbol on screen.
  */
 @Composable
@@ -75,9 +79,14 @@ fun ScoreView(
     selection: Set<ElementRef> = emptySet(),
     colors: ScoreColors = ScoreColors(),
     onTap: (ScoreTap) -> Unit = {},
+    actions: (ElementRef) -> List<ScoreAction> = { emptyList() },
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
+    val graphics = LocalGraphicsContext.current
+    val layers = remember(graphics) { PartLayers(graphics) }
+    DisposableEffect(layers) { onDispose { layers.release() } }
+    val look = remember(selection, colors, paints) { ScoreLook(selection, colors, paints) }
     val currentLayout by rememberUpdatedState(layout)
     val currentOnTap by rememberUpdatedState(onTap)
     var focused by remember { mutableStateOf(false) }
@@ -128,10 +137,10 @@ fun ScoreView(
     ) {
         Canvas(Modifier.fillMaxSize()) {
             if (state.scale == 0f) return@Canvas
-            drawScore(layout, state, selection, colors, paints)
+            drawScore(layout, state, look, layers)
             if (focused && keyboardMode) drawFocusRing(colors)
         }
-        AccessibilityNodes(layout, state, selection, describe, onTap)
+        AccessibilityNodes(layout, state, selection, SymbolText(describe, actions), onTap)
     }
 }
 
@@ -202,7 +211,7 @@ private fun AccessibilityNodes(
     layout: ScoreLayout,
     state: ScoreViewState,
     selection: Set<ElementRef>,
-    describe: (ElementRef) -> String,
+    text: SymbolText,
     onTap: (ScoreTap) -> Unit,
 ) {
     // The nodes are only for assistive technology, and keeping hundreds of them in place costs scrolling
@@ -225,7 +234,7 @@ private fun AccessibilityNodes(
         // coordinates: scrolling moves one node per page rather than every symbol, which keeps it smooth.
         key(pageIndex) {
             Box(Modifier.placeAt { state.toScreen(layout, pageIndex, Rect(0f, 0f, page.width, page.height)) }) {
-                PageNodes(page.hitTargets, pageIndex, state, selection, describe, order, onTap)
+                PageNodes(page.hitTargets, pageIndex, state, selection, text, order, onTap)
             }
         }
     }
@@ -238,7 +247,7 @@ private fun PageNodes(
     pageIndex: Int,
     state: ScoreViewState,
     selection: Set<ElementRef>,
-    describe: (ElementRef) -> String,
+    text: SymbolText,
     order: Map<ElementRef, Int>,
     onTap: (ScoreTap) -> Unit,
 ) {
@@ -247,7 +256,8 @@ private fun PageNodes(
             val tap = ScoreTap(pageIndex, target.bounds.centerX, target.bounds.centerY, target)
             SymbolNode(
                 bounds = { target.bounds.scaled(state.scale) },
-                description = { describe(target.ref) },
+                description = { text.describe(target.ref) },
+                actions = { text.actions(target.ref) },
                 selected = target.ref in selection,
                 order = order[target.ref] ?: Int.MAX_VALUE,
                 // Each staff's run starts with its label, so screen-reader users can jump staff by staff.
@@ -262,6 +272,7 @@ private fun PageNodes(
 private fun SymbolNode(
     bounds: () -> Rect,
     description: () -> String,
+    actions: () -> List<ScoreAction>,
     selected: Boolean,
     order: Int,
     heading: Boolean,
@@ -281,9 +292,18 @@ private fun SymbolNode(
                     onClick()
                     true
                 }
+                customActions = actions().map {
+                    CustomAccessibilityAction(it.label) {
+                        it.perform()
+                        true
+                    }
+                }
             },
     )
 }
+
+/** What a symbol's accessibility node says ([describe]) and offers ([actions]), by its reference. */
+private class SymbolText(val describe: (ElementRef) -> String, val actions: (ElementRef) -> List<ScoreAction>)
 
 /** Sizes and positions this node to [bounds] (in pixels) on every layout pass, without recomposing. */
 private fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->

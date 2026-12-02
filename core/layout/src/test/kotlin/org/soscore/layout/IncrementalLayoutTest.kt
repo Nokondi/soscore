@@ -89,6 +89,34 @@ class IncrementalLayoutTest {
     }
 
     @Test
+    fun `pages and lines an edit doesn't change are the same objects, so the screen can keep what it drew`() {
+        val layouter = ScoreLayouter()
+        var score = LongScore.create(measures = 120)
+        val before = layouter.layout(score)
+        assertTrue(before.pages.size >= 3, "enough pages to tell: ${before.pages.size}")
+        val measureId = score.parts[0].measures[50].id
+        val edited = before.pages.indexOfFirst { page -> page.measureIds().contains(measureId) }
+
+        score = edit(score, 0, 50) { m -> withNote(m) { it.copy(notes = listOf(Note(Pitch(Step.F, 5, 1)))) } }
+        val after = layouter.layout(score)
+        for (i in before.pages.indices) {
+            val same = after.pages[i] === before.pages[i]
+            assertEquals(i != edited, same, "page $i is kept unless the edit is on it")
+        }
+        val newParts = after.pages[edited].parts.count { part -> before.pages[edited].parts.none { it === part } }
+        assertTrue(newParts in 1..2, "on the edited page, only the edited line is new, or two if a break moved")
+
+        score = score.copy(metadata = score.metadata.copy(title = "Renamed"))
+        val renamed = layouter.layout(score)
+        assertTrue(renamed.pages[0] !== after.pages[0], "the title's page is new")
+        assertTrue(renamed.pages.drop(1).zip(after.pages.drop(1)).all { (a, b) -> a === b }, "the other pages are kept")
+        val keptLines = renamed.pages[0].parts.count { part -> after.pages[0].parts.any { it === part } }
+        assertEquals(after.pages[0].systems.size, keptLines, "the title's page keeps its lines of music")
+    }
+
+    private fun PageLayout.measureIds() = systems.flatMap { s -> s.measures.map { it.measureId } }
+
+    @Test
     fun `edits that move things along still match a fresh layout`() {
         val layouter = ScoreLayouter()
         var score = LongScore.create(measures = 100, seed = 2)

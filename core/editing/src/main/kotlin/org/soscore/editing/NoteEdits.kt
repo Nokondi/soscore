@@ -1,0 +1,168 @@
+package org.soscore.editing
+
+import org.soscore.layout.Descriptions
+import org.soscore.layout.ElementRef
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.KeySignature
+import org.soscore.model.NoteEvent
+import org.soscore.model.Pitch
+import org.soscore.model.Score
+
+/**
+ * Edits to the selected notes that change no lengths: moving them up and down, sharpening and flattening, and
+ * tying them to the next note. A selected chord changes as a whole; a selected note of a chord changes alone.
+ * Notes tied together are one sounding note, so they change together, across barlines too.
+ */
+object NoteEdits {
+    /** Up or down a step of the scale, taking the key signature's sharp or flat for the new note. */
+    val stepUp: Edit = PitchEdit("Move up a step", "Moved up a step", { p, key -> p.step(1, key) }, ::tooHigh)
+    val stepDown: Edit = PitchEdit("Move down a step", "Moved down a step", { p, key -> p.step(-1, key) }, ::tooLow)
+
+    /** Up or down an octave, keeping the note's sharp or flat. */
+    val octaveUp: Edit = PitchEdit("Move up an octave", "Moved up an octave", { p, _ -> p.octaves(1) }, ::tooHigh)
+    val octaveDown: Edit =
+        PitchEdit("Move down an octave", "Moved down an octave", { p, _ -> p.octaves(-1) }, ::tooLow)
+
+    /** A semitone up or down, by changing the note's accidental: F to F sharp, F sharp to F double sharp. */
+    val sharpen: Edit = PitchEdit("Sharpen", "Sharpened", { p, _ -> p.altered(1) }) {
+        "${Descriptions.pitch(it)} can't be sharpened further."
+    }
+    val flatten: Edit = PitchEdit("Flatten", "Flattened", { p, _ -> p.altered(-1) }) {
+        "${Descriptions.pitch(it)} can't be flattened further."
+    }
+
+    val addTie: Edit = AddTie
+    val removeTie: Edit = RemoveTie
+
+    /** Removes the selected notes' ties if they all have one, else ties them: what the tie key does. */
+    fun tieOrUntie(score: Score, selection: Set<ElementRef>): Edit {
+        val notes = selectedNotes(score.staffLines(), selection)
+        return if (notes.isNotEmpty() && notes.all { it.tied }) removeTie else addTie
+    }
+
+    /** The edits that can be offered for [selection]: none unless it holds a note. */
+    fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
+        if (selectedNotes(score.staffLines(), selection).isEmpty()) {
+            emptyList()
+        } else {
+            listOf(stepUp, stepDown, octaveUp, octaveDown, sharpen, flatten, tieOrUntie(score, selection))
+        }
+
+    internal const val SELECT_A_NOTE = "Select a note first."
+}
+
+private val NoteAt.tied: Boolean get() = event.notes[index].tiedToNext
+
+/** The notes [selection] picks out: a note, or every note of a chord. */
+private fun selectedNotes(lines: List<StaffLine>, selection: Set<ElementRef>): List<NoteAt> = selection.flatMap { ref ->
+    when (ref) {
+        is ElementRef.NoteRef -> listOfNotNull(lines.note(ref.eventId, ref.noteIndex))
+
+        is ElementRef.EventRef -> lines.note(ref.eventId, 0)
+            ?.let { first -> first.event.notes.indices.map { NoteAt(first.line, first.position, it) } }
+            .orEmpty()
+
+        else -> emptyList()
+    }
+}
+
+private fun Pitch.inRange(): Pitch? = takeIf { octave in Pitch.MIN_OCTAVE..Pitch.MAX_OCTAVE }
+
+private fun Pitch.step(steps: Int, key: KeySignature): Pitch? =
+    Pitch.fromDiatonicIndex(diatonicIndex + steps).let { it.copy(alter = key.alterFor(it.step)) }.inRange()
+
+private fun Pitch.octaves(octaves: Int): Pitch? = copy(octave = octave + octaves).inRange()
+
+private fun Pitch.altered(by: Int): Pitch? =
+    (alter + by).takeIf { it in Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP }?.let { copy(alter = it) }
+
+private fun tooHigh(p: Pitch) = "${Descriptions.pitch(p)} is as high as notes go."
+
+private fun tooLow(p: Pitch) = "${Descriptions.pitch(p)} is as low as notes go."
+
+/**
+ * Changes each selected note's pitch with [change], given the key at the note, or refuses with [limit] if
+ * [change] gives null for one. Every note tied to a changed note gets the same pitch.
+ */
+private class PitchEdit(
+    override val name: String,
+    private val done: String,
+    private val change: (Pitch, KeySignature) -> Pitch?,
+    private val limit: (Pitch) -> String,
+) : Edit {
+    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+        val targets = selectedNotes(score.staffLines(), selection)
+        if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
+        val events = mutableMapOf<ElementId, NoteEvent>()
+        val pitches = mutableMapOf<Pair<ElementId, Int>, Pitch>()
+        for (target in targets) {
+            val key = score.keyAt(target.place.part, target.place.measure)
+            val pitch = change(target.pitch, key) ?: return EditResult.Refused(limit(target.pitch))
+            for (note in tieChain(target)) {
+                events[note.event.id] = note.event
+                pitches[note.event.id to note.index] = pitch
+            }
+        }
+        val changed = events.mapValues { (id, event) ->
+            event.copy(notes = event.notes.mapIndexed { i, n -> pitches[id to i]?.let { n.copy(pitch = it) } ?: n })
+        }
+        // Two notes of a chord can't share a line or space.
+        if (changed.values.any { e -> e.notes.map { it.pitch.diatonicIndex }.distinct().size < e.notes.size }) {
+            return EditResult.Refused("There's already a note there in this chord.")
+        }
+        return EditResult.Done(score.replacingEvents(changed), selection, done)
+    }
+}
+
+/** Ties each selected note to the note of the same pitch in the next event on its staff. */
+private object AddTie : Edit {
+    override val name = "Add tie"
+
+    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+        val targets = selectedNotes(score.staffLines(), selection)
+        if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
+        val untied = targets.filterNot { it.tied }
+        if (untied.isEmpty()) return EditResult.Refused("Already tied to the next note.")
+        val tieable = untied.filter { target ->
+            val next = target.line.events.getOrNull(target.position + 1)?.second as? NoteEvent
+            next?.notes?.any { it.pitch == target.pitch } == true
+        }
+        if (tieable.isEmpty()) return EditResult.Refused(nothingToTieTo(untied.first()))
+        return EditResult.Done(score.withTies(tieable, tied = true), selection, "Tied to the next note")
+    }
+
+    /** Why [note] can't be tied: ties join notes of the same pitch, one straight after the other. */
+    private fun nothingToTieTo(note: NoteAt): String {
+        val next: Event? = note.line.events.getOrNull(note.position + 1)?.second
+        return if (next is NoteEvent) {
+            "Nothing to tie to: the next note isn't ${Descriptions.pitch(note.pitch)}."
+        } else {
+            "Nothing to tie to: there's no note straight after this one."
+        }
+    }
+}
+
+/** Removes the tie from each selected note to the next. */
+private object RemoveTie : Edit {
+    override val name = "Remove tie"
+
+    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+        val targets = selectedNotes(score.staffLines(), selection)
+        if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
+        val tied = targets.filter { it.tied }
+        if (tied.isEmpty()) return EditResult.Refused("Not tied to the next note.")
+        return EditResult.Done(score.withTies(tied, tied = false), selection, "Tie removed")
+    }
+}
+
+/** This score with [notes] tied to the next note, or not. */
+private fun Score.withTies(notes: List<NoteAt>, tied: Boolean): Score {
+    val byEvent = notes.groupBy { it.event.id }
+    val changed = byEvent.mapValues { (_, ns) ->
+        val event = ns.first().event
+        val indices = ns.map { it.index }.toSet()
+        event.copy(notes = event.notes.mapIndexed { i, n -> if (i in indices) n.copy(tiedToNext = tied) else n })
+    }
+    return replacingEvents(changed)
+}

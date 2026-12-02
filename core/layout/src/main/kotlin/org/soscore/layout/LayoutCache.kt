@@ -49,6 +49,50 @@ internal class PlanCache {
 }
 
 /**
+ * The pages the last layout made, reused for a page with the same placed lines of music and text again. An edit
+ * usually changes one page, and an unchanged page staying the same object lets the screen keep what it drew of it.
+ */
+internal class PageCache {
+    private var previous = HashMap<List<Any?>, PageLayout>()
+    private var current = HashMap<List<Any?>, PageLayout>()
+
+    /**
+     * A page of [options]'s size holding [systems], placed, with any text [above] and [below] them, such as the title
+     * and copyright. Its symbols are in that order, which is the order screen readers read them in.
+     */
+    fun page(
+        options: LayoutOptions,
+        systems: List<DrawnSystem>,
+        above: Drawn? = null,
+        below: Drawn? = null,
+    ): PageLayout {
+        val key = listOf(options.pageWidth, options.pageHeight, systems.map(::Same), above?.items, below?.items)
+        val page = current[key] ?: previous[key] ?: run {
+            val parts = listOfNotNull(above?.part) + systems.map { it.part } + listOfNotNull(below?.part)
+            PageLayout(
+                options.pageWidth,
+                options.pageHeight,
+                parts.flatMap { it.items },
+                parts.flatMap { it.hitTargets },
+                systems.map { it.layout },
+                parts,
+            )
+        }
+        current[key] = page
+        return page
+    }
+
+    fun start() {
+        current = HashMap()
+    }
+
+    fun finish() {
+        previous = current
+        current = HashMap()
+    }
+}
+
+/**
  * Everything the drawing of line [sys] depends on: its measures and the ones either side of it (ties run in from
  * the measure before and out to the one after, and a clef change in the one after is warned of at the end of the
  * line), the clef, key and time on each staff, the barlines, and the part names.
@@ -81,6 +125,32 @@ internal class SystemCache {
     fun start() {
         current = HashMap()
         drawn = 0
+    }
+
+    fun finish() {
+        previous = current
+        current = HashMap()
+    }
+}
+
+/**
+ * The lines of music the last layout placed on its pages, reused for a line placed at the same height again: most
+ * lines don't move when one is edited, and moving one copies everything on it.
+ */
+internal class PlacedCache {
+    private var previous = HashMap<Pair<Same, Float>, DrawnSystem>()
+    private var current = HashMap<Pair<Same, Float>, DrawnSystem>()
+
+    /** [system] moved down to [top]. */
+    fun place(system: DrawnSystem, top: Float): DrawnSystem {
+        val key = Same(system) to top
+        val placed = current[key] ?: previous[key] ?: system.movedDown(top)
+        current[key] = placed
+        return placed
+    }
+
+    fun start() {
+        current = HashMap()
     }
 
     fun finish() {

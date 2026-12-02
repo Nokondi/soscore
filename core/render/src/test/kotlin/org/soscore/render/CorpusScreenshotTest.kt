@@ -89,4 +89,4 @@ class CorpusScreenshotTest(private val name: String) {
 }
 
 /** The Android version the screenshots are drawn with. Changing it can change how text is drawn. */
-private const val ROBOLECTRIC_SDK = 36
+internal const val ROBOLECTRIC_SDK = 36

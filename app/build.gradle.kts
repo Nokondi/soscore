@@ -39,6 +39,7 @@ dependencies {
     implementation(project(":core:layout"))
     implementation(project(":core:render"))
     implementation(project(":core:musicxml"))
+    implementation(project(":core:editing"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

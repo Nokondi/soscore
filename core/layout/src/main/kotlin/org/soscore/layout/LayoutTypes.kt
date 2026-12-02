@@ -150,6 +150,9 @@ enum class TextStyle { PLAIN, ITALIC, BOLD }
 /** A tappable area. */
 data class HitTarget(val ref: ElementRef, val bounds: Rect)
 
+/** Some of a page's symbols, such as one line of music: what's drawn and what can be tapped. */
+data class PagePart(val items: List<LayoutItem>, val hitTargets: List<HitTarget>)
+
 /** Where a measure sits on the page, for mapping taps to musical positions. */
 data class MeasureSlot(val measureId: ElementId, val left: Float, val right: Float)
 
@@ -181,6 +184,12 @@ data class PageLayout(
     val items: List<LayoutItem>,
     val hitTargets: List<HitTarget>,
     val systems: List<SystemLayout>,
+    /**
+     * The page's symbols in the groups that change together: the title, each line of music, and the copyright,
+     * which between them hold [items] and [hitTargets], in order. A line an edit didn't change keeps its part as
+     * the same object, so the screen can keep what it drew of it.
+     */
+    val parts: List<PagePart> = listOf(PagePart(items, hitTargets)),
 ) {
     /**
      * The target tapped at (x, y). Each target's tap area is its bounds grown to at least [minTargetSize] staff

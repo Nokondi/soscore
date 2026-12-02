@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -29,6 +30,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -42,7 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
+import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreView
 import org.soscore.render.ScoreViewState
 import org.soscore.render.rememberScoreViewState
@@ -55,6 +59,12 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val scoreFocus = remember { FocusRequester() }
     val openFile = rememberOpenFile(viewModel::open)
 
+    // The same actions every time, so the top bar is redrawn only when what it shows changes.
+    val layout by rememberUpdatedState(state.layout)
+    val topBarActions = remember(viewModel, viewState, openFile) {
+        TopBarActions.of(viewModel, viewState, openFile) { layout }
+    }
+
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
     // A newly opened score starts fitted to the screen, at its first page.
@@ -62,12 +72,15 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
 
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { event -> handleScreenKey(event, state, viewModel, openFile) },
-        topBar = { EditorTopBar(state, viewState, openFile, viewModel::setMode) },
+        topBar = { EditorTopBar(TopBarState.of(state), topBarActions) },
         bottomBar = {
             StatusLine(
                 state.status.ifEmpty {
                     when (state.mode) {
-                        EditMode.EDIT -> "Edit mode: tap a symbol, or use the arrow keys, to select it"
+                        EditMode.EDIT ->
+                            "Edit mode: tap a symbol, or use the arrow keys, to select it. " +
+                                "Control slash lists the keyboard shortcuts."
+
                         EditMode.ADD -> EditorViewModel.ADD_COMING
                     }
                 },
@@ -85,6 +98,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                 state = viewState,
                 selection = state.selection,
                 onTap = viewModel::onTap,
+                actions = viewModel.editing::actionsFor,
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(scoreFocus)
@@ -96,29 +110,75 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     }
     if (state.warningDetails) WarningDetails(state.warnings, viewModel.notices::hideDetails)
     state.openError?.let { OpenErrorDialog(it, viewModel.notices::dismissError) }
+    if (state.shortcuts) ShortcutsDialog(viewModel.notices::hideShortcuts)
+}
+
+/** What the top bar's buttons do. */
+private class TopBarActions(
+    val open: () -> Unit,
+    val undo: () -> Unit,
+    val redo: () -> Unit,
+    val setMode: (EditMode) -> Unit,
+    val shortcuts: () -> Unit,
+    val zoomIn: () -> Unit,
+    val zoomOut: () -> Unit,
+    val fitWidth: () -> Unit,
+) {
+    companion object {
+        /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
+        fun of(viewModel: EditorViewModel, viewState: ScoreViewState, open: () -> Unit, layout: () -> ScoreLayout) =
+            TopBarActions(
+                open = open,
+                undo = viewModel.editing::undo,
+                redo = viewModel.editing::redo,
+                setMode = viewModel::setMode,
+                shortcuts = viewModel.notices::showShortcuts,
+                zoomIn = viewState::zoomIn,
+                zoomOut = viewState::zoomOut,
+                fitWidth = { viewState.fitWidth(layout()) },
+            )
+    }
+}
+
+/** What the top bar shows, so it's redrawn only when that changes, not on every selection or status change. */
+private data class TopBarState(
+    val title: String,
+    val opening: Boolean,
+    val undoName: String?,
+    val redoName: String?,
+    val mode: EditMode,
+) {
+    companion object {
+        fun of(state: EditorUiState) =
+            TopBarState(state.title, state.opening, state.undoName, state.redoName, state.mode)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditorTopBar(
-    state: EditorUiState,
-    viewState: ScoreViewState,
-    openFile: () -> Unit,
-    onModeChange: (EditMode) -> Unit,
-) {
+private fun EditorTopBar(state: TopBarState, actions: TopBarActions) {
     TopAppBar(
         title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         actions = {
-            TextButton(onClick = openFile, enabled = !state.opening) { Text("Open") }
-            ModeToggle(state.mode, onModeChange)
-            TextSymbolButton("−", "Zoom out", viewState::zoomOut)
-            TextSymbolButton("+", "Zoom in", viewState::zoomIn)
-            TextButton(onClick = { viewState.fitWidth(state.layout) }) { Text("Fit width") }
+            TextButton(onClick = actions.open, enabled = !state.opening) { Text("Open") }
+            // Named with the edit they'd undo or redo, so screen-reader users know what will change.
+            val undo = state.undoName?.let { "Undo ${it.lowercase()}" } ?: "Undo"
+            TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)
+            val redo = state.redoName?.let { "Redo ${it.lowercase()}" } ?: "Redo"
+            TextSymbolButton("↷", redo, actions.redo, enabled = state.redoName != null)
+            ModeToggle(state.mode, actions.setMode)
+            TextSymbolButton("−", "Zoom out", actions.zoomOut)
+            TextSymbolButton("+", "Zoom in", actions.zoomIn)
+            TextButton(onClick = actions.fitWidth) { Text("Fit width") }
+            TextButton(onClick = actions.shortcuts) { Text("Shortcuts") }
         },
     )
 }
 
-/** Screen-wide shortcuts, wherever focus is: Control E switches mode, Control O opens a file. */
+/**
+ * Screen-wide shortcuts, wherever focus is: Control E switches mode, Control Z and Y undo and redo, Control O
+ * opens a file, and Control slash lists the shortcuts.
+ */
 private fun handleScreenKey(
     event: KeyEvent,
     state: EditorUiState,
@@ -128,7 +188,11 @@ private fun handleScreenKey(
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
     when {
         event.key == Key.E -> viewModel.toggleMode()
+        event.key == Key.Z && event.isShiftPressed -> viewModel.editing.redo()
+        event.key == Key.Z -> viewModel.editing.undo()
+        event.key == Key.Y -> viewModel.editing.redo()
         event.key == Key.O && !state.opening -> openFile()
+        event.key == Key.Slash -> viewModel.notices.showShortcuts()
         else -> return false
     }
     return true
@@ -155,28 +219,73 @@ private fun StatusLine(status: String) {
 }
 
 /** Keys handled while the score has focus. Returns whether the key was used. */
-private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
-    if (event.isCtrlPressed || event.isAltPressed) return false
+private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean =
+    !event.isAltPressed && (handleSelectionKey(event, state, viewModel) || handleEditKey(event, state, viewModel))
+
+/** Arrow keys, Home and End move the selection through the score in reading order; Escape clears it. */
+private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
+    if (event.isCtrlPressed) return false
     val navigation = event.key in setOf(Key.DirectionLeft, Key.DirectionRight, Key.MoveHome, Key.MoveEnd)
     if (navigation && state.mode != EditMode.EDIT) {
-        viewModel.explainNeedsEditMode()
+        viewModel.explainNeedsEditMode("Moving between symbols")
         return true
     }
     when {
-        event.key == Key.DirectionRight -> viewModel.selectRelative(1)
-        event.key == Key.DirectionLeft -> viewModel.selectRelative(-1)
-        event.key == Key.MoveHome -> viewModel.selectFirst()
-        event.key == Key.MoveEnd -> viewModel.selectLast()
-        event.key == Key.Escape && state.selection.isNotEmpty() -> viewModel.clearSelection()
+        event.key == Key.DirectionRight -> viewModel.selector.move(1)
+        event.key == Key.DirectionLeft -> viewModel.selector.move(-1)
+        event.key == Key.MoveHome -> viewModel.selector.first()
+        event.key == Key.MoveEnd -> viewModel.selector.last()
+        event.key == Key.Escape && state.selection.isNotEmpty() -> viewModel.selector.clear()
         else -> return false
     }
     return true
 }
 
+/**
+ * The edit, if any, for [event]: up and down arrows move the selected notes a step, or an octave with Control;
+ * plus and minus sharpen and flatten them; T ties them to the next note or removes the tie.
+ */
+private fun editFor(event: KeyEvent, editing: EditorViewModel.Editing): (() -> Unit)? {
+    val ctrl = event.isCtrlPressed
+    // Control with plus and minus zooms, so these edits take them without it.
+    val plus = event.key == Key.Plus || event.key == Key.NumPadAdd || (event.key == Key.Equals && event.isShiftPressed)
+    val minus = event.key == Key.Minus || event.key == Key.NumPadSubtract
+    return when {
+        event.key == Key.DirectionUp -> {
+            { editing.edit(if (ctrl) NoteEdits.octaveUp else NoteEdits.stepUp) }
+        }
+
+        event.key == Key.DirectionDown -> {
+            { editing.edit(if (ctrl) NoteEdits.octaveDown else NoteEdits.stepDown) }
+        }
+
+        ctrl -> null
+
+        plus -> {
+            { editing.edit(NoteEdits.sharpen) }
+        }
+
+        minus -> {
+            { editing.edit(NoteEdits.flatten) }
+        }
+
+        event.key == Key.T -> editing::tieOrUntie
+
+        else -> null
+    }
+}
+
+/** The edit keys ([editFor]), in Edit mode. */
+private fun handleEditKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
+    val edit = editFor(event, viewModel.editing) ?: return false
+    if (state.mode == EditMode.EDIT) edit() else viewModel.explainNeedsEditMode("Changing notes")
+    return true
+}
+
 /** A compact button showing a symbol, with a spoken name for screen readers. */
 @Composable
-private fun TextSymbolButton(symbol: String, name: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = name }) {
+private fun TextSymbolButton(symbol: String, name: String, onClick: () -> Unit, enabled: Boolean = true) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = name }) {
         Text(symbol, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics {})
     }
 }

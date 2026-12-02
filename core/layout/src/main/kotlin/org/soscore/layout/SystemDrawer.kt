@@ -22,6 +22,9 @@ internal class DrawnSystem(
     /** From the top line of the first staff to the bottom line of the last. */
     val stavesHeight: Float get() = layout.bottom - layout.top
 
+    /** This line's symbols, as part of a page: the same object for as long as this line is used. */
+    val part: PagePart by lazy { PagePart(items, hits) }
+
     /** This line moved down by [dy]. Its outline stays where it was drawn. */
     fun movedDown(dy: Float): DrawnSystem = DrawnSystem(
         items.map { it.movedDown(dy) },

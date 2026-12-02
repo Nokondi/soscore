@@ -35,7 +35,9 @@ internal object TextMetrics {
 }
 
 /** Items and tap targets drawn together, in reading order. */
-internal class Drawn(val items: List<LayoutItem>, val hits: List<HitTarget>)
+internal class Drawn(val items: List<LayoutItem>, val hits: List<HitTarget>) {
+    val part: PagePart get() = PagePart(items, hits)
+}
 
 /**
  * The first page's text from the score's details, placed by [TitleBlock]: title, subtitle, composer and lyricist

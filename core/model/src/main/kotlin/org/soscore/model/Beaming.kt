@@ -71,6 +71,16 @@ object Beaming {
         }
     }
 
+    /**
+     * The beat group of a measure in [time] that [tick] falls in, as the ticks it starts and ends at: the same groups
+     * that beams keep within, and that rests are written to show.
+     */
+    fun beatGroup(time: TimeSignature, tick: Int): IntRange {
+        val groups = beatGroups(time)
+        val group = groups.of(tick)
+        return groups.start(group) until groups.start(group + 1)
+    }
+
     /** How many beams a note of [value] has: one for an eighth, and one more for each halving after it. */
     private fun levels(value: NoteValue): Int =
         generateSequence(NoteValue.EIGHTH.ticks) { it / 2 }.takeWhile { it >= value.ticks }.count()
@@ -86,6 +96,9 @@ object Beaming {
             val head = first * count
             return if (tick < head) tick / first else count + (tick - head) / rest
         }
+
+        /** The tick beat group [group] starts at. */
+        fun start(group: Int): Int = if (group <= count) group * first else first * count + (group - count) * rest
     }
 
     private fun beatGroups(time: TimeSignature): BeatGroups {

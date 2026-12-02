@@ -1,0 +1,248 @@
+package org.soscore.editing
+
+import org.soscore.model.Barline
+import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.IdSource
+import org.soscore.model.Measure
+import org.soscore.model.NoteEvent
+import org.soscore.model.Part
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.StaffMeasure
+import org.soscore.model.TimeSignature
+
+/** Some of one staff's music, in time order, as it's poured back into measures: an event, or silence. */
+internal sealed interface Piece {
+    val ticks: Int
+}
+
+/**
+ * An event, kept as it is where it fits in a measure. One that crosses a barline is split, a note into notes tied
+ * over it; a note whose length isn't one duration is written as notes tied together.
+ */
+internal class Fixed(val event: Event, override val ticks: Int = event.duration.ticks) : Piece
+
+/** Silence, written as rests that show the beats where it lands. Its first rest takes [id], if there is one. */
+internal class Gap(override val ticks: Int, val id: ElementId? = null) : Piece
+
+internal val Piece.isRest: Boolean get() = this is Gap || (this as Fixed).event is RestEvent
+
+/** A length that can't be written with soscore's note values: only imported double dots leave one. */
+internal class UnwritableLength : Exception("That length can't be written with the note values soscore has.")
+
+/** What [rebalanced] did: the new score, how far later music moved along, the measures added, events split. */
+internal class Rebalanced(val score: Score, val moved: Int, val added: Int, val split: Set<ElementId>)
+
+/** The music of staff [staff] of part [part], from measure [from] up to [until], as pieces as long as they last. */
+internal fun Score.pieces(part: Int, staff: Int, from: Int, until: Int = parts[part].measures.size): List<Piece> {
+    val measures = parts[part].measures
+    return (from until until).flatMap { m ->
+        measures[m].staves[staff].events.map { Fixed(it, lengthOf(it, part, m, staff)) }
+    }
+}
+
+/** How long [event] lasts in measure [measure]: a measure rest lasts the measure. */
+private fun Score.lengthOf(event: Event, part: Int, measure: Int, staff: Int): Int =
+    if (event is RestEvent && event.fullMeasure) capacity(part, measure, staff) else event.duration.ticks
+
+/**
+ * This score with staff [staff] of part [part] holding [pieces] from measure [from] up to [until], by default the
+ * end. If [until] is before the end, [pieces] must fill those measures exactly. Measures keep their
+ * lengths: a pickup stays a pickup, and an imported measure that's too short or too long stays so. Music that no
+ * longer fits moves along into the measures after, and the rests at the very end make room for it before new
+ * measures are added, with rests in every other staff. Measures that come out the same stay the same objects.
+ *
+ * @throws UnwritableLength if some of the music can't be written with soscore's note values.
+ */
+internal fun Score.rebalanced(
+    part: Int,
+    staff: Int,
+    from: Int,
+    pieces: List<Piece>,
+    ids: IdSource,
+    until: Int = parts[part].measures.size,
+): Rebalanced {
+    val measures = parts[part].measures
+    val caps = (from until until).map { capacity(part, it, staff) }
+    require(until == measures.size || pieces.sumOf { it.ticks } == caps.sum()) { "the pieces must fill the measures" }
+    val pour = Pour(ids)
+    val queue = ArrayDeque(trimmed(pieces, caps.sum()))
+    val poured = caps.mapIndexed { i, cap ->
+        val m = from + i
+        val time = timeAt(part, m)
+        pour.measure(queue, cap, time, offset = if (measures[m].pickup) time.measureTicks - cap else 0)
+    }
+    val lastTime = timeAt(part, measures.lastIndex)
+    val extra = buildList { while (queue.isNotEmpty()) add(pour.measure(queue, lastTime.measureTicks, lastTime, 0)) }
+
+    val newParts = parts.mapIndexed { p, original ->
+        val edited = if (p != part) {
+            original
+        } else {
+            original.copy(
+                measures = measures.mapIndexed { m, measure ->
+                    val events = poured.getOrNull(m - from)
+                    if (events == null || events == measure.staves[staff].events) {
+                        measure
+                    } else {
+                        measure.withEvents(events, staff)
+                    }
+                },
+            )
+        }
+        val grown = edited.withMeasuresAdded(extra.size, ids)
+        if (p == part) grown.withStaffEvents(measures.size, staff, extra) else grown
+    }
+    val moved = (pieces.sumOf { it.ticks } - caps.sum()).coerceAtLeast(0)
+    return Rebalanced(copy(parts = newParts), moved, extra.size, pour.split)
+}
+
+/** [pieces] with rests taken off the end until they fit in [room], if they're longer: the end's silence gives way. */
+private fun trimmed(pieces: List<Piece>, room: Int): List<Piece> {
+    var excess = pieces.sumOf { it.ticks } - room
+    if (excess <= 0) return pieces
+    val out = pieces.toMutableList()
+    while (excess > 0 && out.isNotEmpty() && out.last().isRest) {
+        val last = out.removeAt(out.lastIndex)
+        if (last.ticks > excess) out += Gap(last.ticks - excess, (last as? Gap)?.id ?: (last as Fixed).event.id)
+        excess -= last.ticks
+    }
+    return out
+}
+
+/**
+ * This part with [count] measures added at the end, each a measure rest on every staff. The last takes over a final
+ * barline.
+ */
+private fun Part.withMeasuresAdded(count: Int, ids: IdSource): Part {
+    if (count == 0) return this
+    val last = measures.last()
+    val final = last.endBarline == Barline.FINAL
+    val added = List(count) { i ->
+        Measure(
+            ids.next(),
+            List(staves) { StaffMeasure(listOf(RestEvent(ids.next(), Duration.WHOLE, fullMeasure = true))) },
+            endBarline = if (final && i == count - 1) Barline.FINAL else Barline.REGULAR,
+        )
+    }
+    val before = if (final) last.copy(endBarline = Barline.REGULAR) else last
+    return copy(measures = measures.dropLast(1) + before + added)
+}
+
+/** This part with staff [staff] of the measures from [start] on holding [events], one list per measure. */
+private fun Part.withStaffEvents(start: Int, staff: Int, events: List<List<Event>>): Part = copy(
+    measures = measures.mapIndexed { m, measure ->
+        events.getOrNull(m - start)?.let { measure.withEvents(it, staff) } ?: measure
+    },
+)
+
+/** Pours pieces into measures one at a time, taking new IDs from [ids], and notes which events it split. */
+private class Pour(private val ids: IdSource) {
+    val split = mutableSetOf<ElementId>()
+
+    /**
+     * Takes from [queue] the music for a measure [cap] ticks long in [time], whose beats are counted from [offset]
+     * ticks before its start (a pickup's), splitting what crosses its end and leaving the rest in [queue].
+     */
+    fun measure(queue: ArrayDeque<Piece>, cap: Int, time: TimeSignature, offset: Int): List<Event> {
+        val out = mutableListOf<Event>()
+        var pos = 0
+        var gapStart = -1
+        var gapId: ElementId? = null
+        fun flushGap() {
+            if (gapStart < 0) return
+            out +=
+                rests(
+                    gapStart,
+                    pos,
+                    cap,
+                    time,
+                    offset,
+                    gapId,
+                    wholeMeasure =
+                        gapStart == 0 && pos == cap && out.isEmpty(),
+                )
+            gapStart = -1
+            gapId = null
+        }
+        while (pos < cap && queue.isNotEmpty()) {
+            var piece = queue.removeFirst()
+            if (piece.ticks > cap - pos) {
+                val (head, tail) = split(piece, cap - pos)
+                queue.addFirst(tail)
+                piece = head
+            }
+            val placed = placed(piece, pos, cap)
+            if (placed == null) {
+                if (gapStart < 0) {
+                    gapStart = pos
+                    gapId = (piece as? Gap)?.id ?: (piece as? Fixed)?.event?.id
+                }
+            } else {
+                flushGap()
+                out += placed
+            }
+            pos += piece.ticks
+        }
+        if (pos < cap && gapStart < 0) gapStart = pos
+        pos = cap
+        flushGap()
+        return out
+    }
+
+    /** [piece] as the events it's written as at [pos] in a measure [cap] long, or null if it's silence to fill. */
+    private fun placed(piece: Piece, pos: Int, cap: Int): List<Event>? {
+        if (piece !is Fixed) return null
+        val event = piece.event
+        return when {
+            event is RestEvent && event.fullMeasure -> if (pos == 0 && piece.ticks == cap) listOf(event) else null
+            event.duration.ticks == piece.ticks -> listOf(event)
+            event is RestEvent -> null
+            else -> tiedNotes(event as NoteEvent, piece.ticks)
+        }
+    }
+
+    /** [event] written [ticks] long as notes tied together, the first keeping its ID, the last its ties. */
+    private fun tiedNotes(event: NoteEvent, ticks: Int): List<Event> {
+        val durations = Lengths.tied(ticks) ?: throw UnwritableLength()
+        return durations.mapIndexed { i, d ->
+            val last = i == durations.lastIndex
+            NoteEvent(
+                if (i == 0) event.id else ids.next(),
+                if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
+                d,
+            )
+        }
+    }
+
+    /** [piece] split [at] ticks in: a note into two tied notes, silence into two silences. */
+    private fun split(piece: Piece, at: Int): Pair<Piece, Piece> {
+        val event = (piece as? Fixed)?.event
+        if (event !is NoteEvent) {
+            val id = (piece as? Gap)?.id ?: event?.id
+            return Gap(at, id) to Gap(piece.ticks - at)
+        }
+        split += event.id
+        val head = event.copy(notes = event.notes.map { it.copy(tiedToNext = true) })
+        return Fixed(head, at) to Fixed(event.copy(id = ids.next()), piece.ticks - at)
+    }
+
+    /** Rests from [start] to [end] of a measure: one measure rest if they fill a whole measure on their own. */
+    private fun rests(
+        start: Int,
+        end: Int,
+        cap: Int,
+        time: TimeSignature,
+        offset: Int,
+        id: ElementId?,
+        wholeMeasure: Boolean,
+    ): List<Event> {
+        if (wholeMeasure && offset == 0 && cap == time.measureTicks) {
+            return listOf(RestEvent(id ?: ids.next(), Duration.WHOLE, fullMeasure = true))
+        }
+        val durations = Lengths.rests(start + offset, end + offset, time) ?: throw UnwritableLength()
+        return durations.mapIndexed { i, d -> RestEvent(if (i == 0 && id != null) id else ids.next(), d) }
+    }
+}

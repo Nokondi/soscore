@@ -52,12 +52,24 @@ internal val SHORTCUTS = listOf(
         ),
     ),
     ShortcutGroup(
-        "Changing the selected notes, in Edit mode",
+        "Changing the selected notes and rests, in Edit mode",
         listOf(
             Shortcut("↑ and ↓", "Up and down arrows", "Move up or down a step, in the key"),
             Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move up or down an octave"),
             Shortcut("+ and −", "Plus and minus", "Sharpen and flatten"),
             Shortcut("T", "T", "Add or remove a tie to the next note"),
+            Shortcut(
+                "2 to 7",
+                "2 to 7",
+                "Change the length: 2 thirty-second, 3 sixteenth, 4 eighth, 5 quarter, 6 half, 7 whole",
+            ),
+            Shortcut(".", "Period", "Add or remove a dot"),
+            Shortcut(
+                "Delete or Backspace",
+                "Delete or Backspace",
+                "Turn a note into a rest, or take it out of its chord",
+            ),
+            Shortcut("A to G", "A to G", "Turn a rest into that note, or change a note to it"),
         ),
     ),
 )

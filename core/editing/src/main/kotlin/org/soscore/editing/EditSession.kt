@@ -2,6 +2,7 @@ package org.soscore.editing
 
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
+import org.soscore.model.IdSource
 import org.soscore.model.Score
 
 /**
@@ -9,10 +10,10 @@ import org.soscore.model.Score
  *
  * Each edit is kept as the score and selection before and after it, so undo and redo put back exactly what was
  * there, the selection included. The scores share everything an edit didn't change, so a long history is cheap.
- * Every method returns what to tell the user, in words, for the status line and screen readers. A session isn't
- * thread-safe: use it from one thread at a time.
+ * Elements edits add take their IDs from [ids]. Every method returns what to tell the user, in words, for the
+ * status line and screen readers. A session isn't thread-safe: use it from one thread at a time.
  */
-class EditSession(score: Score, private val limit: Int = HISTORY) {
+class EditSession(score: Score, private val limit: Int = HISTORY, private val ids: IdSource = IdSource.RANDOM) {
     /** A score and what's selected in it. */
     private data class Snapshot(val score: Score, val selection: Set<ElementRef>)
 
@@ -43,7 +44,7 @@ class EditSession(score: Score, private val limit: Int = HISTORY) {
     }
 
     /** Makes [edit] to the selection. Says what was done, and what's selected now, or why nothing changed. */
-    fun perform(edit: Edit): String = when (val result = edit.apply(current.score, current.selection)) {
+    fun perform(edit: Edit): String = when (val result = edit.apply(current.score, current.selection, ids)) {
         is EditResult.Refused -> result.reason
 
         is EditResult.Done -> {

@@ -4,10 +4,13 @@ import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.model.ElementId
 import org.soscore.model.Event
+import org.soscore.model.IdSource
 import org.soscore.model.KeySignature
 import org.soscore.model.NoteEvent
 import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Step
 
 /**
  * Edits to the selected notes that change no lengths: moving them up and down, sharpening and flattening, and
@@ -49,7 +52,41 @@ object NoteEdits {
             listOf(stepUp, stepDown, octaveUp, octaveDown, sharpen, flatten, tieOrUntie(score, selection))
         }
 
+    /**
+     * What letter key [step] does: turns the selected rests into that note, or changes the selected notes to it, in
+     * the octave nearest, with the key signature's sharp or flat.
+     */
+    fun letter(step: Step): Edit = LetterEdit(step)
+
     internal const val SELECT_A_NOTE = "Select a note first."
+}
+
+/** See [NoteEdits.letter]. */
+private class LetterEdit(private val step: Step) : Edit {
+    override val name = "Change to $step"
+
+    private val toLetter =
+        PitchEdit(name, "Changed to $step", { p, key -> nearest(step, p).copy(alter = key.alterFor(step)) }) {
+            "${Descriptions.pitch(it)} can't change to $step."
+        }
+
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+        val events = selectedEvents(score.staffLines(), selection)
+        val rests = events.isNotEmpty() && events.all { it.event is RestEvent }
+        return if (rests) {
+            LengthEdits.toNote(
+                step,
+            ).apply(score, selection, ids)
+        } else {
+            toLetter.apply(score, selection, ids)
+        }
+    }
+}
+
+/** Every edit that can be offered for a selection, as accessibility actions: the note edits, then the lengths. */
+object Edits {
+    fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
+        NoteEdits.available(score, selection) + LengthEdits.available(score, selection)
 }
 
 private val NoteAt.tied: Boolean get() = event.notes[index].tiedToNext
@@ -91,7 +128,7 @@ private class PitchEdit(
     private val change: (Pitch, KeySignature) -> Pitch?,
     private val limit: (Pitch) -> String,
 ) : Edit {
-    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
         val targets = selectedNotes(score.staffLines(), selection)
         if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
         val events = mutableMapOf<ElementId, NoteEvent>()
@@ -119,7 +156,7 @@ private class PitchEdit(
 private object AddTie : Edit {
     override val name = "Add tie"
 
-    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
         val targets = selectedNotes(score.staffLines(), selection)
         if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
         val untied = targets.filterNot { it.tied }
@@ -147,7 +184,7 @@ private object AddTie : Edit {
 private object RemoveTie : Edit {
     override val name = "Remove tie"
 
-    override fun apply(score: Score, selection: Set<ElementRef>): EditResult {
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
         val targets = selectedNotes(score.staffLines(), selection)
         if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
         val tied = targets.filter { it.tied }

@@ -15,7 +15,7 @@ import org.soscore.app.files.ScoreOpener
 import org.soscore.app.sample.SampleScore
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
-import org.soscore.editing.NoteEdits
+import org.soscore.editing.Edits
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
@@ -103,8 +103,11 @@ class EditorViewModel : ViewModel() {
         /** Makes [edit] to the selection, and says what was done, or why it couldn't be. */
         fun edit(edit: Edit) = run { it.perform(edit) }
 
-        /** Ties the selected notes to the next, or removes their ties if they all have one. */
-        fun tieOrUntie() = run { it.perform(NoteEdits.tieOrUntie(it.score, it.selection)) }
+        /**
+         * Makes the edit [choice] picks from the score and selection as they are when it's made, after any edits
+         * still being made: tie or untie, for one.
+         */
+        fun chosen(choice: (Score, Set<ElementRef>) -> Edit) = run { it.perform(choice(it.score, it.selection)) }
 
         fun undo() = run { it.undo() }
 
@@ -116,7 +119,7 @@ class EditorViewModel : ViewModel() {
          */
         fun actionsFor(ref: ElementRef): List<ScoreAction> {
             if (_state.value.mode != EditMode.EDIT) return emptyList()
-            return NoteEdits.available(_state.value.score, setOf(ref)).map { action ->
+            return Edits.available(_state.value.score, setOf(ref)).map { action ->
                 ScoreAction(action.name) {
                     update { it.copy(selection = setOf(ref)) }
                     edit(action)

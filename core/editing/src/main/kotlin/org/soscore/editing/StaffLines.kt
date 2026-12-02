@@ -1,11 +1,14 @@
 package org.soscore.editing
 
+import org.soscore.model.Clef
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.NoteEvent
 import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.TimeSignature
 
 /** Where an event is: its part, the staff of that part, and its measure. */
 internal class EventPlace(val part: Int, val staff: Int, val measure: Int)
@@ -73,9 +76,20 @@ private fun tiedTo(note: NoteAt): NoteAt? {
     return if (i >= 0) NoteAt(note.line, note.position + 1, i) else null
 }
 
-/** The key signature in force at measure [measure] of part [part]. */
-internal fun Score.keyAt(part: Int, measure: Int): KeySignature =
-    parts[part].measures.take(measure + 1).lastOrNull { it.key != null }?.key ?: KeySignature.C_MAJOR
+/** The event at [position] in [line], with where it is. */
+internal class EventAt(val line: StaffLine, val position: Int) {
+    val place: EventPlace get() = line.events[position].first
+    val event: Event get() = line.events[position].second
+}
+
+/** The event [id], or null if there's none. */
+internal fun List<StaffLine>.event(id: ElementId): EventAt? {
+    for (line in this) {
+        val position = line.indexOf(id)
+        if (position >= 0) return EventAt(line, position)
+    }
+    return null
+}
 
 /**
  * This score with each event whose ID is in [changes] replaced. Only the measures and parts holding a changed

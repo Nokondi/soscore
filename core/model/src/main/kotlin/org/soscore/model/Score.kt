@@ -13,6 +13,24 @@ value class ElementId(val value: String) {
     }
 }
 
+/**
+ * Where new elements get their IDs: every element an edit adds takes one from here. The app uses [RANDOM], so IDs
+ * never clash with those in an opened file; tests count, so their results are the same every time.
+ */
+fun interface IdSource {
+    fun next(): ElementId
+
+    companion object {
+        val RANDOM = IdSource { ElementId.random() }
+
+        /** "[prefix]1", "[prefix]2", and so on. */
+        fun counting(prefix: String = "new"): IdSource {
+            var n = 0
+            return IdSource { ElementId("$prefix${++n}") }
+        }
+    }
+}
+
 /** One written note inside an [Event]. A chord has several. */
 data class Note(
     val pitch: Pitch,

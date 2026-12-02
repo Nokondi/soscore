@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreView
@@ -241,44 +240,16 @@ private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel:
     return true
 }
 
-/**
- * The edit, if any, for [event]: up and down arrows move the selected notes a step, or an octave with Control;
- * plus and minus sharpen and flatten them; T ties them to the next note or removes the tie.
- */
-private fun editFor(event: KeyEvent, editing: EditorViewModel.Editing): (() -> Unit)? {
-    val ctrl = event.isCtrlPressed
-    // Control with plus and minus zooms, so these edits take them without it.
-    val plus = event.key == Key.Plus || event.key == Key.NumPadAdd || (event.key == Key.Equals && event.isShiftPressed)
-    val minus = event.key == Key.Minus || event.key == Key.NumPadSubtract
-    return when {
-        event.key == Key.DirectionUp -> {
-            { editing.edit(if (ctrl) NoteEdits.octaveUp else NoteEdits.stepUp) }
-        }
-
-        event.key == Key.DirectionDown -> {
-            { editing.edit(if (ctrl) NoteEdits.octaveDown else NoteEdits.stepDown) }
-        }
-
-        ctrl -> null
-
-        plus -> {
-            { editing.edit(NoteEdits.sharpen) }
-        }
-
-        minus -> {
-            { editing.edit(NoteEdits.flatten) }
-        }
-
-        event.key == Key.T -> editing::tieOrUntie
-
-        else -> null
-    }
-}
-
 /** The edit keys ([editFor]), in Edit mode. */
 private fun handleEditKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
-    val edit = editFor(event, viewModel.editing) ?: return false
-    if (state.mode == EditMode.EDIT) edit() else viewModel.explainNeedsEditMode("Changing notes")
+    val choice = editFor(event) ?: return false
+    if (state.mode ==
+        EditMode.EDIT
+    ) {
+        viewModel.editing.chosen(choice)
+    } else {
+        viewModel.explainNeedsEditMode("Changing notes")
+    }
     return true
 }
 

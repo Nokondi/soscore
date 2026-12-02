@@ -18,6 +18,12 @@ internal object BravuraData {
     )
 
     val glyphs: Map<Glyph, GlyphMetrics> = mapOf(
+        Glyph.Brace to GlyphMetrics(
+            advance = 0.28f,
+            bBoxSW = Point(0.0f, -0.002531f),
+            bBoxNE = Point(0.277415f, 4.00244f),
+            anchors = mapOf(),
+        ),
         Glyph.GClef to GlyphMetrics(
             advance = 2.684f,
             bBoxSW = Point(0.0f, -2.632f),
@@ -215,6 +221,90 @@ internal object BravuraData {
             bBoxSW = Point(0.0f, -0.7f),
             bBoxNE = Point(1.644f, 1.748f),
             anchors = mapOf("cutOutNE" to Point(0.988f, 0.644f), "cutOutSE" to Point(1.336f, -0.396f)),
+        ),
+        Glyph.RepeatDot to GlyphMetrics(
+            advance = 0.4f,
+            bBoxSW = Point(0.0f, -0.2f),
+            bBoxNE = Point(0.4f, 0.2f),
+            anchors = mapOf(),
+        ),
+        Glyph.DynamicPiano to GlyphMetrics(
+            advance = 1.46f,
+            bBoxSW = Point(-0.356f, -0.568f),
+            bBoxNE = Point(1.464f, 1.096f),
+            anchors = mapOf("opticalCenter" to Point(1.22f, 0.0f)),
+        ),
+        Glyph.DynamicForte to GlyphMetrics(
+            advance = 1.456f,
+            bBoxSW = Point(-0.564f, -0.608f),
+            bBoxNE = Point(1.456f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(1.256f, 0.0f)),
+        ),
+        Glyph.DynamicPP to GlyphMetrics(
+            advance = 2.908f,
+            bBoxSW = Point(-0.328f, -0.568f),
+            bBoxNE = Point(2.912f, 1.096f),
+            anchors = mapOf("opticalCenter" to Point(1.708f, 0.0f)),
+        ),
+        Glyph.DynamicMP to GlyphMetrics(
+            advance = 3.304f,
+            bBoxSW = Point(-0.08f, -0.568f),
+            bBoxNE = Point(3.3f, 1.096f),
+            anchors = mapOf("opticalCenter" to Point(1.848f, 0.0f)),
+        ),
+        Glyph.DynamicMF to GlyphMetrics(
+            advance = 3.188f,
+            bBoxSW = Point(-0.08f, -0.66f),
+            bBoxNE = Point(3.272f, 1.724f),
+            anchors = mapOf("opticalCenter" to Point(1.796f, 0.0f)),
+        ),
+        Glyph.DynamicFF to GlyphMetrics(
+            advance = 2.436f,
+            bBoxSW = Point(-0.54f, -0.608f),
+            bBoxNE = Point(2.44f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(1.852f, 0.0f)),
+        ),
+        Glyph.MetNoteWhole to GlyphMetrics(
+            advance = 1.836f,
+            bBoxSW = Point(0.0f, -0.5f),
+            bBoxNE = Point(1.836f, 0.592f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetNoteHalfUp to GlyphMetrics(
+            advance = 1.364f,
+            bBoxSW = Point(0.0f, -0.564f),
+            bBoxNE = Point(1.364f, 2.752f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetNoteQuarterUp to GlyphMetrics(
+            advance = 1.328f,
+            bBoxSW = Point(0.0f, -0.564f),
+            bBoxNE = Point(1.328f, 2.752f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetNote8thUp to GlyphMetrics(
+            advance = 2.136f,
+            bBoxSW = Point(0.0f, -0.564f),
+            bBoxNE = Point(2.132f, 2.784f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetNote16thUp to GlyphMetrics(
+            advance = 2.088f,
+            bBoxSW = Point(0.0f, -0.564f),
+            bBoxNE = Point(2.084f, 2.8f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetNote32ndUp to GlyphMetrics(
+            advance = 2.152f,
+            bBoxSW = Point(0.0f, -0.564f),
+            bBoxNE = Point(2.152f, 3.692f),
+            anchors = mapOf(),
+        ),
+        Glyph.MetAugmentationDot to GlyphMetrics(
+            advance = 0.4f,
+            bBoxSW = Point(0.0f, -0.2f),
+            bBoxNE = Point(0.4f, 0.2f),
+            anchors = mapOf(),
         ),
         Glyph.RestWhole to GlyphMetrics(
             advance = 1.132f,

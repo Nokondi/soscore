@@ -102,11 +102,11 @@ internal object NotationRules {
     fun stemUp(staffSteps: List<Int>): Boolean = staffSteps.min() + staffSteps.max() < 2 * Staff.MIDDLE_LINE
 
     /**
-     * Horizontal space allotted to an event, in staff spaces, before justification.
+     * Horizontal space allotted to [ticks] of time, in staff spaces, before justification.
      * Grows with duration but less than proportionally, as in traditional engraving.
      */
-    fun spacingFor(duration: Duration): Float {
-        val quarters = duration.ticks.toFloat() / Duration.TICKS_PER_QUARTER
+    fun spacingFor(ticks: Int): Float {
+        val quarters = ticks.toFloat() / Duration.TICKS_PER_QUARTER
         return MIN_SPACING + SPACING_PER_SQRT_QUARTER * kotlin.math.sqrt(quarters)
     }
 

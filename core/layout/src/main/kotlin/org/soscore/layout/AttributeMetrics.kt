@@ -43,22 +43,61 @@ internal object AttributeMetrics {
         TimeSymbol.NUMBERS -> maxOf(digitsWidth(timeDigits(time.beats)), digitsWidth(timeDigits(time.beatType)))
     }
 
-    /** Width of the clef, key and (when it is new) time signature at the start of each system. */
-    fun prefixWidth(ctx: Context): Float {
-        var w = Engraving.ATTRIBUTE_GAP + clefWidth(ctx)
-        if (hasKey(ctx)) w += Engraving.ATTRIBUTE_GAP + keyWidth(ctx)
-        if (ctx.timeChanged) w += Engraving.ATTRIBUTE_GAP + timeWidth(ctx.time)
-        return w
-    }
+    /** Whether a key signature is drawn: at the start of a line ([atStart]) whenever there is one, else on a change. */
+    fun drawsKey(ctx: Context, atStart: Boolean): Boolean = (atStart || ctx.keyChanged) && hasKey(ctx)
+}
 
-    /**
-     * Width of key and time changes drawn at the start of a measure that doesn't start a system. A clef change
-     * is drawn at the end of the measure before instead (see [clefChangeWidth]).
-     */
-    fun changesWidth(ctx: Context): Float {
-        var w = 0f
-        if (ctx.keyChanged && hasKey(ctx)) w += keyWidth(ctx) + Engraving.ATTRIBUTE_GAP
-        if (ctx.timeChanged) w += timeWidth(ctx.time) + Engraving.ATTRIBUTE_GAP
-        return w
+/**
+ * Where the clefs, key signatures and time signatures of one moment in a line start, shared by every staff so
+ * that they line up. Each kind gets a column as wide as the widest staff needs, and is null where no staff draws
+ * one. [end] is the x after them all.
+ */
+internal class AttributeColumns(val clefX: Float?, val keyX: Float?, val timeX: Float?, val end: Float) {
+    companion object {
+        /**
+         * The clef, key and time at the start of a line, starting at [x0], for staves in [contexts]. Every staff
+         * has a clef; keys and times only where there are any. Each column is preceded by a gap.
+         */
+        fun atStart(x0: Float, contexts: List<Context>): AttributeColumns {
+            var x = x0
+            fun column(widths: List<Float>): Float? {
+                if (widths.isEmpty()) return null
+                val start = x + Engraving.ATTRIBUTE_GAP
+                x = start + widths.max()
+                return start
+            }
+            val clef = column(contexts.map(AttributeMetrics::clefWidth))
+            val key =
+                column(
+                    contexts.filter {
+                        AttributeMetrics.drawsKey(it, atStart = true)
+                    }.map(AttributeMetrics::keyWidth),
+                )
+            val time = column(contexts.filter { it.timeChanged }.map { AttributeMetrics.timeWidth(it.time) })
+            return AttributeColumns(clef, key, time, x)
+        }
+
+        /**
+         * Key and time changes at the start of a measure partway through a line, starting at [x0]. Each column is
+         * followed by a gap. Clef changes are drawn at the end of the measure before instead (see
+         * [clefChangeWidth]).
+         */
+        fun changes(x0: Float, contexts: List<Context>): AttributeColumns {
+            var x = x0
+            fun column(widths: List<Float>): Float? {
+                if (widths.isEmpty()) return null
+                val start = x
+                x = start + widths.max() + Engraving.ATTRIBUTE_GAP
+                return start
+            }
+            val key =
+                column(
+                    contexts.filter {
+                        AttributeMetrics.drawsKey(it, atStart = false)
+                    }.map(AttributeMetrics::keyWidth),
+                )
+            val time = column(contexts.filter { it.timeChanged }.map { AttributeMetrics.timeWidth(it.time) })
+            return AttributeColumns(null, key, time, x)
+        }
     }
 }

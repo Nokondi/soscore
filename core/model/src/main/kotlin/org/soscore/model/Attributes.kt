@@ -61,7 +61,7 @@ enum class TimeSymbol { NUMBERS, COMMON, CUT }
 /** A time signature such as 4/4 or 6/8. */
 data class TimeSignature(val beats: Int, val beatType: Int, val symbol: TimeSymbol = TimeSymbol.NUMBERS) {
     init {
-        require(beats > 0) { "beats must be positive" }
+        require(beats in 1..MAX_BEATS) { "beats must be from 1 to $MAX_BEATS, was $beats" }
         require(beatType in BEAT_TYPES) { "beatType must be a power of two up to 32, was $beatType" }
         require(symbol != TimeSymbol.COMMON || (beats to beatType) == COMMON_TIME) { "common time must be 4/4" }
         require(symbol != TimeSymbol.CUT || (beats to beatType) == CUT_TIME) { "cut time must be 2/2" }
@@ -71,6 +71,9 @@ data class TimeSignature(val beats: Int, val beatType: Int, val symbol: TimeSymb
     val measureTicks: Int get() = beats * (NoteValue.WHOLE.ticks / beatType)
 
     companion object {
+        /** The most beats a measure can have: far more than music uses, and few enough to count in ticks. */
+        const val MAX_BEATS = 999
+
         /** Allowed bottom numbers: whole note through 32nd note. */
         private val BEAT_TYPES = setOf(1, 2, 4, 8, 16, 32)
         private val COMMON_TIME = 4 to 4

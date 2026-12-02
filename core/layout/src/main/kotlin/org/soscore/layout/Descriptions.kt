@@ -1,13 +1,19 @@
 package org.soscore.layout
 
 import kotlin.math.abs
+import org.soscore.model.Barline
 import org.soscore.model.Clef
+import org.soscore.model.Direction
+import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
+import org.soscore.model.Measure
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
+import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
@@ -68,7 +74,43 @@ object Descriptions {
         TimeSymbol.NUMBERS -> "time signature, ${time.beats} over ${time.beatType}"
     }
 
-    fun measure(index: Int): String = "measure ${index + 1}"
+    /** Dynamics by their Italian names, as musicians say them. */
+    fun dynamic(mark: DynamicMark): String = when (mark) {
+        DynamicMark.PP -> "pianissimo"
+        DynamicMark.P -> "piano"
+        DynamicMark.MP -> "mezzo-piano"
+        DynamicMark.MF -> "mezzo-forte"
+        DynamicMark.F -> "forte"
+        DynamicMark.FF -> "fortissimo"
+    }
+
+    /** "tempo, Adagio, quarter note equals 60", "text, dolce", "forte". */
+    fun direction(content: DirectionContent): String = when (content) {
+        is DirectionContent.Dynamic -> dynamic(content.mark)
+
+        is DirectionContent.Text -> "text, ${content.text}"
+
+        is DirectionContent.Tempo -> {
+            val metronome = content.beat?.let { "${durationValue(it)} note equals ${content.perMinute}" }
+            listOfNotNull("tempo", content.text.takeIf { it.isNotBlank() }, metronome).joinToString()
+        }
+    }
+
+    /**
+     * Where [offset] ticks fall in a measure in [time]: "beat 3", counting in the time signature's beat unit, or
+     * "after beat 3" between beats.
+     */
+    fun beat(offset: Int, time: TimeSignature): String {
+        val beat = NoteValue.WHOLE.ticks / time.beatType
+        return if (offset % beat == 0) "beat ${offset / beat + 1}" else "after beat ${offset / beat + 1}"
+    }
+
+    /** Which staff of a part with [count] staves: "upper staff" or "lower staff" for a grand staff. */
+    fun staff(staff: Int, count: Int): String = when {
+        count == 2 && staff == 0 -> "upper staff"
+        count == 2 && staff == 1 -> "lower staff"
+        else -> "staff ${staff + 1}"
+    }
 
     /**
      * The form of [text] for accessibility labels and announcements: the note name "A" is followed by an
@@ -89,29 +131,93 @@ object Descriptions {
 
 /** Describes elements of one [Score] by reference. Build a new one when the score changes. */
 class ScoreDescriber(score: Score) {
-    private val measures = score.parts.firstOrNull()?.measures.orEmpty()
-    private val events: Map<ElementId, Pair<Int, Event>> = buildMap {
-        measures.forEachIndexed { i, m -> m.staves.forEach { staff -> staff.events.forEach { put(it.id, i to it) } } }
+    /** A measure, where it is in its part, the part, and the time signature in effect there. */
+    private class Located(val part: Part, val index: Int, val measure: Measure, val time: TimeSignature)
+
+    private val metadata = score.metadata
+
+    private val measures: Map<ElementId, Located> = buildMap {
+        for (part in score.parts) {
+            var time = TimeSignature.FOUR_FOUR
+            part.measures.forEachIndexed { i, m ->
+                m.time?.let { time = it }
+                put(m.id, Located(part, i, m, time))
+            }
+        }
     }
-    private val measureIndex: Map<ElementId, Int> = measures.withIndex().associate { (i, m) -> m.id to i }
+
+    /** Notes tied to the next note, and notes a tie reaches from the one before, as (event, note index). */
+    private val tiedForward = mutableSetOf<Pair<ElementId, Int>>()
+    private val tiedBack = mutableSetOf<Pair<ElementId, Int>>()
+
+    init {
+        for (part in score.parts) {
+            for (staff in 0 until part.staves) {
+                val events = part.measures.flatMap { it.staves.getOrNull(staff)?.events.orEmpty() }
+                events.forEachIndexed { e, event ->
+                    val next = events.getOrNull(e + 1) as? NoteEvent
+                    (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
+                        if (!note.tiedToNext) return@forEachIndexed
+                        tiedForward += event.id to i
+                        val to = next?.notes?.indexOfFirst { it.pitch == note.pitch } ?: -1
+                        if (next != null && to >= 0) tiedBack += next.id to to
+                    }
+                }
+            }
+        }
+    }
+
+    private val directions: Map<ElementId, Pair<Located, Direction>> = buildMap {
+        for (located in measures.values) located.measure.directions.forEach { put(it.id, located to it) }
+    }
+    private val events: Map<ElementId, Pair<Located, Event>> = buildMap {
+        for (located in measures.values) {
+            located.measure.staves.forEach { staff -> staff.events.forEach { put(it.id, located to it) } }
+        }
+    }
+    private val parts: Map<ElementId, Pair<Int, Part>> = score.parts.withIndex().associate { (i, p) ->
+        p.id to (i to p)
+    }
 
     fun describe(ref: ElementRef): String = when (ref) {
         is ElementRef.NoteRef -> note(ref)
         is ElementRef.EventRef -> event(ref)
         is ElementRef.AttributeRef -> attribute(ref)
+        is ElementRef.StaffRef -> staff(ref)
+        is ElementRef.TextRef -> text(ref)
+        is ElementRef.BarlineRef -> barline(ref)
+        is ElementRef.DirectionRef -> direction(ref)
     }
 
+    /**
+     * The measure as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the first full
+     * measure is measure 1, as MusicXML and printed scores number them.
+     */
+    private fun number(located: Located): Int {
+        val pickup = located.part.measures.firstOrNull()?.pickup == true
+        return if (pickup) located.index else located.index + 1
+    }
+
+    private fun measure(located: Located): String = "measure ${number(located)}"
+
     private fun note(ref: ElementRef.NoteRef): String {
-        val (index, event) = events[ref.eventId] ?: return ""
+        val (located, event) = events[ref.eventId] ?: return ""
         val notes = (event as NoteEvent).notes
         val pitch = Descriptions.pitch(notes[ref.noteIndex].pitch)
         val value = Descriptions.durationValue(event.duration)
         val chord = if (notes.size > 1) ", note ${ref.noteIndex + 1} of ${notes.size} in chord" else ""
-        return "$pitch, $value note$chord, ${Descriptions.measure(index)}"
+        val key = ref.eventId to ref.noteIndex
+        val tie = when {
+            key in tiedBack && key in tiedForward -> ", tied from the previous note and to the next"
+            key in tiedBack -> ", tied from the previous note"
+            key in tiedForward -> ", tied to the next note"
+            else -> ""
+        }
+        return "$pitch, $value note$chord$tie, ${measure(located)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
-        val (index, event) = events[ref.eventId] ?: return ""
+        val (located, event) = events[ref.eventId] ?: return ""
         val value = Descriptions.durationValue(event.duration)
         val what = when (event) {
             // A rest filling the measure is drawn as a whole rest whatever the time signature, so musicians call it
@@ -124,17 +230,68 @@ class ScoreDescriber(score: Score) {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
             }
         }
-        return "$what, ${Descriptions.measure(index)}"
+        return "$what, ${measure(located)}"
     }
 
     private fun attribute(ref: ElementRef.AttributeRef): String {
-        val index = measureIndex[ref.measureId] ?: return ""
-        val m = measures[index]
+        val located = measures[ref.measureId] ?: return ""
+        val m = located.measure
         val what = when (ref.kind) {
-            AttributeKind.CLEF -> m.staves.first().clef?.let(Descriptions::clef)
+            AttributeKind.CLEF -> m.staves.getOrNull(ref.staff)?.clef?.let(Descriptions::clef)
             AttributeKind.KEY -> m.key?.let(Descriptions::key)
             AttributeKind.TIME -> m.time?.let(Descriptions::time)
         } ?: return ""
-        return "$what, ${Descriptions.measure(index)}"
+        return "$what, ${measure(located)}"
+    }
+
+    /** "Piano, upper staff, measures 1 to 4": which staff a run of symbols is on, and which measures it holds. */
+    private fun staff(ref: ElementRef.StaffRef): String {
+        val (index, part) = parts[ref.partId] ?: return ""
+        val first = measures[ref.firstMeasureId] ?: return ""
+        val last = measures[ref.lastMeasureId] ?: return ""
+        val name = part.name.trim().ifEmpty { "Part ${index + 1}" }
+        val staff = if (part.staves > 1) ", ${Descriptions.staff(ref.staff, part.staves)}" else ""
+        val range = if (first.index == last.index) measure(first) else "measures ${number(first)} to ${number(last)}"
+        return "$name$staff, $range"
+    }
+
+    /** "Title, Nocturne", "Copyright, Words © 2020. Music © 2021": first-page text, with what it is. */
+    private fun text(ref: ElementRef.TextRef): String {
+        val (what, text) = when (ref.kind) {
+            TextKind.TITLE -> "Title" to metadata.title
+
+            TextKind.SUBTITLE -> "Subtitle" to metadata.subtitle
+
+            TextKind.COMPOSER -> "Composer" to metadata.composer
+
+            TextKind.LYRICIST -> "Lyricist" to metadata.lyricist
+
+            // Notices are read one after another, each a sentence.
+            TextKind.COPYRIGHT ->
+                "Copyright" to
+                    metadata.copyright.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(". ")
+        }
+        return "$what, ${text.trim()}"
+    }
+
+    /** "start repeat, measure 3", "double barline, end of measure 4", "final barline, end of measure 16". */
+    private fun barline(ref: ElementRef.BarlineRef): String {
+        val located = measures[ref.measureId] ?: return ""
+        if (ref.start) return "start repeat, ${measure(located)}"
+        val last = located.index == located.part.measures.lastIndex
+        val what = when (located.measure.endBarline) {
+            Barline.REGULAR -> if (last) "final barline" else return ""
+            Barline.DOUBLE -> "double barline"
+            Barline.FINAL -> "final barline"
+            Barline.REPEAT_END -> "end repeat"
+        }
+        return "$what, end of ${measure(located)}"
+    }
+
+    /** "forte, beat 1, measure 4". */
+    private fun direction(ref: ElementRef.DirectionRef): String {
+        val (located, direction) = directions[ref.directionId] ?: return ""
+        val beat = Descriptions.beat(direction.offset, located.time)
+        return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}"
     }
 }

@@ -6,6 +6,7 @@ src, out = sys.argv[1], sys.argv[2]
 d = json.load(open(src, encoding="utf-8"))
 # name -> codepoint (SMuFL standard)
 glyphs = {
+ "brace":0xE000,
  "gClef":0xE050,"cClef":0xE05C,"fClef":0xE062,
  "gClefChange":0xE07A,"cClefChange":0xE07B,"fClefChange":0xE07C,
  **{f"timeSig{i}":0xE080+i for i in range(10)},
@@ -16,6 +17,11 @@ glyphs = {
  "flag32ndUp":0xE244,"flag32ndDown":0xE245,
  "accidentalFlat":0xE260,"accidentalNatural":0xE261,"accidentalSharp":0xE262,
  "accidentalDoubleSharp":0xE263,"accidentalDoubleFlat":0xE264,
+ "repeatDot":0xE044,
+ "dynamicPiano":0xE520,"dynamicForte":0xE522,"dynamicPP":0xE52B,"dynamicMP":0xE52C,"dynamicMF":0xE52D,
+ "dynamicFF":0xE52F,
+ "metNoteWhole":0xECA2,"metNoteHalfUp":0xECA3,"metNoteQuarterUp":0xECA5,"metNote8thUp":0xECA7,
+ "metNote16thUp":0xECA9,"metNote32ndUp":0xECAB,"metAugmentationDot":0xECB7,
  "restWhole":0xE4E3,"restHalf":0xE4E4,"restQuarter":0xE4E5,"rest8th":0xE4E6,
  "rest16th":0xE4E7,"rest32nd":0xE4E8,
 }

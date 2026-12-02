@@ -2,6 +2,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    // Scores for other modules' tests, such as the long score used to check layout speed.
+    `java-test-fixtures`
 }
 
 java {

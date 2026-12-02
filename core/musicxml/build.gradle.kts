@@ -20,6 +20,7 @@ dependencies {
     // kxml2 is the same parser Android uses; tests run with it on the JVM.
     compileOnly(libs.kxml2)
     testImplementation(libs.kxml2)
+    testImplementation(testFixtures(project(":core:model")))
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

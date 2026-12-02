@@ -30,12 +30,15 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions { unitTests.all { it.useJUnitPlatform() } }
 }
 
 dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:layout"))
     implementation(project(":core:render"))
+    implementation(project(":core:musicxml"))
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -47,4 +50,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testImplementation(kotlin("test"))
+    // Android has an XmlPull parser built in; JVM tests need one.
+    testImplementation(libs.kxml2)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

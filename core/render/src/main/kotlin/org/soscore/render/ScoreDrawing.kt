@@ -6,6 +6,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -17,6 +18,7 @@ import org.soscore.layout.LayoutItem
 import org.soscore.layout.PageLayout
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.TextAlign
+import org.soscore.layout.TextStyle
 
 private val DEFAULT_INK = Color(0xFF111111)
 
@@ -55,6 +57,13 @@ internal class ScorePaints(bravura: Typeface) {
         typeface = Typeface.SERIF
         isSubpixelText = true
     }
+
+    /** The serif typeface in each style text is drawn in. */
+    val typefaces: Map<TextStyle, Typeface> = mapOf(
+        TextStyle.PLAIN to Typeface.SERIF,
+        TextStyle.ITALIC to Typeface.create(Typeface.SERIF, Typeface.ITALIC),
+        TextStyle.BOLD to Typeface.create(Typeface.SERIF, Typeface.BOLD),
+    )
 }
 
 /** Whether a drawn item belongs to the selection. */
@@ -104,6 +113,12 @@ internal fun DrawScope.drawScore(
     }
 }
 
+/** One page on its own, filling the draw area at [scale] pixels per staff space, as the screenshot tests render it. */
+internal fun DrawScope.drawPageAlone(page: PageLayout, scale: Float, colors: ScoreColors, paints: ScorePaints) {
+    drawRect(colors.paper)
+    drawPage(page, Offset.Zero, scale, colors, paints, SelectionMatcher(emptySet()))
+}
+
 /** A tinted box behind each selected symbol: a second cue besides color, visible to color-blind users. */
 private fun DrawScope.drawSelectionBoxes(
     page: PageLayout,
@@ -147,14 +162,20 @@ private fun DrawScope.drawPage(
                 )
 
                 is LayoutItem.GlyphItem -> {
-                    paints.glyph.textSize = STAFF_SPACES_PER_EM * s
+                    paints.glyph.textSize = STAFF_SPACES_PER_EM * s * item.scale
                     paints.glyph.color = if (matcher.isSelected(item.owner)) selected else ink
                     native.drawText(item.glyph.text, origin.x + item.x * s, origin.y + item.y * s, paints.glyph)
                 }
 
+                is LayoutItem.CurveItem -> drawPath(
+                    tiePath(item, origin, s),
+                    color = if (matcher.isSelected(item.owner)) colors.selection else colors.ink,
+                )
+
                 is LayoutItem.TextItem -> {
                     paints.text.textSize = item.size * s
-                    paints.text.color = ink
+                    paints.text.typeface = paints.typefaces.getValue(item.style)
+                    paints.text.color = if (matcher.isSelected(item.owner)) selected else ink
                     paints.text.textAlign = when (item.align) {
                         TextAlign.LEFT -> Paint.Align.LEFT
                         TextAlign.CENTER -> Paint.Align.CENTER
@@ -166,6 +187,34 @@ private fun DrawScope.drawPage(
         }
     }
 }
+
+/**
+ * A tie as a filled shape: an outer curve bowing the full height away from the line between its ends, and an inner
+ * one bowing less by the tie's thickness, meeting at the ends so it tapers to a point. Control points 4/3 of the
+ * bow away from that line make a cubic curve reach the full bow at its middle.
+ */
+private fun tiePath(tie: LayoutItem.CurveItem, origin: Offset, s: Float): Path {
+    val x1 = origin.x + tie.x1 * s
+    val x2 = origin.x + tie.x2 * s
+    val y1 = origin.y + tie.y1 * s
+    val y2 = origin.y + tie.y2 * s
+    val third = (x2 - x1) / 3
+    // The line between the ends, a third and two thirds along.
+    val yA = y1 + (y2 - y1) / 3
+    val yB = y2 - (y2 - y1) / 3
+    val direction = if (tie.height < 0) -1f else 1f
+    val outer = tie.height * s * CUBIC_REACH
+    val inner = (tie.height - direction * tie.thickness) * s * CUBIC_REACH
+    return Path().apply {
+        moveTo(x1, y1)
+        cubicTo(x1 + third, yA + outer, x2 - third, yB + outer, x2, y2)
+        cubicTo(x2 - third, yB + inner, x1 + third, yA + inner, x1, y1)
+        close()
+    }
+}
+
+/** How far a cubic curve's control points sit from its ends, relative to how far its middle bows. */
+private const val CUBIC_REACH = 4f / 3f
 
 /** Ring around the whole view while it has keyboard focus. */
 internal fun DrawScope.drawFocusRing(colors: ScoreColors) {

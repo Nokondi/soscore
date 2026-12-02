@@ -21,6 +21,7 @@ data class EngravingDefaults(
 /** Bounding box, advance width and anchors of one glyph, from the font's metadata. */
 data class GlyphMetrics(val advance: Float, val bBoxSW: Point, val bBoxNE: Point, val anchors: Map<String, Point>) {
     val width: Float get() = bBoxNE.x - bBoxSW.x
+    val height: Float get() = bBoxNE.y - bBoxSW.y
 
     fun anchor(name: String): Point = anchors[name] ?: error("glyph has no anchor '$name'")
 }

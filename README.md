@@ -15,12 +15,24 @@ which pitch a tap maps to in Add mode. Editing, file open/save, and MusicXML com
 Requirements: Android Studio (recent stable), which provides the JDK and Android SDK.
 
 ```sh
-./gradlew test            # unit tests (model and layout run on the JVM, no emulator needed)
+./gradlew test            # unit tests, including screenshot tests (all on the JVM, no emulator needed)
 ./gradlew assembleDebug   # build the debug APK
 ./gradlew installDebug    # install on a connected device or running emulator
 ```
 
 Or open the folder in Android Studio and run the `app` configuration.
+
+## Screenshot tests
+
+`core/render` draws every page of the MusicXML test suite and compares it with the reference images in
+`core/render/src/test/screenshots/`. When a change is meant to alter the drawing:
+
+```sh
+./gradlew :core:render:compareRoborazziDebug   # writes before/after images to core/render/build/outputs/roborazzi
+./gradlew :core:render:recordRoborazziDebug    # saves the new reference images, to commit with the change
+```
+
+Look through the comparison images before recording.
 
 ## Code checks
 
@@ -46,7 +58,7 @@ CI runs all of these; run them locally before pushing.
 | `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
 | `app` | The Android app: editor screen, view model, sample score. |
-| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. |
+| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. |
 
 ## Licenses
 

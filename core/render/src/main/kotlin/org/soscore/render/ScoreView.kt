@@ -1,5 +1,6 @@
 package org.soscore.render
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -7,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
@@ -132,6 +135,23 @@ fun ScoreView(
     }
 }
 
+/**
+ * Whether any accessibility service is on, such as TalkBack, Switch Access or Voice Access, updated as they're
+ * turned on and off.
+ */
+@Composable
+private fun rememberAccessibilityServiceOn(): Boolean {
+    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java) ?: return true
+    var on by remember { mutableStateOf(manager.isEnabled) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.AccessibilityStateChangeListener { on = it }
+        manager.addAccessibilityStateChangeListener(listener)
+        on = manager.isEnabled
+        onDispose { manager.removeAccessibilityStateChangeListener(listener) }
+    }
+    return on
+}
+
 /** The platform's minimum touch target (48dp), in pixels on this screen. */
 @Composable
 private fun minTouchTargetPx(): Float {
@@ -185,6 +205,9 @@ private fun AccessibilityNodes(
     describe: (ElementRef) -> String,
     onTap: (ScoreTap) -> Unit,
 ) {
+    // The nodes are only for assistive technology, and keeping hundreds of them in place costs scrolling
+    // smoothness, so they're there while an accessibility service is on. They appear as soon as one starts.
+    if (!rememberAccessibilityServiceOn()) return
     val visiblePages by remember(layout) {
         derivedStateOf {
             if (state.scale == 0f) return@derivedStateOf emptyList()
@@ -197,28 +220,60 @@ private fun AccessibilityNodes(
     val order = remember(layout) { layout.navigationOrder.withIndex().associate { (i, ref) -> ref to i } }
 
     for (pageIndex in visiblePages) {
-        layout.pages[pageIndex].hitTargets.forEachIndexed { i, target ->
-            key(pageIndex, i) {
-                val tap = ScoreTap(pageIndex, target.bounds.centerX, target.bounds.centerY, target)
-                SymbolNode(
-                    bounds = { state.toScreen(layout, pageIndex, target.bounds) },
-                    description = describe(target.ref),
-                    selected = target.ref in selection,
-                    order = order[target.ref] ?: Int.MAX_VALUE,
-                    onClick = { onTap(tap) },
-                )
+        val page = layout.pages[pageIndex]
+        // Each page's symbols sit in one node that moves as the view scrolls, placed within it in page
+        // coordinates: scrolling moves one node per page rather than every symbol, which keeps it smooth.
+        key(pageIndex) {
+            Box(Modifier.placeAt { state.toScreen(layout, pageIndex, Rect(0f, 0f, page.width, page.height)) }) {
+                PageNodes(page.hitTargets, pageIndex, state, selection, describe, order, onTap)
             }
         }
     }
 }
 
+/** The accessibility nodes of one page's symbols, placed relative to the page. */
 @Composable
-private fun SymbolNode(bounds: () -> Rect, description: String, selected: Boolean, order: Int, onClick: () -> Unit) {
+private fun PageNodes(
+    targets: List<HitTarget>,
+    pageIndex: Int,
+    state: ScoreViewState,
+    selection: Set<ElementRef>,
+    describe: (ElementRef) -> String,
+    order: Map<ElementRef, Int>,
+    onTap: (ScoreTap) -> Unit,
+) {
+    targets.forEachIndexed { i, target ->
+        key(i) {
+            val tap = ScoreTap(pageIndex, target.bounds.centerX, target.bounds.centerY, target)
+            SymbolNode(
+                bounds = { target.bounds.scaled(state.scale) },
+                description = { describe(target.ref) },
+                selected = target.ref in selection,
+                order = order[target.ref] ?: Int.MAX_VALUE,
+                // Each staff's run starts with its label, so screen-reader users can jump staff by staff.
+                heading = target.ref is ElementRef.StaffRef,
+                onClick = { onTap(tap) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SymbolNode(
+    bounds: () -> Rect,
+    description: () -> String,
+    selected: Boolean,
+    order: Int,
+    heading: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
         Modifier
             .placeAt(bounds)
             .semantics {
-                contentDescription = Descriptions.spoken(description)
+                // Worked out when assistive technology asks, not for every symbol that scrolls into view.
+                contentDescription = Descriptions.spoken(description())
+                if (heading) heading()
                 // Not `selected`: without a role, Compose reports that as "checked" / "not checked".
                 if (selected) stateDescription = "selected"
                 traversalIndex = order.toFloat()
@@ -238,6 +293,8 @@ private fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable
     )
     layout(0, 0) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
 }
+
+private fun Rect.scaled(by: Float): Rect = Rect(left * by, top * by, right * by, bottom * by)
 
 private val Rect.centerX: Float get() = (left + right) / 2
 private val Rect.centerY: Float get() = (top + bottom) / 2

@@ -408,6 +408,13 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `a time signature with an absurd number of beats is left out`() {
+        val result = read(doc(attributes(time(100_000_000, 4)) + note("C", 4, "quarter", 1)))
+        assertEquals(null, result.score.parts[0].measures[0].time)
+        assertTrue(result.warnings.any { it.message.startsWith("Unusual time signatures") }, result.warnings.toString())
+    }
+
+    @Test
     fun `losses that leave no other trace are still reported`() {
         val header = """<identification><creator type="composer">C</creator><creator type="arranger">A</creator>
             <rights>© Someone</rights></identification>"""

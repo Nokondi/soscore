@@ -1,193 +1,203 @@
 package org.soscore.layout
 
-import org.soscore.layout.LayoutItem.TextItem
-import org.soscore.layout.smufl.Bravura
-import org.soscore.layout.smufl.Glyph
+import kotlin.math.floor
+import org.soscore.model.PageFormat
 import org.soscore.model.Score
 
-/** Page geometry, in staff spaces. Defaults are US Letter at a 1.75 mm staff space. */
+/** Page geometry, in staff spaces: the [page], and the space between staves and lines of music. */
 data class LayoutOptions(
-    val pageWidth: Float = 123.4f,
-    val pageHeight: Float = 159.7f,
-    val margin: Float = 8f,
-    /** Distance from one staff's top line to the next staff's top line. */
-    val systemDistance: Float = 12f,
-)
+    val page: PageFormat = PageFormat(),
+    /** Space between the staves of one part, such as a grand staff: one staff's bottom line to the next's top. */
+    val staffGap: Float = 6f,
+    /** Space between the staves of different parts. */
+    val partGap: Float = 7f,
+    /** Space between lines of music: the bottom line of one line's last staff to the top of the next line. */
+    val systemGap: Float = 8f,
+) {
+    val pageWidth: Float get() = page.width
+    val pageHeight: Float get() = page.height
+    val margin: Float get() = page.margin
+}
 
-/** Title block positions, as baselines below the top margin, and text sizes, in staff spaces. */
-private const val TITLE_BASELINE = 3.5f
-private const val TITLE_SIZE = 3.2f
-private const val SUBTITLE_BASELINE = 6f
-private const val SUBTITLE_SIZE = 1.8f
-private const val COMPOSER_BASELINE = 8.5f
-private const val COMPOSER_SIZE = 1.6f
-
-/** Where the first staff starts below the top margin, with and without a title block. */
+/** Where the first staff usually starts below the top margin, with and without a title block. */
 private const val FIRST_STAFF_BELOW_TITLE = 12f
 private const val FIRST_STAFF_NO_TITLE = 2f
 
-/** A last line filled less than this much is left at its natural width instead of being stretched. */
-private const val MIN_FILL_TO_JUSTIFY_LAST_LINE = 0.75f
+/** The least room between the notes and marks of one line of music and the next, or the title above. */
+private const val CLEARANCE = 1f
+
+/**
+ * The smallest staff space a score is shrunk to so that a line of music with many staves fits on a page: about
+ * the size used for large orchestral scores. A line still too tall runs off the page.
+ */
+private const val MIN_STAFF_SPACE_MM = 1f
+
+/** Shrinks a little more than exactly needed, as the smaller score's lines may break differently. */
+private const val SHRINK_MARGIN = 0.97f
+
+/** Reduced staff sizes are whole multiples of this, in millimetres. */
+private const val STAFF_SPACE_STEP = 0.05f
 
 /**
  * Turns a [Score] into positioned glyphs and lines.
  *
- * Current scope (Phase 0 spike): the first part only, one staff, flags instead of beams,
- * no ties or slurs. Handles clefs, key and time signatures (including changes), notes,
- * chords, rests, dots, accidentals, ledger lines, system breaking, justification and pages.
+ * Every part is laid out, each with its one or two staves, and the staves of each line of music share their
+ * measures' positions, so notes that sound together line up. Handles clefs, key and time signatures (including
+ * changes), notes, chords, rests, dots, accidentals, ledger lines, ties, beams, barlines and repeats, directions,
+ * part names, grand-staff braces, line breaking, justification and pages, with the title, credits and copyright.
+ * Staves and lines of music are spaced further apart where their notes or marks would meet, and a score whose
+ * lines are too tall for the page is drawn with a smaller staff, as large orchestral scores are.
+ *
+ * A layouter remembers its last layout: laying out a new version of the same score plans only the measures that
+ * changed and draws only the lines they fall on, so use one layouter for the successive versions of a score as
+ * it is edited. It can be called from any thread, one layout at a time.
  */
 class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
+    private val plans = PlanCache()
+    private val systems = SystemCache()
 
-    private class SystemPlan(val measureIndices: IntRange)
+    /** The layouter for this score at a smaller staff size, kept so that it can reuse its work too. */
+    private var smaller: ScoreLayouter? = null
 
-    /** Everything about the score that doesn't depend on line breaks. */
-    private class Plan(val contexts: List<Context>, val measures: List<MeasurePlan>) {
-        fun naturalWidth(i: Int, firstInSystem: Boolean): Float = Engraving.MEASURE_PAD_LEFT +
-            (if (firstInSystem) 0f else AttributeMetrics.changesWidth(contexts[i])) +
-            measures[i].eventsWidth +
-            clefChangeWidth(contexts.getOrNull(i + 1)) +
-            Engraving.MEASURE_PAD_RIGHT
+    /** How many measures and lines the last layout planned and drew afresh, rather than reusing. */
+    internal val lastWork: Pair<Int, Int> get() = smaller?.lastWork ?: (plans.planned to systems.drawn)
+
+    @Synchronized
+    fun layout(score: Score): ScoreLayout {
+        plans.start()
+        systems.start()
+        val plan = LayoutPlan(score, options, plans)
+        plans.finish()
+        val empty = plan.measureCount == 0 || plan.staves.isEmpty()
+        val drawn = if (empty) {
+            emptyList()
+        } else {
+            val drawer = SystemDrawer(plan, options)
+            breakIntoSystems(plan).map { sys -> systems.draw(plan.systemKey(sys)) { drawer.draw(sys) } }
+        }
+        systems.finish()
+        smaller = smallerFor(drawn)
+        return when {
+            empty -> ScoreLayout(listOf(emptyPage(score)))
+            else -> smaller?.layout(score) ?: ScoreLayout(paginate(score, drawn))
+        }
     }
 
-    fun layout(score: Score): ScoreLayout {
-        val part = score.parts.firstOrNull() ?: return ScoreLayout(listOf(emptyPage(score)))
-        val contexts = resolveContexts(part.measures)
-        val plan = Plan(contexts, part.measures.mapIndexed { i, m -> MeasurePlanner.plan(m, contexts[i]) })
-        return ScoreLayout(paginate(score, plan, breakIntoSystems(plan)))
+    /**
+     * A layouter with a smaller staff, if the tallest of the [drawn] lines doesn't fit on the page at this size:
+     * the one from last time if it's the same size, so that it can reuse its work.
+     */
+    private fun smallerFor(drawn: List<DrawnSystem>): ScoreLayouter? {
+        val tallest = drawn.maxOfOrNull {
+            (it.skyline.lowest ?: it.stavesHeight) - minOf(0f, it.skyline.highest ?: 0f)
+        } ?: 0f
+        val room = options.pageHeight - 2 * options.margin
+        val page = options.page
+        if (tallest <= room || page.staffSpaceMm <= MIN_STAFF_SPACE_MM) return null
+        // Rounded down to a step, so small edits keep the same size, and the smaller layouter's work.
+        val exact = page.staffSpaceMm * room / tallest * SHRINK_MARGIN
+        val size = maxOf(MIN_STAFF_SPACE_MM, floor(exact / STAFF_SPACE_STEP) * STAFF_SPACE_STEP)
+        return smaller?.takeIf { it.options.page.staffSpaceMm == size }
+            ?: ScoreLayouter(options.copy(page = page.withStaffSpace(size)))
     }
 
     /** Fills each line with as many measures as fit at their natural width. */
-    private fun breakIntoSystems(plan: Plan): List<SystemPlan> {
-        val available = options.pageWidth - 2 * options.margin
-        val systems = mutableListOf<SystemPlan>()
+    private fun breakIntoSystems(plan: LayoutPlan): List<SystemPlan> {
+        val ranges = mutableListOf<IntRange>()
         var start = 0
-        while (start < plan.measures.size) {
+        while (start < plan.measureCount) {
+            val available = options.pageWidth - 2 * options.margin - plan.indent(firstLine = ranges.isEmpty())
             var end = start
-            var width = AttributeMetrics.prefixWidth(plan.contexts[start]) + plan.naturalWidth(start, true)
-            while (end + 1 < plan.measures.size) {
+            var width = plan.prefixWidth(start) + plan.naturalWidth(start, true)
+            while (end + 1 < plan.measureCount) {
                 val next = plan.naturalWidth(end + 1, false)
                 if (width + next > available) break
                 width += next
                 end++
             }
-            systems += SystemPlan(start..end)
+            ranges += start..end
             start = end + 1
         }
-        return systems
+        return ranges.mapIndexed { i, r -> SystemPlan(r, firstLine = i == 0, lastLine = i == ranges.lastIndex) }
     }
 
-    private fun paginate(score: Score, plan: Plan, systems: List<SystemPlan>): List<PageLayout> {
+    /**
+     * Puts the lines of music on pages, each the usual gap below the one before, or further where their notes or
+     * marks would meet, and starts a new page when the next line doesn't fit.
+     */
+    private fun paginate(score: Score, systems: List<DrawnSystem>): List<PageLayout> {
         val pages = mutableListOf<PageLayout>()
         var items = mutableListOf<LayoutItem>()
         var hits = mutableListOf<HitTarget>()
         var systemLayouts = mutableListOf<SystemLayout>()
+        val text = TitleText(options.page)
 
-        // The title block sits above the first system of the first page.
-        val header = titleItems(score)
-        items += header
-        var staffTop = options.margin + if (header.isNotEmpty()) FIRST_STAFF_BELOW_TITLE else FIRST_STAFF_NO_TITLE
+        // The title block sits above the first line of the first page, and the copyright at its foot.
+        val header = text.header(score.metadata)
+        items += header.items
+        hits += header.hits
+        val headerBottom = header.items.maxOfOrNull { it.box().bottom }
+        var bottom = options.pageHeight - options.margin - text.copyrightHeight(score.metadata)
+        var previous: Pair<DrawnSystem, Float>? = null
 
-        systems.forEachIndexed { si, sys ->
-            if (staffTop + Staff.HEIGHT + options.margin > options.pageHeight && systemLayouts.isNotEmpty()) {
-                pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+        fun finishPage() {
+            if (pages.isEmpty()) {
+                val copyright = text.copyright(score.metadata)
+                items += copyright.items
+                hits += copyright.hits
+            }
+            pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+        }
+
+        /** Where the top line of [sys] goes: below the line before, or at the top of the page. */
+        fun topOf(sys: DrawnSystem): Float {
+            val highest = sys.skyline.highest ?: 0f
+            val before = previous
+            return when {
+                before != null -> {
+                    val (prev, prevTop) = before
+                    val usual = prevTop + prev.stavesHeight + options.systemGap
+                    maxOf(usual, prevTop + (prev.skyline.distanceTo(sys.skyline, CLEARANCE) ?: 0f))
+                }
+
+                pages.isEmpty() && headerBottom != null ->
+                    maxOf(options.margin + FIRST_STAFF_BELOW_TITLE, headerBottom + CLEARANCE - highest)
+
+                else -> maxOf(options.margin + FIRST_STAFF_NO_TITLE, options.margin - highest)
+            }
+        }
+
+        for (sys in systems) {
+            var top = topOf(sys)
+            if (top + (sys.skyline.lowest ?: sys.stavesHeight) > bottom && systemLayouts.isNotEmpty()) {
+                finishPage()
                 items = mutableListOf()
                 hits = mutableListOf()
                 systemLayouts = mutableListOf()
-                staffTop = options.margin + FIRST_STAFF_NO_TITLE
+                bottom = options.pageHeight - options.margin
+                previous = null
+                top = topOf(sys)
             }
-            val drawer = StaffDrawer(staffTop)
-            systemLayouts += drawSystem(drawer, plan, sys, isLastSystem = si == systems.lastIndex)
-            items += drawer.items
-            hits += drawer.hits
-            staffTop += options.systemDistance
+            val placed = sys.movedDown(top)
+            items += placed.items
+            hits += placed.hits
+            systemLayouts += placed.layout
+            previous = sys to top
         }
-        pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
+        finishPage()
         return pages
     }
 
-    private fun titleItems(score: Score): List<LayoutItem> {
-        val md = score.metadata
-        val top = options.margin
-        val center = options.pageWidth / 2
-        val right = options.pageWidth - options.margin
-        return listOfNotNull(
-            md.title.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, center, top + TITLE_BASELINE, TITLE_SIZE, TextAlign.CENTER) },
-            md.subtitle.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, center, top + SUBTITLE_BASELINE, SUBTITLE_SIZE, TextAlign.CENTER) },
-            md.composer.takeIf { it.isNotBlank() }
-                ?.let { TextItem(it, right, top + COMPOSER_BASELINE, COMPOSER_SIZE, TextAlign.RIGHT) },
+    private fun emptyPage(score: Score): PageLayout {
+        val text = TitleText(options.page)
+        val header = text.header(score.metadata)
+        val copyright = text.copyright(score.metadata)
+        return PageLayout(
+            options.pageWidth,
+            options.pageHeight,
+            header.items + copyright.items,
+            header.hits + copyright.hits,
+            emptyList(),
         )
     }
-
-    private fun drawSystem(d: StaffDrawer, plan: Plan, sys: SystemPlan, isLastSystem: Boolean): SystemLayout {
-        val left = options.margin
-        val first = sys.measureIndices.first
-        val firstCtx = plan.contexts[first]
-        var x = d.attributes(left, firstCtx, clef = true, key = true, time = firstCtx.timeChanged, leadingGap = true)
-
-        val stretch = stretchFactor(plan, sys, available = options.pageWidth - options.margin - x, isLastSystem)
-        val slots = sys.measureIndices.map { i ->
-            val measureLeft = x
-            x = drawMeasure(d, plan, i, x, firstInSystem = i == first, stretch)
-            d.barline(x, final = i == plan.measures.lastIndex)
-            MeasureSlot(plan.measures[i].measure.id, measureLeft, x)
-        }
-        d.staffLines(left, x)
-        return SystemLayout(d.staffTop, left, x, slots)
-    }
-
-    /**
-     * How much to multiply each event's natural spacing by so the line fills [available].
-     * A short last line keeps its natural spacing.
-     */
-    private fun stretchFactor(plan: Plan, sys: SystemPlan, available: Float, isLastSystem: Boolean): Float {
-        val first = sys.measureIndices.first
-        val natural = sys.measureIndices.sumOf { plan.naturalWidth(it, it == first).toDouble() }.toFloat()
-        val springs = sys.measureIndices.sumOf { plan.measures[it].springTotal.toDouble() }.toFloat()
-        return if (isLastSystem && natural / available < MIN_FILL_TO_JUSTIFY_LAST_LINE) {
-            1f
-        } else {
-            1f + (available - natural) / springs.coerceAtLeast(Float.MIN_VALUE)
-        }
-    }
-
-    /** Draws measure [i] starting at [x0]. Returns the x of its closing barline. */
-    private fun drawMeasure(
-        d: StaffDrawer,
-        plan: Plan,
-        i: Int,
-        x0: Float,
-        firstInSystem: Boolean,
-        stretch: Float,
-    ): Float {
-        val measure = plan.measures[i]
-        val ctx = plan.contexts[i]
-        var x = x0 + Engraving.MEASURE_PAD_LEFT
-        if (!firstInSystem) {
-            // A clef change was drawn at the end of the measure before, so only key and time go here.
-            x = d.attributes(x, ctx, clef = false, ctx.keyChanged, ctx.timeChanged, leadingGap = false)
-        }
-        if (measure.isFullMeasureRest) {
-            // A whole-measure rest is centred in the measure.
-            val rest = measure.events[0] as RestEventPlan
-            val width = rest.justifiedRight(stretch)
-            d.rest(rest, x + (width - Bravura.metrics(Glyph.RestWhole).width) / 2)
-            x += width
-        } else {
-            for (ev in measure.events) {
-                x += ev.leftWidth
-                when (ev) {
-                    is NoteEventPlan -> d.noteEvent(ev, x)
-                    is RestEventPlan -> d.rest(ev, x)
-                }
-                x += ev.justifiedRight(stretch)
-            }
-        }
-        plan.contexts.getOrNull(i + 1)?.takeIf { it.clefChanged }?.let { x = d.clefChange(x, it) }
-        return x + Engraving.MEASURE_PAD_RIGHT
-    }
-
-    private fun emptyPage(score: Score) =
-        PageLayout(options.pageWidth, options.pageHeight, titleItems(score), emptyList(), emptyList())
 }

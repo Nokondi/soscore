@@ -24,6 +24,7 @@ import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 
@@ -68,7 +69,7 @@ class NotationRulesTest {
     @Test
     fun `longer notes get more space`() {
         val values = listOf(Duration.SIXTEENTH, Duration.EIGHTH, Duration.QUARTER, Duration.HALF, Duration.WHOLE)
-        val widths = values.map { NotationRules.spacingFor(it) }
+        val widths = values.map { NotationRules.spacingFor(it.ticks) }
         assertEquals(widths.sorted(), widths)
     }
 }
@@ -77,6 +78,102 @@ class ScoreLayouterTest {
     private val layouter = ScoreLayouter()
 
     private fun glyphs(page: PageLayout, g: Glyph) = page.items.filterIsInstance<GlyphItem>().filter { it.glyph == g }
+
+    /** Piano (a grand staff) and flute, with [measures] measures, each made by [rh], [lh] and [fl]. */
+    private fun ensemble(
+        measures: Int = 1,
+        rh: () -> List<Event> = { listOf(note(Step.E, 5), note(Step.F, 5), note(Step.G, 5), note(Step.A, 5)) },
+        lh: () -> List<Event> = { listOf(note(Step.C, 3, d = Duration.HALF), note(Step.G, 2, d = Duration.HALF)) },
+        fl: () -> List<Event> = { listOf(rest(Duration.WHOLE)) },
+    ): Score {
+        val piano = (0 until measures).map { i ->
+            Measure(
+                id(),
+                listOf(
+                    StaffMeasure(
+                        rh(),
+                        Clef.TREBLE.takeIf {
+                            i == 0
+                        },
+                    ),
+                    StaffMeasure(lh(), Clef.BASS.takeIf { i == 0 }),
+                ),
+                key = KeySignature.C_MAJOR.takeIf { i == 0 },
+                time = TimeSignature(4, 4).takeIf { i == 0 },
+            )
+        }
+        val flute = (0 until measures).map { i ->
+            Measure.singleStaff(id(), fl(), Clef.TREBLE.takeIf { i == 0 }, KeySignature.C_MAJOR.takeIf { i == 0 })
+                .copy(time = TimeSignature(4, 4).takeIf { i == 0 })
+        }
+        return Score(
+            ScoreMetadata(),
+            listOf(Part(id(), "Piano", piano, abbreviation = "Pno.", staves = 2), Part(id(), "Flute", flute)),
+        )
+    }
+
+    @Test
+    fun `every staff of every part is drawn, top to bottom`() {
+        val page = layouter.layout(ensemble()).pages.single()
+        val staves = page.systems.single().staves
+        assertEquals(listOf(0 to 0, 0 to 1, 1 to 0), staves.map { it.part to it.staff })
+        assertTrue(staves.zipWithNext().all { (a, b) -> b.top > a.bottom }, "each staff below the one before")
+        assertEquals(2, glyphs(page, Glyph.GClef).size, "piano upper staff and flute")
+        assertEquals(1, glyphs(page, Glyph.FClef).size, "piano lower staff")
+        // The gap between parts is wider than the gap within the grand staff.
+        assertTrue(staves[2].top - staves[1].bottom > staves[1].top - staves[0].bottom)
+    }
+
+    @Test
+    fun `notes that sound together line up across staves`() {
+        val s = ensemble()
+        val page = layouter.layout(s).pages.single()
+        val heads = page.items.filterIsInstance<GlyphItem>().filter { it.owner is ElementRef.NoteRef }
+        fun x(event: Event) = heads.single { (it.owner as ElementRef.NoteRef).eventId == event.id }.x
+        val rh = s.parts[0].measures[0].staves[0].events
+        val lh = s.parts[0].measures[0].staves[1].events
+        assertEquals(x(rh[0]), x(lh[0]), "beat 1")
+        assertEquals(x(rh[2]), x(lh[1]), "beat 3")
+        assertTrue(x(rh[1]) in x(lh[0])..x(lh[1]), "beat 2 falls between the left hand's notes")
+        // The flute's measure rest is centred in the measure, not placed on beat 1.
+        val restX = glyphs(page, Glyph.RestWhole).single().x
+        assertTrue(restX > x(rh[1]) && restX < x(rh[2]), "the rest is near the middle, at $restX")
+    }
+
+    @Test
+    fun `barlines join a grand staff, braces and names mark the parts`() {
+        val layout = layouter.layout(ensemble(measures = 30))
+        val first = layout.pages.first()
+        val system = first.systems.first()
+        val (upper, lower, flute) = system.staves
+        val barlines = first.items.filterIsInstance<LineItem>().filter { it.x1 == it.x2 && it.y2 - it.y1 > 3f }
+        assertTrue(
+            barlines.any {
+                it.y1 < upper.top && it.y2 > lower.bottom && it.y2 < flute.top
+            },
+            "through the grand staff",
+        )
+        assertTrue(barlines.any { it.y1 < flute.top && it.y1 > lower.bottom }, "the flute's own barlines")
+        assertTrue(barlines.any { it.y1 < upper.top && it.y2 > flute.bottom }, "one through every staff at the start")
+        val brace = glyphs(first, Glyph.Brace).first()
+        assertTrue(
+            brace.bounds.top <= upper.top + 0.1f && brace.bounds.bottom >= lower.bottom - 0.1f,
+            "spans the grand staff",
+        )
+        assertTrue(brace.bounds.right < system.left)
+        // Full names on the first line, abbreviations after; a part without one goes unnamed.
+        val names = layout.pages.flatMap { p -> p.items.filterIsInstance<LayoutItem.TextItem>() }.map { it.text }
+        assertEquals(1, names.count { it == "Piano" })
+        assertEquals(1, names.count { it == "Flute" })
+        assertEquals(layout.pages.sumOf { it.systems.size } - 1, names.count { it == "Pno." })
+    }
+
+    @Test
+    fun `a single staff has no barline at the start of its lines`() {
+        val page = layouter.layout(score(measure(note(Step.C, 5), clef = Clef.TREBLE))).pages.single()
+        val left = page.systems.single().left
+        assertTrue(page.items.filterIsInstance<LineItem>().none { it.x1 == it.x2 && it.x1 < left + 0.5f })
+    }
 
     @Test
     fun `draws clef, time signature, notes and a final barline`() {
@@ -193,9 +290,10 @@ class ScoreLayouterTest {
     }
 
     @Test
-    fun `eighth notes get flags`() {
+    fun `eighth notes on their own get flags`() {
         val e = Duration.EIGHTH
-        val s = score(measure(note(Step.G, 4, d = e), note(Step.D, 5, d = e), clef = Clef.TREBLE))
+        // Each eighth is alone in its beat, beside a rest, so there's nothing to beam it to.
+        val s = score(measure(note(Step.G, 4, d = e), rest(e), note(Step.D, 5, d = e), rest(e), clef = Clef.TREBLE))
         val page = layouter.layout(s).pages.single()
         assertEquals(1, glyphs(page, Glyph.Flag8thUp).size)
         assertEquals(1, glyphs(page, Glyph.Flag8thDown).size)
@@ -231,7 +329,7 @@ class ScoreLayouterTest {
         val barline = page.systems.single().measures[0].right
         assertTrue(change.x + Bravura.metrics(Glyph.CClefChange).advance < barline, "drawn before the barline")
         // It sits on the middle line, like a full-size alto clef.
-        assertEquals(Staff.y(page.systems.single().staffTop, Staff.MIDDLE_LINE), change.y)
+        assertEquals(Staff.y(page.systems.single().top, Staff.MIDDLE_LINE), change.y)
         // Reading order: the first measure's rest, the clef change, then the alto measure's notes.
         val order = layout.navigationOrder
         assertEquals(
@@ -256,7 +354,7 @@ class ScoreLayouterTest {
         val lines = layout.pages.flatMap { page ->
             val glyphItems = page.items.filterIsInstance<GlyphItem>()
             page.systems.map { sys ->
-                val onStaff = glyphItems.filter { it.y in sys.staffTop..sys.staffTop + Staff.HEIGHT }
+                val onStaff = glyphItems.filter { it.y in sys.top..sys.bottom }
                 Line(sys, onStaff.filter { it.glyph in fullClefs }, onStaff.filter { it.glyph in smallClefs })
             }
         }
@@ -280,6 +378,20 @@ class ScoreLayouterTest {
         // A sixteenth's flag and head need more room than its spring, which used to swallow the stretch.
         val sixteenths = { measure(*Array(16) { note(Step.G, 4, d = Duration.SIXTEENTH) }) }
         val measures = (1..12).flatMap { listOf(sixteenths(), sixteenths(), measure(rest(Duration.WHOLE))) }
+        val first = measures[0].withClef(Clef.TREBLE).copy(time = TimeSignature(4, 4))
+        val systems = layouter.layout(score(first, *measures.drop(1).toTypedArray())).pages.flatMap { it.systems }
+        assertTrue(systems.size > 1)
+        val opts = LayoutOptions()
+        for (sys in systems.dropLast(1)) assertEquals(opts.pageWidth - opts.margin, sys.right, 0.01f)
+    }
+
+    @Test
+    fun `lines with start repeats, on the barline or after a key change, still end at the right margin`() {
+        val quarters = { List(4) { note(Step.G, 4) }.toTypedArray() }
+        val measures = (0 until 40).map { i ->
+            val m = measure(*quarters(), key = if (i % 8 == 4) KeySignature(i % 5 - 2) else null)
+            if (i % 2 == 1 || i % 8 == 4) m.copy(startRepeat = true) else m
+        }
         val first = measures[0].withClef(Clef.TREBLE).copy(time = TimeSignature(4, 4))
         val systems = layouter.layout(score(first, *measures.drop(1).toTypedArray())).pages.flatMap { it.systems }
         assertTrue(systems.size > 1)
@@ -330,7 +442,7 @@ class ScoreLayouterTest {
     @Test
     fun `staff step mapping round-trips`() {
         val s = score(measure(note(Step.C, 5), clef = Clef.TREBLE))
-        val system = layouter.layout(s).pages.single().systems.single()
+        val system = layouter.layout(s).pages.single().systems.single().staves.single()
         for (step in -4..12) assertEquals(step, system.staffStepAt(system.yOf(step)))
     }
 
@@ -347,5 +459,31 @@ class ScoreLayouterTest {
         val wholeNote = NoteEvent(id(), listOf(Note(Pitch(Step.C, 5))), Duration(NoteValue.WHOLE))
         val page = layouter.layout(score(measure(wholeNote, clef = Clef.TREBLE))).pages.single()
         assertEquals(1, glyphs(page, Glyph.NoteheadWhole).size)
+    }
+
+    @Test
+    fun `a full-measure rest lasts the measure, whatever the time`() {
+        fun plan(time: TimeSignature, pickup: Boolean, vararg other: Event): MeasurePlan {
+            val m = Measure(
+                id(),
+                listOf(
+                    StaffMeasure(listOf(RestEvent(id(), Duration.WHOLE, fullMeasure = true)), clef = Clef.TREBLE),
+                    StaffMeasure(other.toList(), clef = Clef.BASS),
+                ),
+                time = time,
+                pickup = pickup,
+            )
+            val ctx = resolveContexts(listOf(m)).single()
+            return MeasurePlanner.plan(listOf(StaffInput(m, 0, ctx), StaffInput(m, 1, ctx)))
+        }
+        val quarter = Duration.QUARTER.ticks
+        // In 3/4, three quarters on the other staff: no fourth beat after the last of them.
+        val threeFour = plan(TimeSignature(3, 4), pickup = false, rest(), rest(), rest())
+        assertEquals(3 * quarter, threeFour.end)
+        assertEquals(NotationRules.spacingFor(quarter), threeFour.columns.last().spring)
+        // In 6/4, the measure runs past a whole note's length.
+        assertEquals(6 * quarter, plan(TimeSignature(6, 4), pickup = false, rest(Duration.HALF)).end)
+        // In a pickup, the measure is as long as what's written on the other staff.
+        assertEquals(quarter, plan(TimeSignature(3, 4), pickup = true, rest()).end)
     }
 }

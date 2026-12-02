@@ -3,6 +3,7 @@ package org.soscore.layout.smufl
 
 /** SMuFL glyphs used by the layout engine, with their code points. */
 enum class Glyph(val codepoint: Int) {
+    Brace(0xE000),
     GClef(0xE050),
     CClef(0xE05C),
     FClef(0xE062),
@@ -36,6 +37,20 @@ enum class Glyph(val codepoint: Int) {
     AccidentalSharp(0xE262),
     AccidentalDoubleSharp(0xE263),
     AccidentalDoubleFlat(0xE264),
+    RepeatDot(0xE044),
+    DynamicPiano(0xE520),
+    DynamicForte(0xE522),
+    DynamicPP(0xE52B),
+    DynamicMP(0xE52C),
+    DynamicMF(0xE52D),
+    DynamicFF(0xE52F),
+    MetNoteWhole(0xECA2),
+    MetNoteHalfUp(0xECA3),
+    MetNoteQuarterUp(0xECA5),
+    MetNote8thUp(0xECA7),
+    MetNote16thUp(0xECA9),
+    MetNote32ndUp(0xECAB),
+    MetAugmentationDot(0xECB7),
     RestWhole(0xE4E3),
     RestHalf(0xE4E4),
     RestQuarter(0xE4E5),

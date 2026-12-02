@@ -16,6 +16,7 @@ import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
@@ -78,6 +79,9 @@ class DescriptionsTest {
     }
 }
 
+private fun note(id: String, step: Step, octave: Int, d: Duration = Duration.QUARTER) =
+    NoteEvent(ElementId(id), listOf(Note(Pitch(step, octave))), d)
+
 class ScoreDescriberTest {
     private val chord = NoteEvent(
         ElementId("chord"),
@@ -132,6 +136,8 @@ class ScoreDescriberTest {
         val layout = ScoreLayouter().layout(score)
         val order = layout.navigationOrder
         val expected = listOf(
+            // Each staff's run on a line starts with its label.
+            ElementRef.StaffRef(ElementId("p"), 0, m1.id, m2.id),
             ElementRef.AttributeRef(m1.id, AttributeKind.CLEF),
             ElementRef.AttributeRef(m1.id, AttributeKind.KEY),
             ElementRef.AttributeRef(m1.id, AttributeKind.TIME),
@@ -141,6 +147,8 @@ class ScoreDescriberTest {
             ElementRef.NoteRef(chord.id, 2),
             ElementRef.EventRef(rest.id),
             ElementRef.NoteRef(single.id, 0),
+            // The score's last barline is a final one, which can be selected.
+            ElementRef.BarlineRef(m2.id, start = false),
         )
         assertEquals(expected, order)
         // Every navigable element can be described.
@@ -154,6 +162,73 @@ class ScoreDescriberTest {
         val notes = ScoreLayouter().layout(s).navigationOrder.filterIsInstance<ElementRef.NoteRef>()
         // Index 2 is now the D (lowest), index 0 the A (highest).
         assertEquals(listOf(2, 1, 0), notes.map { it.noteIndex })
+    }
+
+    @Test
+    fun `several staves are read staff by staff, each starting with its label`() {
+        val piano = Part(
+            ElementId("piano"),
+            "Piano",
+            listOf(
+                Measure(
+                    ElementId("pm1"),
+                    listOf(
+                        StaffMeasure(listOf(note("rh1", Step.E, 5), note("rh2", Step.F, 5)), Clef.TREBLE),
+                        StaffMeasure(listOf(note("lh1", Step.C, 3, Duration.HALF)), Clef.BASS),
+                    ),
+                    key = KeySignature(-1),
+                    time = TimeSignature(2, 4),
+                ),
+            ),
+            staves = 2,
+        )
+        val flute = Part(
+            ElementId("flute"),
+            "Flute",
+            listOf(
+                Measure.singleStaff(ElementId("fm1"), listOf(note("fl1", Step.A, 5, Duration.HALF)), Clef.TREBLE)
+                    .copy(key = KeySignature(-1), time = TimeSignature(2, 4)),
+            ),
+        )
+        val s = Score(ScoreMetadata(), listOf(piano, flute))
+        val order = ScoreLayouter().layout(s).navigationOrder
+        val describe = ScoreDescriber(s)::describe
+        assertEquals(
+            listOf(
+                "Piano, upper staff, measure 1",
+                "treble clef, measure 1",
+                "key signature, 1 flat, measure 1",
+                "time signature, 2 over 4, measure 1",
+                "E 5, quarter note, measure 1",
+                "F 5, quarter note, measure 1",
+                "final barline, end of measure 1",
+                "Piano, lower staff, measure 1",
+                "bass clef, measure 1",
+                "key signature, 1 flat, measure 1",
+                "time signature, 2 over 4, measure 1",
+                "C 3, half note, measure 1",
+                "final barline, end of measure 1",
+                "Flute, measure 1",
+                "treble clef, measure 1",
+                "key signature, 1 flat, measure 1",
+                "time signature, 2 over 4, measure 1",
+                "A 5, half note, measure 1",
+                "final barline, end of measure 1",
+            ),
+            order.map(describe),
+        )
+        // The lower staff's clef and key are its own elements, not repeats of the upper staff's.
+        assertEquals(order.size, order.distinct().size)
+    }
+
+    @Test
+    fun `a pickup is measure 0, so the first full measure is measure 1`() {
+        val pickup = Measure.singleStaff(ElementId("pickup"), listOf(single), Clef.TREBLE).copy(pickup = true)
+        val s = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Oboe", listOf(pickup, m1))))
+        val describe = ScoreDescriber(s)::describe
+        assertEquals("B flat 4, eighth note, measure 0", describe(ElementRef.NoteRef(single.id, 0)))
+        assertEquals("dotted half rest, measure 1", describe(ElementRef.EventRef(rest.id)))
+        assertEquals("Oboe, measures 0 to 1", describe(ElementRef.StaffRef(ElementId("p"), 0, pickup.id, m1.id)))
     }
 
     @Test

@@ -63,8 +63,12 @@ object LengthEdits {
     /** Takes the selected note out of its chord, leaving the chord's other notes. */
     val removeFromChord: Edit = RemoveFromChord
 
-    /** What the delete key does: takes a selected note of a chord out of it, or turns notes into rests. */
+    /**
+     * What the delete key does: removes a selected mark, takes a selected note of a chord out of it, or turns notes
+     * into rests.
+     */
     fun deletion(score: Score, selection: Set<ElementRef>): Edit {
+        if (selection.singleOrNull()?.let(MarkEdits::isMark) == true) return MarkEdits.remove
         val ref = selection.singleOrNull() as? ElementRef.NoteRef
         val chord = ref?.let { score.staffLines().note(it.eventId, it.noteIndex) }?.event?.notes?.size ?: 0
         return if (chord > 1) removeFromChord else toRest
@@ -85,7 +89,7 @@ object LengthEdits {
         return if (events.all { it.event is RestEvent }) lengths + toNote() else lengths + deletion(score, selection)
     }
 
-    internal const val SELECT_A_NOTE_OR_REST = "Select a note or rest first."
+    const val SELECT_A_NOTE_OR_REST = "Select a note or rest first."
 }
 
 /** "A whole note", "A dotted quarter rest". */
@@ -227,7 +231,7 @@ private object RemoveFromChord : Edit {
 }
 
 /** Adds to [changes] the event before [at] with its ties to [pitches] removed, if it has any: they'd tie to nothing. */
-private fun untiedInto(at: EventAt, pitches: Set<Pitch>, changes: MutableMap<ElementId, Event>) {
+internal fun untiedInto(at: EventAt, pitches: Set<Pitch>, changes: MutableMap<ElementId, Event>) {
     val before = at.line.events.getOrNull(at.position - 1)?.second as? NoteEvent ?: return
     val current = changes[before.id] as? NoteEvent ?: before
     if (current.notes.none { it.tiedToNext && it.pitch in pitches }) return

@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
@@ -69,6 +70,10 @@ internal class PaletteState(
     /** Whether a note is selected, for the accidentals and tie: in Add mode, the note just entered. */
     val noteSelected: Boolean,
     val tied: Boolean,
+    /** Whether the sign buttons have somewhere to put a sign: the cursor, or a selected note, rest or sign. */
+    val canPlace: Boolean = false,
+    /** The sign panel that's open, if one is. */
+    val panel: SignKind? = null,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -80,6 +85,8 @@ internal class PaletteState(
                 enabled = true,
                 noteSelected = selected != null && !selected.rest,
                 tied = selected?.tied == true,
+                canPlace = true,
+                panel = state.signPanel,
             )
         } else {
             PaletteState(
@@ -90,6 +97,8 @@ internal class PaletteState(
                 enabled = selected != null,
                 noteSelected = selected != null && !selected.rest,
                 tied = selected?.tied == true,
+                canPlace = SignPlacing.canPlace(state),
+                panel = state.signPanel,
             )
         }
     }
@@ -102,10 +111,14 @@ internal class PaletteActions(
     val rests: () -> Unit,
     val accidental: (Int) -> Unit,
     val tie: () -> Unit,
+    val openPanel: (SignKind) -> Unit = {},
+    val closePanel: () -> Unit = {},
+    val choose: (SignKind, SignChoice) -> Unit = { _, _ -> },
 )
 
 /**
- * The palette: note lengths, a dot, notes or rests, the accidentals and a tie, as buttons at least 48dp square,
+ * The palette: note lengths, a dot, notes or rests, the accidentals and a tie, and buttons that pop out panels of
+ * clefs, keys, time signatures, barlines, dynamics, text and tempo marks, as buttons at least 48dp square,
  * drawn with Bravura but named in words. The lengths are a group of radio buttons ("Quarter note, selected"); the
  * dot, rests and tie are switches. Down the left of the score, or [across] the bottom in narrow windows.
  */
@@ -125,8 +138,10 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Action("Sharp", state.noteSelected, { actions.accidental(Pitch.SHARP) }) { Glyph(SHARP) }
                 Action("Flat", state.noteSelected, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
                 Action("Natural", state.noteSelected, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
-                Toggle("Tie", state.tied, state.noteSelected, actions.tie) { TieIcon() }
+                Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
             }
+            Divider(across)
+            Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
         }
         if (across) {
             Row(
@@ -162,14 +177,21 @@ private fun Lengths(state: PaletteState, actions: PaletteActions) {
 }
 
 @Composable
-private fun Toggle(name: String, on: Boolean, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) =
-    PaletteButton(
-        name,
-        selected = on,
-        enabled = enabled,
-        modifier = Modifier.toggleable(on, enabled = enabled, role = Role.Switch) { onClick() },
-        icon = icon,
-    )
+private fun Toggle(
+    name: String,
+    on: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    needs: String = A_NOTE_OR_REST,
+    icon: @Composable () -> Unit,
+) = PaletteButton(
+    name,
+    selected = on,
+    enabled = enabled,
+    modifier = Modifier.toggleable(on, enabled = enabled, role = Role.Switch) { onClick() },
+    needs = needs,
+    icon = icon,
+)
 
 @Composable
 private fun Action(name: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) = PaletteButton(
@@ -177,6 +199,7 @@ private fun Action(name: String, enabled: Boolean, onClick: () -> Unit, icon: @C
     selected = false,
     enabled = enabled,
     modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+    needs = A_NOTE,
     icon = icon,
 )
 
@@ -186,11 +209,12 @@ private fun Action(name: String, enabled: Boolean, onClick: () -> Unit, icon: @C
  * keyboard focus.
  */
 @Composable
-private fun PaletteButton(
+internal fun PaletteButton(
     name: String,
     selected: Boolean,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    needs: String = A_NOTE_OR_REST,
     icon: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -210,7 +234,11 @@ private fun PaletteButton(
                 },
             )
             .then(modifier)
-            .semantics { contentDescription = name }
+            .semantics {
+                contentDescription = name
+                // Disabled buttons say why, not just that they are.
+                if (!enabled) stateDescription = "unavailable: select $needs first"
+            }
             .alpha(if (enabled) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center,
     ) { icon() }
@@ -225,7 +253,7 @@ private fun Divider(across: Boolean) = if (across) {
 
 /** A Bravura glyph, centred by its drawn bounds: SMuFL glyphs sit on a baseline far from their middle. */
 @Composable
-private fun Glyph(glyph: String) {
+internal fun Glyph(glyph: String) {
     val context = LocalContext.current
     val color = LocalContentColor.current
     val paint = remember(context) {
@@ -263,11 +291,17 @@ private fun TieIcon() {
 }
 
 private val SIZE: Dp = 52.dp
-private val COLUMN_WIDTH: Dp = (SIZE + 4.dp) * 2 + 8.dp
+
+// A few dp spare, so rounding to pixels never pushes the second button onto a row of its own.
+private val COLUMN_WIDTH: Dp = (SIZE + 4.dp) * 2 + 12.dp
 private val ICON: Dp = 32.dp
 private val FOCUS_WIDTH: Dp = 3.dp
 private const val DISABLED_ALPHA = 0.38f
 private const val GLYPH_SCALE = 0.9f
+
+/** What a disabled button needs selected, as TalkBack is told. */
+private const val A_NOTE = "a note"
+private const val A_NOTE_OR_REST = "a note or rest"
 private val BRAVURA = org.soscore.render.R.font.bravura
 private const val QUARTER = 2
 
@@ -334,5 +368,8 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         },
         accidental = { alter -> viewModel.editing.edit(NoteEdits.accidental(alter)) },
         tie = { viewModel.editing.chosen(NoteEdits::tieOrUntie) },
+        openPanel = viewModel.signs::open,
+        closePanel = viewModel.signs::close,
+        choose = viewModel.signs::choose,
     )
 }

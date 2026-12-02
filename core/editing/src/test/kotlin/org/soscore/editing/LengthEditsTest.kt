@@ -159,12 +159,20 @@ class LengthEditsTest {
         assertEquals(
             listOf(
                 "Move up a step", "Move down a step", "Move up an octave", "Move down an octave", "Sharpen", "Flatten",
-                "Add tie", "Make longer", "Make shorter", "Remove dot", "Turn into rest",
+                "Add tie", "Make longer", "Make shorter", "Remove dot", "Turn into rest", "Swap with previous",
+                "Swap with next",
             ),
             Edits.available(s, setOf(ref(s.find("C5q.")))).map { it.name },
         )
         assertEquals(
-            listOf("Make longer", "Make shorter", "Add dot", "Turn into a note"),
+            listOf(
+                "Make longer",
+                "Make shorter",
+                "Add dot",
+                "Turn into a note",
+                "Swap with previous",
+                "Swap with next",
+            ),
             Edits.available(s, setOf(ref(s.find("r:h")))).map { it.name },
         )
     }

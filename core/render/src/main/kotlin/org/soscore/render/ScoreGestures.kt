@@ -39,51 +39,113 @@ class Ghost(
 class Placing(val snap: (page: Int, x: Float, y: Float) -> Ghost?, val place: (page: Int, x: Float, y: Float) -> Unit)
 
 /**
- * Dragging scrolls and pinching zooms. While [placing] is true, one finger places symbols instead, so scrolling takes
- * two. Nothing moves until the fingers have moved past the touch slop, so a tap stays a tap.
+ * Moving symbols by dragging them, in Edit mode: [start] says whether a drag starting at a tap on a symbol moves it;
+ * [preview] gives the ghost of where it would go with the finger at a point on page `page`, in staff spaces; [finish]
+ * moves it there.
  */
-internal fun Modifier.panAndZoom(state: ScoreViewState, placing: () -> Boolean): Modifier = pointerInput(state) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        var moving = false
-        var travel = Offset.Zero
-        var scaled = 1f
-        do {
-            val event = awaitPointerEvent()
-            val fingers = event.changes.count { it.pressed }
-            if (state.scale != 0f && (!placing() || fingers >= 2)) {
-                val pan = event.calculatePan()
-                val zoom = event.calculateZoom()
-                if (!moving) {
-                    travel += pan
-                    scaled *= zoom
-                    moving = travel.getDistance() > viewConfiguration.touchSlop || abs(1f - scaled) > ZOOM_SLOP
-                }
-                if (moving) {
-                    state.offset += pan
-                    if (zoom != 1f) state.zoomBy(zoom, event.calculateCentroid())
-                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                }
-            }
-        } while (event.changes.any { it.pressed })
-    }
+class SymbolDragging(
+    val start: (ScoreTap) -> Boolean,
+    val preview: (page: Int, x: Float, y: Float) -> Ghost?,
+    val finish: (page: Int, x: Float, y: Float) -> Unit,
+)
+
+/** Whether a symbol drag has this gesture, so one finger doesn't scroll meanwhile. */
+internal class DragOwner {
+    var owned = false
 }
 
 /**
- * Taps report what they hit, and double taps fit the page width; not while [placing], when a tap places a symbol.
- * Accessibility clicks don't come this way, so a screen reader's double tap still reaches each symbol's node.
+ * Dragging scrolls and pinching zooms. While [placing] is true, or [drag] owns the gesture, one finger places or
+ * moves symbols instead, so scrolling takes two. Nothing moves until the fingers have moved past the touch slop, so
+ * a tap stays a tap.
+ */
+internal fun Modifier.panAndZoom(state: ScoreViewState, drag: DragOwner, placing: () -> Boolean): Modifier =
+    pointerInput(state) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var moving = false
+            var travel = Offset.Zero
+            var scaled = 1f
+            do {
+                val event = awaitPointerEvent()
+                val fingers = event.changes.count { it.pressed }
+                val oneFingerScrolls = !placing() && !drag.owned
+                if (state.scale != 0f && (oneFingerScrolls || fingers >= 2)) {
+                    val pan = event.calculatePan()
+                    val zoom = event.calculateZoom()
+                    if (!moving) {
+                        travel += pan
+                        scaled *= zoom
+                        moving = travel.getDistance() > viewConfiguration.touchSlop || abs(1f - scaled) > ZOOM_SLOP
+                    }
+                    if (moving) {
+                        state.offset += pan
+                        if (zoom != 1f) state.zoomBy(zoom, event.calculateCentroid())
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+
+/**
+ * Taps report what they hit, double taps fit the page width, and long presses ask for the menu of what they hit; not
+ * while [placing], when a tap places a symbol. Accessibility clicks don't come this way, so a screen reader's double
+ * tap still reaches each symbol's node.
  */
 internal fun Modifier.taps(
     state: ScoreViewState,
     layout: () -> ScoreLayout,
     minTargetPx: () -> Float,
     onTap: (ScoreTap) -> Unit,
+    onMenu: (ScoreTap) -> Unit,
     placing: () -> Boolean,
 ): Modifier = pointerInput(state) {
     detectTapGestures(
         onDoubleTap = { if (!placing()) state.fitWidth(layout()) },
+        onLongPress = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onMenu) },
         onTap = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onTap) },
     )
+}
+
+/**
+ * Dragging a symbol, if [dragging] takes it: after the touch slop, the ghost shows where it would go, and lifting
+ * moves it there; a second finger cancels it, for scrolling. While it has the gesture, [owner] keeps one finger from
+ * scrolling.
+ */
+internal fun Modifier.symbolDrags(
+    state: ScoreViewState,
+    layout: () -> ScoreLayout,
+    minTargetPx: () -> Float,
+    owner: DragOwner,
+    dragging: () -> SymbolDragging?,
+    show: (Ghost?) -> Unit,
+): Modifier = pointerInput(state) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val drag = claim(dragging(), hitTest(layout(), state, down.position, minTargetPx())) ?: return@awaitEachGesture
+        owner.owned = true
+        var moving = false
+        var last = down.position
+        var cancelled = false
+        do {
+            val event = awaitPointerEvent()
+            if (event.changes.count { it.pressed } >= 2) cancelled = true
+            val change = event.changes.firstOrNull { it.id == down.id }?.takeIf { it.pressed }
+            if (change != null && !cancelled) {
+                last = change.position
+                moving = moving || (last - down.position).getDistance() > viewConfiguration.touchSlop
+                if (moving) {
+                    change.consume()
+                    show(state.toPage(layout(), last)?.let { (p, x, y) -> drag.preview(p, x, y) })
+                }
+            }
+            if (cancelled) show(null)
+        } while (change != null)
+        show(null)
+        owner.owned = false
+        if (moving && !cancelled) state.toPage(layout(), last)?.let { (p, x, y) -> drag.finish(p, x, y) }
+    }
 }
 
 /**
@@ -172,6 +234,10 @@ private class Snapper(
         return p.snap(page, x, y)?.let { Snap(page, x, y, it) }
     }
 }
+
+/** [drag], if it takes a drag starting at [tap]: one on a symbol it can move. */
+private fun claim(drag: SymbolDragging?, tap: ScoreTap?): SymbolDragging? =
+    drag?.takeIf { tap?.hit != null && it.start(tap) }
 
 /** How long after a pen was last over the page touches still don't place anything, in milliseconds. */
 private const val PEN_RECENT_MS = 1500L

@@ -22,8 +22,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -72,6 +74,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
+    FocusScoreAfterSigns(state.signPanel != null || state.signDialog != null, scoreFocus)
     // A newly opened score starts fitted to the screen, at its first page.
     LaunchedEffect(state.document) { if (state.document > 0) viewState.fitWidth(state.layout) }
 
@@ -89,6 +92,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             }
             val paletteActions = remember(viewModel) { paletteActions(viewModel) }
             WithPalette(state, paletteActions, Modifier.weight(1f)) {
+                val editMode = state.mode == EditMode.EDIT
                 ScoreView(
                     layout = state.layout,
                     describe = viewModel::describe,
@@ -98,19 +102,27 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     actions = viewModel.editing::actionsFor,
                     cursor = remember(state.mode, state.score, state.cursor) { state.scoreCursor(viewModel.entering) },
                     placing = if (state.mode == EditMode.ADD) viewModel.touch.placing else null,
+                    dragging = if (editMode) viewModel.drags.dragging else null,
+                    onMenu = viewModel.menus::openAt,
                     modifier = Modifier
                         .fillMaxSize()
                         .focusRequester(scoreFocus)
                         .onKeyEvent { event ->
-                            event.type == KeyEventType.KeyDown && handleScoreKey(event, state, viewModel)
+                            event.type == KeyEventType.KeyDown &&
+                                (
+                                    handleMenuKey(event, state, viewModel.menus, viewState) ||
+                                        handleScoreKey(event, state, viewModel)
+                                    )
                         },
                 )
+                state.menu?.let { ContextMenuView(it, viewModel.menus.items(it.ref), viewModel.menus::close) }
             }
         }
     }
     if (state.warningDetails) WarningDetails(state.warnings, viewModel.notices::hideDetails)
     state.openError?.let { OpenErrorDialog(it, viewModel.notices::dismissError) }
     if (state.shortcuts) ShortcutsDialog(viewModel.notices::hideShortcuts)
+    state.signDialog?.let { SignDialog(it, viewModel.signs::placeFromDialog, viewModel.signs::closeDialog) }
 }
 
 private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."
@@ -204,6 +216,7 @@ private fun handleScreenKey(
     openFile: () -> Unit,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
+    if (openSignPanel(event, viewModel)) return true
     when {
         event.key == Key.E -> viewModel.toggleMode()
         event.key == Key.Z && event.isShiftPressed -> viewModel.editing.redo()
@@ -211,6 +224,7 @@ private fun handleScreenKey(
         event.key == Key.Y -> viewModel.editing.redo()
         event.key == Key.O && !state.opening -> openFile()
         event.key == Key.Slash -> viewModel.notices.showShortcuts()
+        event.key in CLIPBOARD_KEYS -> clipboardKey(event.key, viewModel.menus)
         else -> return false
     }
     return true

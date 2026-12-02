@@ -2,6 +2,7 @@ package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -12,6 +13,38 @@ import org.soscore.layout.ElementRef
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
 import org.soscore.model.Step
+import org.soscore.render.ScoreViewState
+import org.soscore.render.screenBounds
+
+/** Control with C, X and V: copy, cut and paste the selected note or rest. */
+internal val CLIPBOARD_KEYS = setOf(Key.C, Key.X, Key.V)
+
+internal fun clipboardKey(key: Key, menus: Menus) = when (key) {
+    Key.C -> menus.copy()
+    Key.X -> menus.cut()
+    else -> menus.paste()
+}
+
+/**
+ * Keys for the context menu and swapping, in Edit mode: `Shift+F10` or the menu key open the selection's menu, by
+ * it; `Alt+←/→` swap the selected note or rest with its neighbour. Returns whether the key was used.
+ */
+internal fun handleMenuKey(event: KeyEvent, state: EditorUiState, menus: Menus, view: ScoreViewState): Boolean {
+    if (state.mode != EditMode.EDIT) return false
+    val menuKey = event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed)
+    val swap = event.isAltPressed && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+    when {
+        menuKey -> {
+            val at = state.selection.firstOrNull()?.let { view.screenBounds(state.layout, it) }
+            menus.openForSelection(at?.left ?: 0f, at?.bottom ?: 0f)
+        }
+
+        swap -> menus.swap(next = event.key == Key.DirectionRight)
+
+        else -> return false
+    }
+    return true
+}
 
 /** Picks the edit to make from the score and selection as they are when it's made, such as tie or untie. */
 internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit

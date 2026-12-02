@@ -80,6 +80,7 @@ data class TimeSignature(val beats: Int, val beatType: Int, val symbol: TimeSymb
         private val CUT_TIME = 2 to 2
 
         val COMMON = TimeSignature(4, 4, TimeSymbol.COMMON)
+        val CUT = TimeSignature(2, 2, TimeSymbol.CUT)
         val FOUR_FOUR = TimeSignature(4, 4)
     }
 }

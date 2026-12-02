@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -80,6 +81,8 @@ fun ScoreView(
     actions: (ElementRef) -> List<ScoreAction> = { emptyList() },
     cursor: ScoreCursor? = null,
     placing: Placing? = null,
+    dragging: SymbolDragging? = null,
+    onMenu: (ScoreTap) -> Unit = {},
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
@@ -93,6 +96,9 @@ fun ScoreView(
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val minTargetPx by rememberUpdatedState(minTouchTargetPx())
     val currentPlacing by rememberUpdatedState(placing)
+    val currentDragging by rememberUpdatedState(dragging)
+    val currentOnMenu by rememberUpdatedState(onMenu)
+    val dragOwner = remember { DragOwner() }
     var ghost by remember { mutableStateOf<Ghost?>(null) }
     LaunchedEffect(placing == null) { if (placing == null) ghost = null }
 
@@ -109,8 +115,11 @@ fun ScoreView(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .scoreSemantics(state, layout)
-            .panAndZoom(state) { currentPlacing != null }
-            .taps(state, { currentLayout }, { minTargetPx }, { currentOnTap(it) }) { currentPlacing != null }
+            .panAndZoom(state, dragOwner) { currentPlacing != null }
+            .taps(state, { currentLayout }, { minTargetPx }, { currentOnTap(it) }, { currentOnMenu(it) }) {
+                currentPlacing != null
+            }
+            .symbolDrags(state, { currentLayout }, { minTargetPx }, dragOwner, { currentDragging }) { ghost = it }
             .placing(state, { currentLayout }, { currentPlacing }) { ghost = it },
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -120,7 +129,12 @@ fun ScoreView(
             ghost?.let { drawGhost(layout, state, it, colors) }
             if (focused && keyboardMode) drawFocusRing(colors)
         }
-        AccessibilityNodes(layout, state, selection, SymbolText(describe, actions), onTap, cursor)
+        // A screen reader's long click opens the symbol's menu by the symbol, as a long press does.
+        val menuAt: (ScoreTap) -> Unit = { tap ->
+            val r = state.toScreen(layout, tap.pageIndex, Rect(tap.x, tap.y, tap.x, tap.y))
+            onMenu(tap.copy(screen = Offset(r.left, r.top)))
+        }
+        AccessibilityNodes(layout, state, selection, SymbolText(describe, actions, menuAt), onTap, cursor)
     }
 }
 
@@ -277,6 +291,7 @@ private fun PageNodes(
                 // Each staff's run starts with its label, so screen-reader users can jump staff by staff.
                 heading = target.ref is ElementRef.StaffRef,
                 onClick = { onTap(tap) },
+                onLongClick = { text.menu(tap) },
             )
         }
     }
@@ -291,6 +306,7 @@ private fun SymbolNode(
     order: Int,
     heading: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Box(
         Modifier
@@ -306,6 +322,10 @@ private fun SymbolNode(
                     onClick()
                     true
                 }
+                onLongClick(label = "open menu") {
+                    onLongClick()
+                    true
+                }
                 customActions = actions().map {
                     CustomAccessibilityAction(it.label) {
                         it.perform()
@@ -317,7 +337,11 @@ private fun SymbolNode(
 }
 
 /** What a symbol's accessibility node says ([describe]) and offers ([actions]), by its reference. */
-private class SymbolText(val describe: (ElementRef) -> String, val actions: (ElementRef) -> List<ScoreAction>)
+private class SymbolText(
+    val describe: (ElementRef) -> String,
+    val actions: (ElementRef) -> List<ScoreAction>,
+    val menu: (ScoreTap) -> Unit,
+)
 
 /** Sizes and positions this node to [bounds] (in pixels) on every layout pass, without recomposing. */
 internal fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->

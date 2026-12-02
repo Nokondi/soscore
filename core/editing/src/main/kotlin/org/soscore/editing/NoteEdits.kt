@@ -28,6 +28,15 @@ object NoteEdits {
     val octaveDown: Edit =
         PitchEdit("Move down an octave", "Moved down an octave", { p, _ -> p.octaves(-1) }, ::tooLow)
 
+    /** Up ([steps] positive) or down by [steps] steps of the scale, in the key: what dragging a note does. */
+    fun steps(steps: Int): Edit {
+        val way = if (steps > 0) "up" else "down"
+        val count = if (kotlin.math.abs(steps) == 1) "a step" else "${kotlin.math.abs(steps)} steps"
+        return PitchEdit("Move $way $count", "Moved $way $count", { p, key -> p.step(steps, key) }) {
+            if (steps > 0) tooHigh(it) else tooLow(it)
+        }
+    }
+
     /** A semitone up or down, by changing the note's accidental: F to F sharp, F sharp to F double sharp. */
     val sharpen: Edit = PitchEdit("Sharpen", "Sharpened", { p, _ -> p.altered(1) }) {
         "${Descriptions.pitch(it)} can't be sharpened further."
@@ -120,7 +129,23 @@ object Edits {
     }
 
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
-        NoteEdits.available(score, selection) + LengthEdits.available(score, selection)
+        NoteEdits.available(score, selection) + LengthEdits.available(score, selection) + swaps(score, selection) +
+            MarkEdits.available(score, selection)
+
+    /** The first selected note's or rest's event, for copying, or null. */
+    fun selectedEvent(score: Score, selection: Set<ElementRef>): Event? =
+        selectedEvents(score.staffLines(), selection).firstOrNull()?.event
+
+    /** The event [by] places along the staff from [ref]'s, as a ref to it (its first note, if a note), or null. */
+    fun neighbour(score: Score, ref: ElementRef, by: Int): ElementRef? {
+        val at = selectedEvents(score.staffLines(), setOf(ref)).firstOrNull() ?: return null
+        val event = at.line.events.getOrNull(at.position + by)?.second ?: return null
+        return if (event is NoteEvent) ElementRef.NoteRef(event.id, 0) else ElementRef.EventRef(event.id)
+    }
+
+    /** Swapping with the neighbours, offered for a selected note or rest. */
+    private fun swaps(score: Score, selection: Set<ElementRef>): List<Edit> =
+        if (summary(score, selection) == null) emptyList() else listOf(MoveEdits.swapPrevious, MoveEdits.swapNext)
 }
 
 private val NoteAt.tied: Boolean get() = event.notes[index].tiedToNext

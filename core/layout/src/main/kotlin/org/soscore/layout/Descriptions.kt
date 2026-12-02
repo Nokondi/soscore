@@ -138,7 +138,26 @@ object Descriptions {
     fun spoken(text: String): String = NOTE_A.replace(text, "A$ZERO_WIDTH_SPACE")
 
     private const val ZERO_WIDTH_SPACE = "​"
-    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b))""")
+    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
+}
+
+/** Keys by name, for the key signature panel. */
+object KeyNames {
+    /** The keys [key] is written for: "D major or B minor", "B flat major or G minor". */
+    fun of(key: KeySignature): String {
+        val i = key.fifths + KeySignature.MAX_ACCIDENTALS
+        return "${MAJOR_KEYS[i]} major or ${MINOR_KEYS[i]} minor"
+    }
+
+    /** Major and minor keys by key signature, from seven flats to seven sharps. */
+    private val MAJOR_KEYS = listOf(
+        "C flat", "G flat", "D flat", "A flat", "E flat", "B flat", "F",
+        "C", "G", "D", "A", "E", "B", "F sharp", "C sharp",
+    )
+    private val MINOR_KEYS = listOf(
+        "A flat", "E flat", "B flat", "F", "C", "G", "D",
+        "A", "E", "B", "F sharp", "C sharp", "G sharp", "D sharp", "A sharp",
+    )
 }
 
 /** Describes elements of one [Score] by reference. Build a new one when the score changes. */

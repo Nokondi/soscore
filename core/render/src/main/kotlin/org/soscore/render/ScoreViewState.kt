@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
+import org.soscore.layout.ElementRef
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
@@ -134,6 +135,10 @@ class ScoreViewState {
         const val BRING_INTO_VIEW_MARGIN = 3f
     }
 }
+
+/** Where [ref] is drawn on the view, in pixels, or null if it isn't drawn: for showing a menu by it. */
+fun ScoreViewState.screenBounds(layout: ScoreLayout, ref: ElementRef): Rect? =
+    layout.locate(ref)?.let { (page, bounds) -> toScreen(layout, page, bounds) }
 
 @Composable
 fun rememberScoreViewState(): ScoreViewState = remember { ScoreViewState() }

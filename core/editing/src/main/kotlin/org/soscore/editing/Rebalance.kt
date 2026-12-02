@@ -44,7 +44,7 @@ internal fun Score.pieces(part: Int, staff: Int, from: Int, until: Int = parts[p
 }
 
 /** How long [event] lasts in measure [measure]: a measure rest lasts the measure. */
-private fun Score.lengthOf(event: Event, part: Int, measure: Int, staff: Int): Int =
+internal fun Score.lengthOf(event: Event, part: Int, measure: Int, staff: Int): Int =
     if (event is RestEvent && event.fullMeasure) capacity(part, measure, staff) else event.duration.ticks
 
 /**
@@ -191,7 +191,7 @@ private fun Part.withStaffEvents(start: Int, staff: Int, events: List<List<Event
 )
 
 /** Pours pieces into measures one at a time, taking new IDs from [ids], and notes which events it split. */
-private class Pour(private val ids: IdSource) {
+internal class Pour(private val ids: IdSource) {
     val split = mutableSetOf<ElementId>()
 
     /**

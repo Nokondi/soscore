@@ -71,6 +71,14 @@ data class EditorUiState(
     val inputDuration: Duration = Duration.QUARTER,
     /** Whether tapping the page in Add mode places rests rather than notes. */
     val inputRest: Boolean = false,
+    /** The context menu, while it's open. */
+    val menu: ContextMenu? = null,
+    /** Whether something has been copied, so paste can be offered. */
+    val canPaste: Boolean = false,
+    /** The palette's sign panel that's open, if one is. */
+    val signPanel: SignKind? = null,
+    /** The dialog asking for a sign the panels don't list, if it's open. */
+    val signDialog: SignKind? = null,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -113,6 +121,20 @@ class EditorViewModel : ViewModel() {
 
     /** Edits to the score, and undo and redo. */
     val editing = Editing()
+
+    /** The context menu and the clipboard. */
+    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing)
+
+    /** Dragging notes and rests in Edit mode. */
+    val drags = Drags(state, ::selectOnly, editing)
+
+    /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
+    val signs = SignPlacing(state, { change -> _state.update(change) }) { make ->
+        if (_state.value.mode == EditMode.ADD) runEdit { it.perform(make(it.cursor)) } else editing.edit(make(null))
+    }
+
+    /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
+    private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
 
     inner class Editing {
         /** Makes [edit] to the selection, and says what was done, or why it couldn't be. */

@@ -1,6 +1,8 @@
 package org.soscore.app.editor
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -35,6 +37,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import org.soscore.editing.Edits
+import org.soscore.editing.LengthEdits
+import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreView
@@ -73,19 +79,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         modifier = modifier.onPreviewKeyEvent { event -> handleScreenKey(event, state, viewModel, openFile) },
         topBar = { EditorTopBar(TopBarState.of(state), topBarActions) },
         bottomBar = {
-            StatusLine(
-                state.status.ifEmpty {
-                    when (state.mode) {
-                        EditMode.EDIT ->
-                            "Edit mode: tap a symbol, or use the arrow keys, to select it. " +
-                                "Control slash lists the keyboard shortcuts."
-
-                        EditMode.ADD ->
-                            "Add mode: A to G enter notes at the cursor, and the arrows move it. " +
-                                "Control slash lists the keyboard shortcuts."
-                    }
-                },
-            )
+            StatusLine(state.status.ifEmpty { defaultStatus(state.mode) })
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -93,26 +87,38 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             if (state.warningsNotice) {
                 WarningsNotice(state.warnings.size, viewModel.notices::showDetails, viewModel.notices::dismiss)
             }
-            ScoreView(
-                layout = state.layout,
-                describe = viewModel::describe,
-                state = viewState,
-                selection = state.selection,
-                onTap = viewModel::onTap,
-                actions = viewModel.editing::actionsFor,
-                cursor = remember(state.mode, state.score, state.cursor) { state.scoreCursor(viewModel.entering) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .focusRequester(scoreFocus)
-                    .onKeyEvent { event ->
-                        event.type == KeyEventType.KeyDown && handleScoreKey(event, state, viewModel)
-                    },
-            )
+            val paletteActions = remember(viewModel) { paletteActions(viewModel) }
+            WithPalette(state, paletteActions, Modifier.weight(1f)) {
+                ScoreView(
+                    layout = state.layout,
+                    describe = viewModel::describe,
+                    state = viewState,
+                    selection = state.selection,
+                    onTap = viewModel::onTap,
+                    actions = viewModel.editing::actionsFor,
+                    cursor = remember(state.mode, state.score, state.cursor) { state.scoreCursor(viewModel.entering) },
+                    placing = if (state.mode == EditMode.ADD) viewModel.touch.placing else null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusRequester(scoreFocus)
+                        .onKeyEvent { event ->
+                            event.type == KeyEventType.KeyDown && handleScoreKey(event, state, viewModel)
+                        },
+                )
+            }
         }
     }
     if (state.warningDetails) WarningDetails(state.warnings, viewModel.notices::hideDetails)
     state.openError?.let { OpenErrorDialog(it, viewModel.notices::dismissError) }
     if (state.shortcuts) ShortcutsDialog(viewModel.notices::hideShortcuts)
+}
+
+private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."
+
+/** What the status line says until something happens: how to start, in [mode]. */
+private fun defaultStatus(mode: EditMode): String = when (mode) {
+    EditMode.EDIT -> "Edit mode: tap a symbol, or use the arrow keys, to select it. $SHORTCUTS_HINT"
+    EditMode.ADD -> "Add mode: tap a staff, or type A to G, to enter notes. $SHORTCUTS_HINT"
 }
 
 /** What the top bar's buttons do. */

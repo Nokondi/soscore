@@ -19,6 +19,7 @@ import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
 import org.soscore.editing.Entry
 import org.soscore.editing.InputCursor
+import org.soscore.editing.Snapping
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
@@ -28,6 +29,8 @@ import org.soscore.model.Duration
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
 import org.soscore.model.Step
+import org.soscore.render.Ghost
+import org.soscore.render.Placing
 import org.soscore.render.ScoreAction
 import org.soscore.render.ScoreTap
 
@@ -66,6 +69,8 @@ data class EditorUiState(
     val cursor: InputCursor = InputCursor.START,
     /** How long the notes and rests Add mode enters are. */
     val inputDuration: Duration = Duration.QUARTER,
+    /** Whether tapping the page in Add mode places rests rather than notes. */
+    val inputRest: Boolean = false,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -353,6 +358,55 @@ class EditorViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    /** Placing notes and rests in Add mode by touch and stylus, and what the palette sets for it. */
+    val touch = Touch()
+
+    inner class Touch {
+        /**
+         * Places what the palette has chosen at ([x], [y]) on page [page], in staff spaces: a rest, if rests are
+         * chosen; a note added to the chord there, if it's on a note; else a note at the nearest position.
+         */
+        fun placeAt(page: Int, x: Float, y: Float) {
+            val s = _state.value
+            val snapped = Snapping.at(s.score, s.layout, page, x, y, s.inputDuration)
+            if (snapped == null) {
+                _state.update { it.copy(status = "Tap on a staff to place a note there.") }
+                return
+            }
+            val edit = when {
+                s.inputRest -> Entry.rest(snapped.cursor, s.inputDuration)
+                snapped.note != null -> Entry.addAt(snapped.note!!, snapped.cursor.step)
+                else -> Entry.note(snapped.cursor, s.inputDuration)
+            }
+            runEdit { it.perform(edit) }
+        }
+
+        /** What would be placed at ([x], [y]) on page [page], drawn as a ghost while a finger or pen is there. */
+        fun ghostAt(page: Int, x: Float, y: Float): Ghost? {
+            val s = _state.value
+            val snapped = Snapping.at(s.score, s.layout, page, x, y, s.inputDuration) ?: return null
+            val c = snapped.cursor
+            val measures = s.score.parts.first().measures
+            return Ghost(
+                measures[c.measure.coerceAtMost(measures.lastIndex)].id,
+                c.part,
+                c.staff,
+                c.tick,
+                c.step,
+                rest = s.inputRest,
+                chord = snapped.note != null && !s.inputRest,
+            )
+        }
+
+        /** Switches what tapping places between notes and rests. */
+        fun toggleRests() = _state.update {
+            it.copy(inputRest = !it.inputRest, status = if (it.inputRest) "Placing notes" else "Placing rests")
+        }
+
+        /** For the view: placing by touch and stylus, in Add mode. */
+        val placing = Placing(::ghostAt, ::placeAt)
     }
 
     /** Entering music in Add mode, at the input cursor. */

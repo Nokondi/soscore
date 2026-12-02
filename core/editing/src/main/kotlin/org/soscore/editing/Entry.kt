@@ -3,6 +3,7 @@ package org.soscore.editing
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.IdSource
 import org.soscore.model.Note
@@ -34,6 +35,12 @@ object Entry {
      * chord's top note, or the cursor's pitch if [step] is null.
      */
     fun addToChord(cursor: InputCursor, step: Step? = null): Edit = AddToChord(cursor, step)
+
+    /**
+     * Adds the note at staff position [step] to the note or chord [eventId], as tapping a note at another pitch does,
+     * with the sharp or flat a note written there without an accidental would have.
+     */
+    fun addAt(eventId: ElementId, step: Int): Edit = AddAt(eventId, step)
 }
 
 private class Enter(
@@ -79,26 +86,45 @@ private class AddToChord(private val cursor: InputCursor, private val step: Step
         val chord =
             score.noteBefore(c) ?: return EditResult.Refused("There's no note just before the cursor to add to.")
         val top = chord.notes.maxBy { it.pitch.diatonicIndex }.pitch
-        val at = score.staffLines().event(chord.id)!!.place
-        val start = score.placedIn(at.part, at.staff, at.measure).first { it.event.id == chord.id }.start
         val natural = step?.let { above(it, top) } ?: score.clefAt(c.part, c.staff, c.measure).pitchAt(c.step)
-        val pitch = score.inEffect(at.part, at.staff, at.measure, start, natural)
-        if (chord.notes.any { it.pitch.diatonicIndex == pitch.diatonicIndex }) {
-            return EditResult.Refused("There's already a note there in this chord.")
-        }
-        val notes = (chord.notes + Note(pitch)).sortedBy { it.pitch.diatonicIndex }
-        val changed = score.replacingEvents(mapOf(chord.id to chord.copy(notes = notes)))
-        val index = notes.indexOfFirst { it.pitch == pitch }
-        return EditResult.Done(
-            changed,
-            setOf(ElementRef.NoteRef(chord.id, index)),
-            "Added ${Descriptions.pitch(pitch)} to the chord",
-        )
+        return score.adding(chord, natural)
     }
 
     /** [step] in the lowest octave above [top], natural. */
     private fun above(step: Step, top: Pitch): Pitch =
         (top.octave..top.octave + 1).map { Pitch(step, it) }.first { it.diatonicIndex > top.diatonicIndex }
+}
+
+private class AddAt(private val eventId: ElementId, private val step: Int) : Edit {
+    override val name = "Add to chord"
+
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+        val at = score.staffLines().event(eventId)
+        val chord = at?.event as? NoteEvent ?: return EditResult.Refused("There's no note there to add to.")
+        val place = at.place
+        return score.adding(chord, score.clefAt(place.part, place.staff, place.measure).pitchAt(step))
+    }
+}
+
+/**
+ * This score with [natural] added to [chord], with the sharp or flat a note written there without an accidental
+ * would have, and the new note selected; or refused if the chord has a note at that position already.
+ */
+private fun Score.adding(chord: NoteEvent, natural: Pitch): EditResult {
+    val at = staffLines().event(chord.id)!!.place
+    val start = placedIn(at.part, at.staff, at.measure).first { it.event.id == chord.id }.start
+    val pitch = inEffect(at.part, at.staff, at.measure, start, natural)
+    if (chord.notes.any { it.pitch.diatonicIndex == pitch.diatonicIndex }) {
+        return EditResult.Refused("There's already a note there in this chord.")
+    }
+    val notes = (chord.notes + Note(pitch)).sortedBy { it.pitch.diatonicIndex }
+    val changed = replacingEvents(mapOf(chord.id to chord.copy(notes = notes)))
+    val index = notes.indexOfFirst { it.pitch == pitch }
+    return EditResult.Done(
+        changed,
+        setOf(ElementRef.NoteRef(chord.id, index)),
+        "Added ${Descriptions.pitch(pitch)} to the chord",
+    )
 }
 
 /** The note or chord ending where [c] is, on its staff, across a barline if it's at a measure's start; or null. */

@@ -3,8 +3,6 @@ package org.soscore.render
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -28,7 +26,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -82,6 +79,7 @@ fun ScoreView(
     onTap: (ScoreTap) -> Unit = {},
     actions: (ElementRef) -> List<ScoreAction> = { emptyList() },
     cursor: ScoreCursor? = null,
+    placing: Placing? = null,
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
@@ -94,6 +92,9 @@ fun ScoreView(
     var focused by remember { mutableStateOf(false) }
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val minTargetPx by rememberUpdatedState(minTouchTargetPx())
+    val currentPlacing by rememberUpdatedState(placing)
+    var ghost by remember { mutableStateOf<Ghost?>(null) }
+    LaunchedEffect(placing == null) { if (placing == null) ghost = null }
 
     KeepInView(layout, state, selection, cursor)
 
@@ -108,24 +109,15 @@ fun ScoreView(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .scoreSemantics(state, layout)
-            .pointerInput(state) {
-                detectTransformGestures { centroid, pan, zoom, _ ->
-                    if (state.scale == 0f) return@detectTransformGestures
-                    state.offset += pan
-                    if (zoom != 1f) state.zoomBy(zoom, centroid)
-                }
-            }
-            .pointerInput(state) {
-                detectTapGestures(
-                    onDoubleTap = { state.fitWidth(currentLayout) },
-                    onTap = { pos -> hitTest(currentLayout, state, pos, minTargetPx)?.let(currentOnTap) },
-                )
-            },
+            .panAndZoom(state) { currentPlacing != null }
+            .taps(state, { currentLayout }, { minTargetPx }, { currentOnTap(it) }) { currentPlacing != null }
+            .placing(state, { currentLayout }, { currentPlacing }) { ghost = it },
     ) {
         Canvas(Modifier.fillMaxSize()) {
             if (state.scale == 0f) return@Canvas
             drawScore(layout, state, look, layers)
             cursor?.let { drawCursor(layout, state, it, colors) }
+            ghost?.let { drawGhost(layout, state, it, colors) }
             if (focused && keyboardMode) drawFocusRing(colors)
         }
         AccessibilityNodes(layout, state, selection, SymbolText(describe, actions), onTap, cursor)

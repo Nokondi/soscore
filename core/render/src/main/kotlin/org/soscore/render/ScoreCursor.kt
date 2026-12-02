@@ -41,10 +41,57 @@ class ScoreCursor(
 }
 
 /** The page the cursor is on, and its box there, in staff spaces: a notehead's space at its position. */
-internal fun ScoreCursor.bounds(layout: ScoreLayout): Pair<Int, Rect>? {
+internal fun ScoreCursor.bounds(layout: ScoreLayout): Pair<Int, Rect>? =
+    headBounds(layout, measureId, part, staff, offset, step)
+
+/** The page a notehead [offset] ticks into [measureId] on [staff] of [part] at [step] is on, and its box there. */
+private fun headBounds(
+    layout: ScoreLayout,
+    measureId: ElementId,
+    part: Int,
+    staff: Int,
+    offset: Int,
+    step: Int,
+): Pair<Int, Rect>? {
     val point = layout.pointAt(measureId, part, staff, offset) ?: return null
     val y = point.staff.yOf(step)
     return point.page to Rect(point.x - HEAD_MARGIN, y - HEAD_HALF_HEIGHT, point.x + HEAD_WIDTH, y + HEAD_HALF_HEIGHT)
+}
+
+/**
+ * Draws [ghost]: a filled, see-through notehead where a note would go, with ledger lines off the staff, or a filled
+ * block for a rest. Filled, it differs from the cursor's outline; see-through, from the notes already there.
+ */
+internal fun DrawScope.drawGhost(layout: ScoreLayout, state: ScoreViewState, ghost: Ghost, colors: ScoreColors) {
+    val (page, box) = headBounds(layout, ghost.measureId, ghost.part, ghost.staff, ghost.offset, ghost.step) ?: return
+    val point = layout.pointAt(ghost.measureId, ghost.part, ghost.staff, ghost.offset) ?: return
+    val s = state.scale
+    val screen = state.toScreen(layout, page, box)
+    val fill = colors.cursor.copy(alpha = GHOST_ALPHA)
+    if (ghost.rest) {
+        val middle = state.toScreen(layout, page, Rect(0f, point.staff.yOf(MIDDLE), 0f, 0f)).top
+        drawRoundRect(
+            fill,
+            Offset(screen.left, middle - REST_HALF * s),
+            Size(
+                screen.right - screen.left,
+                2 * REST_HALF * s,
+            ),
+        )
+        return
+    }
+    for (ledger in point.staff.ledgerLines(ghost.step)) {
+        val ly = state.toScreen(layout, page, Rect(0f, point.staff.yOf(ledger), 0f, 0f)).top
+        drawLine(
+            colors.cursor,
+            Offset(screen.left - LEDGER_EXTRA * s, ly),
+            Offset(screen.right + LEDGER_EXTRA * s, ly),
+            LINE_WIDTH * s,
+        )
+    }
+    val size = Size(screen.right - screen.left, screen.bottom - screen.top)
+    drawOval(fill, Offset(screen.left, screen.top), size)
+    drawOval(colors.cursor, Offset(screen.left, screen.top), size, style = Stroke(OUTLINE_WIDTH * s))
 }
 
 /**
@@ -126,6 +173,10 @@ private fun Rect.atLeast(size: Float): Rect {
     val halfH = maxOf(bottom - top, size) / 2
     return Rect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
 }
+
+private const val GHOST_ALPHA = 0.45f
+private const val MIDDLE = 4
+private const val REST_HALF = 1.5f
 
 /** Notehead-sized box around the cursor's position, in staff spaces. */
 private const val HEAD_WIDTH = 1.4f

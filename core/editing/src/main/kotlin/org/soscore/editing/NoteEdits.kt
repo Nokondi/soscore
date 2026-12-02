@@ -2,6 +2,7 @@ package org.soscore.editing
 
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.IdSource
@@ -33,6 +34,17 @@ object NoteEdits {
     }
     val flatten: Edit = PitchEdit("Flatten", "Flattened", { p, _ -> p.altered(-1) }) {
         "${Descriptions.pitch(it)} can't be flattened further."
+    }
+
+    /**
+     * Makes the selected notes sharp, flat or natural ([alter], from [Pitch.FLAT] to [Pitch.SHARP]), whatever they
+     * were, as the palette's accidentals do: written, it shows that accidental unless the key or the measure already
+     * gives it.
+     */
+    fun accidental(alter: Int): Edit = when (alter) {
+        Pitch.SHARP -> PitchEdit("Make sharp", "Made sharp", { p, _ -> p.copy(alter = alter) }) { "" }
+        Pitch.FLAT -> PitchEdit("Make flat", "Made flat", { p, _ -> p.copy(alter = alter) }) { "" }
+        else -> PitchEdit("Make natural", "Made natural", { p, _ -> p.copy(alter = Pitch.NATURAL) }) { "" }
     }
 
     val addTie: Edit = AddTie
@@ -83,8 +95,30 @@ private class LetterEdit(private val step: Step) : Edit {
     }
 }
 
+/** What's selected, as the palette shows it: the first selected note's or rest's length, and the rest of it. */
+class SelectionSummary(
+    val duration: Duration,
+    /** Whether every selected event is a rest. */
+    val rest: Boolean,
+    /** Whether every selected note is tied to the next. */
+    val tied: Boolean,
+)
+
 /** Every edit that can be offered for a selection, as accessibility actions: the note edits, then the lengths. */
 object Edits {
+    /** What's selected, for the palette, or null if no note or rest is. */
+    fun summary(score: Score, selection: Set<ElementRef>): SelectionSummary? {
+        val lines = score.staffLines()
+        val events = selectedEvents(lines, selection)
+        val first = events.firstOrNull()?.event ?: return null
+        val notes = selectedNotes(lines, selection)
+        return SelectionSummary(
+            first.duration,
+            rest = events.all { it.event is RestEvent },
+            tied = notes.isNotEmpty() && notes.all { it.tied },
+        )
+    }
+
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
         NoteEdits.available(score, selection) + LengthEdits.available(score, selection)
 }

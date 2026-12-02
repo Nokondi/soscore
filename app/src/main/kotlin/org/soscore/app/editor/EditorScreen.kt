@@ -86,7 +86,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         modifier = modifier
             .onPreviewKeyEvent { event ->
                 inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
-                    newScoreKey(event) { viewModel.documents.newScore() } ||
+                    fileKey(event, topBarActions.file) ||
                     handleScreenKey(event, state, viewModel, openFile)
             }
             // After the focused control: a text field keeps its own undo and clipboard keys.
@@ -140,7 +140,7 @@ private fun defaultStatus(mode: EditMode): String = when (mode) {
 
 /** What the top bar's buttons do. */
 private class TopBarActions(
-    val open: () -> Unit,
+    val file: FileActions,
     val undo: () -> Unit,
     val redo: () -> Unit,
     val setMode: (EditMode) -> Unit,
@@ -149,13 +149,18 @@ private class TopBarActions(
     val zoomOut: () -> Unit,
     val fitWidth: () -> Unit,
     val inspector: (shown: Boolean) -> Unit,
-    val newScore: () -> Unit,
 ) {
     companion object {
         /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
         fun of(viewModel: EditorViewModel, viewState: ScoreViewState, open: () -> Unit, layout: () -> ScoreLayout) =
             TopBarActions(
-                open = open,
+                file = FileActions(
+                    newScore = { viewModel.documents.newScore() },
+                    open = open,
+                    save = viewModel.saving::save,
+                    saveAs = { viewModel.saving.saveAs() },
+                    export = { viewModel.saving.saveAs(compressed = true) },
+                ),
                 undo = viewModel.editing::undo,
                 redo = viewModel.editing::redo,
                 setMode = viewModel::setMode,
@@ -164,7 +169,6 @@ private class TopBarActions(
                 zoomOut = viewState::zoomOut,
                 fitWidth = { viewState.fitWidth(layout()) },
                 inspector = viewModel.notices::toggleInspector,
-                newScore = { viewModel.documents.newScore() },
             )
     }
 }
@@ -172,6 +176,9 @@ private class TopBarActions(
 /** What the top bar shows, so it's redrawn only when that changes, not on every selection or status change. */
 private data class TopBarState(
     val title: String,
+    /** Whether the score has changes since it was saved: shown with a mark, and said in words. */
+    val unsaved: Boolean,
+    /** Whether a file is being opened or saved, when the File menu waits. */
     val opening: Boolean,
     val undoName: String?,
     val redoName: String?,
@@ -182,7 +189,8 @@ private data class TopBarState(
     companion object {
         fun of(state: EditorUiState) = TopBarState(
             state.title,
-            state.opening,
+            state.unsaved,
+            state.opening || state.saving,
             state.undoName,
             state.redoName,
             state.mode,
@@ -195,10 +203,19 @@ private data class TopBarState(
 @Composable
 private fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: Boolean) {
     TopAppBar(
-        title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = {
+            // A dot marks unsaved changes; screen readers hear them in words.
+            Text(
+                if (state.unsaved) "${state.title} •" else state.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics {
+                    contentDescription = if (state.unsaved) "${state.title}, unsaved changes" else state.title
+                },
+            )
+        },
         actions = {
-            TextButton(onClick = actions.newScore, enabled = !state.opening) { Text("New") }
-            TextButton(onClick = actions.open, enabled = !state.opening) { Text("Open") }
+            FileMenu(actions.file, busy = state.opening)
             // Named with the edit they'd undo or redo, so screen-reader users know what will change.
             val undo = state.undoName?.let { "Undo ${it.lowercase()}" } ?: "Undo"
             TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)

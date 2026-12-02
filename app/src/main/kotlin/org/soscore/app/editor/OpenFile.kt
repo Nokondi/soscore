@@ -47,11 +47,16 @@ fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         // Null when the user backs out of the picker: nothing to do.
         uri ?: return@rememberLauncherForActivityResult
+        // Kept, so the file can be saved back to, and reopened after the app is closed. A provider that gives no
+        // lasting write permission may still take a save now; if not, saving offers to save a copy instead.
+        DocumentFile.keepPermission(resolver, uri)
         onOpen(
             object : PickedFile {
                 override fun name() = displayName(resolver, uri)
 
                 override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+
+                override fun writable() = DocumentFile.opened(resolver, uri)
             },
         )
     }
@@ -59,7 +64,7 @@ fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
 }
 
 /** The file's name as the user knows it, such as "Sonata.musicxml". */
-private fun displayName(resolver: ContentResolver, uri: Uri): String =
+internal fun displayName(resolver: ContentResolver, uri: Uri): String =
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         cursor.takeIf { it.moveToFirst() }?.getString(0)
     } ?: uri.lastPathSegment ?: "the file"
@@ -113,21 +118,13 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
     )
 }
 
-/** `Ctrl+N` starts a new score with [newScore]. Returns whether the key was used. */
-internal fun newScoreKey(event: KeyEvent, newScore: () -> Unit): Boolean {
-    val used = event.type == KeyEventType.KeyDown && event.isCtrlPressed && !event.isShiftPressed &&
-        event.key == Key.N
-    if (used) newScore()
-    return used
-}
-
 /** Asks before starting a new score, as the edits to this one would be lost: they can't be saved yet. */
 @Composable
 internal fun ConfirmNewDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("Start a new score?") },
-        text = { Text("The changes to this score will be lost, as saving isn't available yet.") },
+        text = { Text("The changes to this score haven't been saved, and will be lost.") },
         confirmButton = { TextButton(onClick = onConfirm) { Text("Start a new score") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Keep this score") } },
     )

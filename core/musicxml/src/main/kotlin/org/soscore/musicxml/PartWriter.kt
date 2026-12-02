@@ -24,6 +24,9 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
     var time = TimeSignature.FOUR_FOUR
         private set
 
+    /** For each staff, the clef in effect at the measure being written. */
+    val clefs = MutableList(part.staves) { Clef.TREBLE }
+
     /** For each staff, the pitches tied into the next event, carried across barlines. */
     val tiedIn = List(part.staves) { mutableSetOf<Pitch>() }
 
@@ -40,6 +43,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
     private fun enter(m: Measure) {
         m.key?.let { key = it }
         m.time?.let { time = it }
+        m.staves.forEachIndexed { s, staff -> staff.clef?.let { clefs[s] = it } }
         val written = m.staves.maxOf { s ->
             s.events.sumOf {
                 if (it is RestEvent &&

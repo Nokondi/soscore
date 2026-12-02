@@ -25,6 +25,7 @@ import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
 import org.soscore.model.StaffMeasure
+import org.soscore.model.StemDirection
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
@@ -99,6 +100,32 @@ class MusicXmlWriterTest {
         assertEquals(2, Regex("<accidental>sharp</accidental>").findAll(xml).count())
         val notes = xml.split("<note>").drop(1)
         assertTrue("<accidental>" in notes[0] && "<accidental>" !in notes[1] && "<accidental>" in notes[2])
+    }
+
+    @Test
+    fun `every stem is written as it's drawn, and only a set one that differs from the rule is read back`() {
+        // C 6 in the treble clef: the rule points its stem down. B 4 is the middle line: down too. G 4: up.
+        val high = note(Step.C, 6).copy(stem = StemDirection.UP)
+        val events = listOf(high, note(Step.B, 4), note(Step.G, 4).copy(stem = StemDirection.UP), note(Step.D, 5))
+        val measure = Measure.singleStaff(id(), events, Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(4, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Oboe", listOf(measure)))).toMusicXml()
+        val written = Regex("<stem>([a-z]+)</stem>").findAll(xml).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("up", "down", "up", "down"), written)
+        val read = readMusicXml(xml).score.parts[0].measures[0].staves[0].events.map { (it as NoteEvent).stem }
+        // The C 6 differs from the rule, so it stays set; the G 4 was set the rule's way, so it's left to the rule.
+        assertEquals(listOf(StemDirection.UP, null, null, null), read)
+    }
+
+    @Test
+    fun `a whole note has no stem written`() {
+        val measure = Measure.singleStaff(
+            id(),
+            listOf(note(Step.C, 5, Duration.WHOLE)),
+            Clef.TREBLE,
+            time = TimeSignature(4, 4),
+        )
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Oboe", listOf(measure)))).toMusicXml()
+        assertTrue("<stem>" !in xml)
     }
 
     @Test

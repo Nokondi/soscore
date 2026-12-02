@@ -16,6 +16,7 @@ import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.StemDirection
+import org.soscore.model.Stems
 import org.soscore.model.TimeSignature
 
 /** The clef, key and time in effect at a measure, and which of them the measure changes. */
@@ -203,18 +204,11 @@ internal object MeasurePlanner {
             }
             // Accidentals carry through the measure on their own staff only.
             val accidentals = AccidentalState(ctx.key)
-            // A beamed group shares one stem direction: the first one set in it, or one chosen from all its notes.
-            val groups = Beaming.groups(events, ctx.time, pickup = input.measure?.pickup == true)
-            val groupStemUp = groups.flatMap { group ->
-                val notes = group.map { events[it] as NoteEvent }
-                val set = notes.firstNotNullOfOrNull { it.stem }
-                val up = if (set != null) {
-                    set == StemDirection.UP
-                } else {
-                    NotationRules.stemUp(notes.flatMap { n -> n.notes.map { ctx.clef.staffStep(it.pitch) } })
-                }
-                group.map { it to up }
-            }.toMap()
+            // A beamed group shares one stem direction, as Stems gives it, which the MusicXML writer saves too.
+            val pickup = input.measure?.pickup == true
+            val groups = Beaming.groups(events, ctx.time, pickup)
+            val drawn = Stems.drawnUp(events, ctx.clef, ctx.time, pickup)
+            val groupStemUp = groups.flatMap { group -> group.map { it to (drawn[it] == true) } }.toMap()
             var tiedIn = input.tiedIn
             var t = 0
             val plans = events.mapIndexed { i, event ->

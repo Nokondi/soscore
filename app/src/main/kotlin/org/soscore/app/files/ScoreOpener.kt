@@ -20,6 +20,8 @@ sealed interface OpenResult {
         val warnings: List<String>,
         /** Measures too short or too long for their time signature, checked off the main thread with the rest. */
         val problems: List<MeasureProblem> = emptyList(),
+        /** Where saving writes the score back to, or null if it can't be written back, as for a new score. */
+        val file: ScoreFile? = null,
     ) : OpenResult
 
     /** The file named [name] couldn't be opened, for the reason in [message], in plain words. */
@@ -36,6 +38,9 @@ interface PickedFile {
 
     /** The file's contents, which the caller closes. */
     fun open(): InputStream
+
+    /** The same file, to save back to, or null if it can't be written. */
+    fun writable(): ScoreFile? = null
 }
 
 /**
@@ -55,7 +60,8 @@ class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
         } catch (_: RuntimeException) {
             UNNAMED
         }
-        return open(name, file::open)
+        val opened = open(name, file::open)
+        return if (opened is OpenResult.Opened) opened.copy(file = file.writable()) else opened
     }
 
     /** Reads the file named [name] from [input], which this closes. */

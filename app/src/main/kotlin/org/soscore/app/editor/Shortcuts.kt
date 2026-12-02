@@ -34,6 +34,8 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Y or Ctrl+Shift+Z", "Control Y, or Control Shift Z", "Redo"),
             Shortcut("Ctrl+N", "Control N", "Start a new piano score"),
             Shortcut("Ctrl+O", "Control O", "Open a file"),
+            Shortcut("Ctrl+S", "Control S", "Save"),
+            Shortcut("Ctrl+Shift+S", "Control Shift S", "Save as a new file"),
             Shortcut("Ctrl+Shift+C", "Control Shift C", "Add a clef"),
             Shortcut("Ctrl+Shift+K", "Control Shift K", "Add a key signature"),
             Shortcut("Ctrl+Shift+T", "Control Shift T", "Add a time signature"),

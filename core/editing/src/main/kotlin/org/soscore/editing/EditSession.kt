@@ -21,11 +21,25 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
     private class Step(val name: String, val before: Snapshot, val after: Snapshot)
 
     private var current = Snapshot(score, emptySet(), InputCursor.START)
+
+    /** The score as it was last saved, or opened, or started. */
+    private var saved: Score = score
     private var described: ScoreDescriber? = null
     private val undos = ArrayDeque<Step>()
     private val redos = ArrayDeque<Step>()
 
     val score: Score get() = current.score
+
+    /**
+     * Whether the score has changes since it was last saved (or opened or started): undoing back to the saved
+     * score, or redoing to it, leaves none.
+     */
+    val unsaved: Boolean get() = current.score !== saved
+
+    /** Notes that [score], one this session has shown, has been saved. */
+    fun markSaved(score: Score) {
+        saved = score
+    }
     val selection: Set<ElementRef> get() = current.selection
     val cursor: InputCursor get() = current.cursor
 

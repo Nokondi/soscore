@@ -45,7 +45,14 @@ internal object NoteReading {
         val pitch = n.child("pitch")?.let { pitch(m, it) }
         return when {
             rest != null -> RestEvent(m.part.newId(), duration, fullMeasure)
-            pitch != null -> NoteEvent(m.part.newId(), listOf(Note(pitch, tiedToNext = tieStarts(n))), duration)
+
+            pitch != null -> NoteEvent(
+                m.part.newId(),
+                listOf(Note(pitch, tiedToNext = tieStarts(n))),
+                duration,
+                StemReading.direction(n.childText("stem")),
+            )
+
             else -> null
         }
     }

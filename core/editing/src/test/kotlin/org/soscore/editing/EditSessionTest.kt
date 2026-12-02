@@ -74,4 +74,19 @@ class EditSessionTest {
         assertEquals("Nothing to undo.", session.undo())
         assertEquals(Pitch(Step.G, 4), session.pitch(), "back to the score before the hundredth edit from the end")
     }
+
+    @Test
+    fun `changes since the last save are unsaved, and undoing back to the saved score leaves none`() {
+        val session = EditSession(score)
+        assertEquals(false, session.unsaved)
+        session.select(selected)
+        session.perform(NoteEdits.stepUp)
+        assertEquals(true, session.unsaved)
+        session.markSaved(session.score)
+        assertEquals(false, session.unsaved)
+        session.undo()
+        assertEquals(true, session.unsaved, "the saved score was the edited one")
+        session.redo()
+        assertEquals(false, session.unsaved)
+    }
 }

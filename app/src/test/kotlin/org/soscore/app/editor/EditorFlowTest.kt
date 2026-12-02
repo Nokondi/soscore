@@ -45,7 +45,8 @@ class EditorFlowTest {
     @Before
     fun start() {
         compose.setContent { EditorScreen(viewModel = viewModel) }
-        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithText("File").performClick()
+        compose.onNodeWithText("New score").performClick()
         status("New piano score")
     }
 

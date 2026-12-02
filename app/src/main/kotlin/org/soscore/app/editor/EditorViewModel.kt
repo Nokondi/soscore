@@ -11,7 +11,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.soscore.app.files.OpenResult
 import org.soscore.app.files.PickedFile
+import org.soscore.app.files.SaveResult
+import org.soscore.app.files.ScoreFile
 import org.soscore.app.files.ScoreOpener
+import org.soscore.app.files.ScoreSaver
 import org.soscore.app.sample.SampleScore
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
@@ -93,6 +96,14 @@ data class EditorUiState(
     val inspector: Boolean? = null,
     /** Whether to ask before starting a new score, as this one has edits that would be lost. */
     val confirmNew: Boolean = false,
+    /** Whether the score has changes since it was last saved, opened or started. */
+    val unsaved: Boolean = false,
+    /** Whether the score is being saved. */
+    val saving: Boolean = false,
+    /** A request for the system's picker to ask where to save the score, while it's waiting to be shown. */
+    val saveAs: SaveAsRequest? = null,
+    /** Whether to ask before saving over a file that has content soscore can't show, which saving would drop. */
+    val confirmOverwrite: Boolean = false,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -234,6 +245,7 @@ class EditorViewModel : ViewModel() {
                     session.describer,
                     session.undoName to session.redoName,
                     problems,
+                    session.unsaved,
                 )
             }
             // Another file was opened meanwhile: this edit was to the score it replaced.
@@ -250,6 +262,7 @@ class EditorViewModel : ViewModel() {
                     undoName = shown.undoRedo.first,
                     redoName = shown.undoRedo.second,
                     measureProblems = shown.problems,
+                    unsaved = shown.unsaved,
                     measureNoticeHidden = s.measureNoticeHidden && shown.problems.size == s.measureProblems.size,
                 )
             }
@@ -282,6 +295,8 @@ class EditorViewModel : ViewModel() {
         val undoRedo: Pair<String?, String?>,
         /** Measures too short or too long. */
         val problems: List<MeasureProblem>,
+        /** Whether the score has changes since it was saved. */
+        val unsaved: Boolean,
     )
 
     /**
@@ -309,10 +324,104 @@ class EditorViewModel : ViewModel() {
     /** New scores. Opening files is [open]. */
     val documents = Documents()
 
+    /** Saving the score, to the file it came from or a new one. */
+    val saving = Saving()
+
+    inner class Saving {
+        private val saver = ScoreSaver()
+
+        /** Where Save writes, or null if the score has never been saved: a new score. */
+        private var file: ScoreFile? = null
+
+        /** Whether [file] has content soscore can't show, which saving over it would drop. */
+        private var dropsContent = false
+
+        /** Starts over with what was just opened or started. */
+        internal fun opened(opened: OpenResult.Opened) {
+            file = opened.file
+            dropsContent = opened.warnings.isNotEmpty()
+        }
+
+        /**
+         * Saves the score to its file; asks where, first, for a new score, and first asks before saving over a file
+         * whose content soscore can't all show.
+         */
+        fun save() {
+            val target = file
+            when {
+                _state.value.saving -> Unit
+                target == null -> saveAs()
+                dropsContent -> _state.update { it.copy(confirmOverwrite = true) }
+                else -> write(target, becomesTheFile = true)
+            }
+        }
+
+        /** Saves over the file anyway, dropping what soscore can't show, as asked. */
+        fun saveOver() {
+            _state.update { it.copy(confirmOverwrite = false) }
+            dropsContent = false
+            file?.let { write(it, becomesTheFile = true) }
+        }
+
+        /** Asks where to save the score as a new file: plain MusicXML, or compressed if [compressed]. */
+        fun saveAs(compressed: Boolean = false) = _state.update {
+            it.copy(confirmOverwrite = false, saveAs = SaveAsRequest(suggestedName(it, compressed), compressed))
+        }
+
+        /** Saves to [chosen], from the picker: it becomes the score's file, unless it's a compressed export. */
+        fun saveTo(chosen: ScoreFile) {
+            val export = _state.value.saveAs?.compressed == true
+            _state.update { it.copy(saveAs = null) }
+            write(chosen, becomesTheFile = !export)
+        }
+
+        /** The picker was closed without choosing a file. */
+        fun cancelSaveAs() = _state.update { it.copy(saveAs = null, confirmOverwrite = false, status = "Not saved") }
+
+        private fun write(target: ScoreFile, becomesTheFile: Boolean) {
+            val session = session
+            _state.update { it.copy(saving = true, status = "Saving") }
+            viewModelScope.launch {
+                val score = withContext(editor) { session.score }
+                val result = withContext(Dispatchers.IO) { saver.save(score, target) }
+                if (session !== this@EditorViewModel.session) return@launch
+                when (result) {
+                    is SaveResult.Saved -> saved(result, target, score, becomesTheFile)
+                    is SaveResult.Failed -> failed(result, wasTheFile = becomesTheFile && target === file)
+                }
+            }
+        }
+
+        private suspend fun saved(result: SaveResult.Saved, target: ScoreFile, score: Score, becomesTheFile: Boolean) {
+            val unsaved = withContext(editor) {
+                if (becomesTheFile) session.markSaved(score)
+                session.unsaved
+            }
+            if (becomesTheFile) {
+                if (target !== file) dropsContent = false
+                file = target
+            }
+            _state.update {
+                it.copy(
+                    saving = false,
+                    unsaved = unsaved,
+                    fileName = if (becomesTheFile) result.name else it.fileName,
+                    status = if (becomesTheFile) "Saved ${result.name}" else "Exported ${result.name}",
+                )
+            }
+        }
+
+        private fun failed(result: SaveResult.Failed, wasTheFile: Boolean) {
+            _state.update { it.copy(saving = false, status = "Couldn't save ${result.name}. ${result.message}") }
+            // A provider that can't replace a file's contents can still take a new one.
+            if (wasTheFile) saveAs()
+        }
+    }
+
     inner class Documents {
         /** Starts a new score, asking first if this one has edits that would be lost: see [NewScores.piano]. */
         fun newScore(confirmed: Boolean = false) {
-            if (!confirmed && _state.value.undoName != null) {
+            if (!confirmed && _state.value.unsaved) {
                 _state.update { it.copy(confirmNew = true) }
                 return
             }
@@ -329,6 +438,7 @@ class EditorViewModel : ViewModel() {
 
     private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened)) {
         session = EditSession(opened.score)
+        saving.opened(opened)
         describer = session.describer
         update {
             it.copy(
@@ -337,6 +447,9 @@ class EditorViewModel : ViewModel() {
                 selection = emptySet(),
                 status = status,
                 confirmNew = false,
+                unsaved = false,
+                saveAs = null,
+                confirmOverwrite = false,
                 document = it.document + 1,
                 fileName = opened.name,
                 opening = false,
@@ -625,6 +738,13 @@ class EditorViewModel : ViewModel() {
     }
 
     companion object {
+        /** The name a score is saved as: its file's name, or its title, with [compressed]'s extension. */
+        internal fun suggestedName(state: EditorUiState, compressed: Boolean): String {
+            val base = state.fileName?.takeIf { it != UNTITLED }?.substringBeforeLast('.')
+                ?: state.score.metadata.title.ifBlank { UNTITLED }
+            return base + if (compressed) ".mxl" else ".musicxml"
+        }
+
         /** The name of a new score, until it's saved with one. */
         const val UNTITLED = "Untitled score"
 
@@ -657,3 +777,6 @@ private fun openedStatus(opened: OpenResult.Opened): String {
 }
 
 private const val NOT_ALL_SHOWN = "Some of it can't be shown yet: see the notice above the score."
+
+/** A wish to save the score as a new file, named [name] to start with: compressed MusicXML if [compressed]. */
+data class SaveAsRequest(val name: String, val compressed: Boolean)

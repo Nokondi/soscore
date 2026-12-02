@@ -13,6 +13,7 @@ import org.soscore.model.NoteEvent
 import org.soscore.model.Pitch
 import org.soscore.model.Placement
 import org.soscore.model.RestEvent
+import org.soscore.model.Stems
 
 /** Writes one staff of one measure: its notes and rests, with its directions placed among them. */
 internal object StaffWriting {
@@ -25,6 +26,8 @@ internal object StaffWriting {
         val beams = Beaming.groups(events, p.time, m.pickup)
             .flatMap { group -> group.zip(Beaming.beams(group.map { events[it] })) }
             .toMap()
+        // Every stem is written the way it's drawn, as other programs expect; reading keeps only the set ones.
+        val stems = Stems.drawnUp(events, p.clefs[s], p.time, m.pickup)
         var position = 0
         for ((index, event) in events.withIndex()) {
             val length = p.length(event)
@@ -34,7 +37,7 @@ internal object StaffWriting {
             directions.retainAll(later)
             when (event) {
                 is RestEvent -> xml.rest(p, event, s, length)
-                is NoteEvent -> xml.notes(p, event, s, accidentals, beams[index].orEmpty())
+                is NoteEvent -> xml.notes(p, event, s, accidentals, beams[index].orEmpty(), stems[index])
             }
             position += length
         }
@@ -57,8 +60,10 @@ internal object StaffWriting {
         s: Int,
         accidentals: AccidentalState,
         beams: List<BeamType>,
+        stemUp: Boolean?,
     ) {
         val tiedIn = p.tiedIn[s].toSet()
+        val stem = stemUp?.takeIf { Stems.hasStem(event) }?.let { if (it) "up" else "down" }
         event.notes.forEachIndexed { i, note ->
             note(
                 p,
@@ -70,6 +75,7 @@ internal object StaffWriting {
                 accidentals.accidentalFor(note.pitch, tiedOver = note.pitch in tiedIn),
                 // Beams go on a chord's first note only.
                 if (i == 0) beams else emptyList(),
+                stem,
             )
         }
         p.tiedIn[s].clear()
@@ -86,6 +92,7 @@ internal object StaffWriting {
         tieStop: Boolean,
         accidental: Int?,
         beams: List<BeamType>,
+        stem: String?,
     ) =
         tag("note") {
             if (chord) tag("chord")
@@ -100,6 +107,7 @@ internal object StaffWriting {
             text("voice", voice(s))
             durationType(event.duration)
             accidental?.let { text("accidental", ACCIDENTALS.getValue(it)) }
+            stem?.let { text("stem", it) }
             if (p.part.staves > 1) text("staff", s + 1)
             beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
             if (tieStop || note.tiedToNext) {

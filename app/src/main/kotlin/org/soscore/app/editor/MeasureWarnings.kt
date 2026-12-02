@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import org.soscore.app.files.ScoreFile
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
 import org.soscore.layout.ElementRef
@@ -115,6 +116,10 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }
     if (state.confirmNew) ConfirmNewDialog(notices.confirmNew, notices.cancelNew)
+    SaveAsPicker(state.saveAs, notices.saveTo, notices.cancelSave)
+    if (state.confirmOverwrite) {
+        ConfirmOverwriteDialog(state.fileName ?: "the file", notices.saveCopy, notices.saveOver, notices.cancelSave)
+    }
 }
 
 /** What the notices and dialogs do, as plain functions, so composables don't hold the view model's inner classes. */
@@ -130,6 +135,10 @@ internal class NoticeActions(
     val selectProblem: (MeasureProblem) -> Unit,
     val confirmNew: () -> Unit = {},
     val cancelNew: () -> Unit = {},
+    val saveCopy: () -> Unit = {},
+    val saveOver: () -> Unit = {},
+    val cancelSave: () -> Unit = {},
+    val saveTo: (ScoreFile) -> Unit = {},
 ) {
     companion object {
         fun of(viewModel: EditorViewModel, n: EditorViewModel.Notices = viewModel.notices) = NoticeActions(
@@ -144,6 +153,10 @@ internal class NoticeActions(
             n::selectProblem,
             { viewModel.documents.newScore(confirmed = true) },
             viewModel.documents::cancelNew,
+            { viewModel.saving.saveAs() },
+            viewModel.saving::saveOver,
+            viewModel.saving::cancelSaveAs,
+            viewModel.saving::saveTo,
         )
     }
 }

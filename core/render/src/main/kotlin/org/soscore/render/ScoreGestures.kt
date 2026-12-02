@@ -9,7 +9,9 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -244,3 +246,65 @@ private const val PEN_RECENT_MS = 1500L
 
 /** How far a pinch must zoom before it counts as zooming rather than a tap. */
 private const val ZOOM_SLOP = 0.02f
+
+/**
+ * Selecting a range of measures by dragging across the page, in Edit mode: [select] is given the points on the page
+ * where the drag started and where it is now, as (page, x, y) in staff spaces, as it moves; [finish] when it ends.
+ */
+class RangeDragging(
+    val select: (from: Triple<Int, Float, Float>, to: Triple<Int, Float, Float>) -> Unit,
+    val finish: () -> Unit,
+)
+
+/**
+ * Dragging across the paper, away from any symbol, selects a range, if [ranging] takes it. A finger holds still for
+ * a long press first, so that a plain drag still scrolls; a mouse drags at once. While it has the gesture, [owner]
+ * keeps one finger from scrolling.
+ */
+internal fun Modifier.rangeDrags(
+    state: ScoreViewState,
+    layout: () -> ScoreLayout,
+    minTargetPx: () -> Float,
+    owner: DragOwner,
+    ranging: () -> RangeDragging?,
+): Modifier = pointerInput(state) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val range = ranging() ?: return@awaitEachGesture
+        if (hitTest(layout(), state, down.position, minTargetPx())?.hit != null) return@awaitEachGesture
+        val mouse = down.type == PointerType.Mouse
+        if (!mouse && !heldForLongPress(down)) return@awaitEachGesture
+        val from = state.toPage(layout(), down.position) ?: return@awaitEachGesture
+        owner.owned = true
+        var selected = !mouse
+        if (selected) range.select(from, from)
+        do {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id }?.takeIf { it.pressed }
+            if (change != null &&
+                (selected || (change.position - down.position).getDistance() > viewConfiguration.touchSlop)
+            ) {
+                change.consume()
+                selected = true
+                state.toPage(layout(), change.position)?.let { range.select(from, it) }
+            }
+        } while (change != null)
+        owner.owned = false
+        if (selected) range.finish()
+    }
+}
+
+/** Whether the finger that went [down] held still for a long press, rather than lifting or moving first. */
+private suspend fun AwaitPointerEventScope.heldForLongPress(down: PointerInputChange): Boolean =
+    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { awaitLiftOrMove(down) } == null
+
+/** Waits until the finger that went [down] lifts, moves past the touch slop, or another finger comes down. */
+private suspend fun AwaitPointerEventScope.awaitLiftOrMove(down: PointerInputChange) {
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == down.id }
+        val away = change == null || !change.pressed ||
+            (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+        if (away || event.changes.count { it.pressed } > 1) return
+    }
+}

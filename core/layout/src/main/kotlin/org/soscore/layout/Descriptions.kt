@@ -206,6 +206,13 @@ class ScoreDescriber(score: Score) {
             located.measure.staves.forEach { staff -> staff.events.forEach { put(it.id, located to it) } }
         }
     }
+
+    /** Every staff down the score, by name: "Piano, upper staff", "Flute". */
+    private val staffNames: List<String> = score.parts.withIndex().flatMap { (i, part) ->
+        val name = part.name.trim().ifEmpty { "Part ${i + 1}" }
+        (0 until part.staves).map { s -> if (part.staves > 1) "$name, ${Descriptions.staff(s, part.staves)}" else name }
+    }
+
     private val parts: Map<ElementId, Pair<Int, Part>> = score.parts.withIndex().associate { (i, p) ->
         p.id to (i to p)
     }
@@ -218,6 +225,7 @@ class ScoreDescriber(score: Score) {
         is ElementRef.TextRef -> text(ref)
         is ElementRef.BarlineRef -> barline(ref)
         is ElementRef.DirectionRef -> direction(ref)
+        is ElementRef.RangeRef -> range(ref)
     }
 
     /**
@@ -314,6 +322,25 @@ class ScoreDescriber(score: Score) {
             Barline.REPEAT_END -> "end repeat"
         }
         return "$what, end of ${measure(located)}"
+    }
+
+    /**
+     * "measures 3 to 5, Piano, upper staff to Flute": which measures a range holds, and which staves, or "all
+     * staves".
+     */
+    private fun range(ref: ElementRef.RangeRef): String {
+        val first = measures[ref.anchorMeasureId] ?: return ""
+        val last = measures[ref.focusMeasureId] ?: return ""
+        val (from, to) = if (first.index <= last.index) first to last else last to first
+        val span = if (from.index == to.index) measure(from) else "measures ${number(from)} to ${number(to)}"
+        val top = minOf(ref.anchorStaff, ref.focusStaff)
+        val bottom = maxOf(ref.anchorStaff, ref.focusStaff)
+        val staves = when {
+            top == 0 && bottom == staffNames.lastIndex && top != bottom -> "all staves"
+            top == bottom -> staffNames.getOrElse(top) { "" }
+            else -> "${staffNames.getOrElse(top) { "" }} to ${staffNames.getOrElse(bottom) { "" }}"
+        }
+        return "$span, $staves"
     }
 
     /** "forte, beat 1, measure 4". */

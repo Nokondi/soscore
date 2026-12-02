@@ -64,10 +64,11 @@ object LengthEdits {
     val removeFromChord: Edit = RemoveFromChord
 
     /**
-     * What the delete key does: removes a selected mark, takes a selected note of a chord out of it, or turns notes
-     * into rests.
+     * What the delete key does: clears a selected range, removes a selected mark, takes a selected note of a chord
+     * out of it, or turns notes into rests.
      */
     fun deletion(score: Score, selection: Set<ElementRef>): Edit {
+        if (selection.firstOrNull() is ElementRef.RangeRef) return MeasureEdits.clear
         if (selection.singleOrNull()?.let(MarkEdits::isMark) == true) return MarkEdits.remove
         val ref = selection.singleOrNull() as? ElementRef.NoteRef
         val chord = ref?.let { score.staffLines().note(it.eventId, it.noteIndex) }?.event?.notes?.size ?: 0
@@ -135,12 +136,15 @@ internal fun Score.withLength(at: EventAt, event: Event, ticks: Int, ids: IdSour
         Change(i, ticks - old)
     }
 
+/** [ticks] in words: "a quarter", "a half and an eighth", or a count of ticks if no notes add up to it. */
+internal fun lengthWords(ticks: Int): String =
+    Lengths.tied(ticks)?.joinToString(" and ") { article(Descriptions.durationValue(it)) } ?: "$ticks ticks"
+
 /** What a change did besides the change itself, in words: ". Later notes on this staff moved along…". */
 internal fun consequences(result: Rebalanced, id: ElementId): String = buildString {
     if (id in result.split) append(". Tied over the barline")
     if (result.moved > 0) {
-        val by = Lengths.tied(result.moved)?.joinToString(" and ") { article(Descriptions.durationValue(it)) }
-        append(". Later notes on this staff moved along by $by")
+        append(". Later notes on this staff moved along by ${lengthWords(result.moved)}")
     }
     if (result.added >
         0
@@ -161,28 +165,42 @@ private class LengthEdit(
         var result = score
         var said = ""
         for (id in targets.map { it.event.id }) {
-            val at = result.staffLines().event(id) ?: continue
-            val old = at.event
-            val duration = change(old.duration) ?: return EditResult.Refused(limit(old))
-            val measureRest = old is RestEvent && old.fullMeasure
-            if (duration == old.duration &&
-                !measureRest
-            ) {
-                return EditResult.Refused("It's already ${name(old).lowercaseFirst()}.")
+            val step = result.staffLines().event(id)?.let { changed(result, it, targets.size > 1, ids) }
+            if (step is EditResult.Refused) return step
+            if (step is EditResult.Done) {
+                result = step.score
+                said = step.done
             }
-            val event = when (old) {
-                is NoteEvent -> old.copy(duration = duration)
-                is RestEvent -> RestEvent(old.id, duration)
-            }
-            val done = try {
-                result.withLength(at, event, duration.ticks, ids)
-            } catch (e: UnwritableLength) {
-                return EditResult.Refused(e.message.orEmpty())
-            }
-            result = done.score
-            said = "Changed to ${name(event).lowercaseFirst()}${consequences(done, id)}"
         }
-        return EditResult.Done(result, selection, said)
+        return when {
+            said.isEmpty() -> EditResult.Refused("They're already that length.")
+            targets.size > 1 -> EditResult.Done(result, selection, "Changed the notes and rests")
+            else -> EditResult.Done(result, selection, said)
+        }
+    }
+
+    /**
+     * [score] with the event [at] changed, and what was done; or why it can't be; or null if it's already that
+     * length and [inRange], where such are left as they are.
+     */
+    private fun changed(score: Score, at: EventAt, inRange: Boolean, ids: IdSource): EditResult? {
+        val old = at.event
+        val duration = change(old.duration) ?: return EditResult.Refused(limit(old))
+        val measureRest = old is RestEvent && old.fullMeasure
+        if (duration == old.duration && !measureRest) {
+            return if (inRange) null else EditResult.Refused("It's already ${name(old).lowercaseFirst()}.")
+        }
+        val event = when (old) {
+            is NoteEvent -> old.copy(duration = duration)
+            is RestEvent -> RestEvent(old.id, duration)
+        }
+        return try {
+            val done = score.withLength(at, event, duration.ticks, ids)
+            val said = "Changed to ${name(event).lowercaseFirst()}${consequences(done, old.id)}"
+            EditResult.Done(done.score, emptySet(), said)
+        } catch (e: UnwritableLength) {
+            EditResult.Refused(e.message.orEmpty())
+        }
     }
 }
 

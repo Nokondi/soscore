@@ -2,6 +2,8 @@ package org.soscore.app.files
 
 import java.io.IOException
 import java.io.InputStream
+import org.soscore.editing.MeasureCheck
+import org.soscore.editing.MeasureProblem
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
 import org.soscore.model.Score
@@ -11,8 +13,14 @@ import org.soscore.musicxml.MusicXmlReader
 /** What came of opening a file. */
 sealed interface OpenResult {
     /** The file named [name] was read and laid out. [warnings] says, in plain words, what was left out. */
-    data class Opened(val name: String, val score: Score, val layout: ScoreLayout, val warnings: List<String>) :
-        OpenResult
+    data class Opened(
+        val name: String,
+        val score: Score,
+        val layout: ScoreLayout,
+        val warnings: List<String>,
+        /** Measures too short or too long for their time signature, checked off the main thread with the rest. */
+        val problems: List<MeasureProblem> = emptyList(),
+    ) : OpenResult
 
     /** The file named [name] couldn't be opened, for the reason in [message], in plain words. */
     data class Failed(val name: String, val message: String) : OpenResult
@@ -54,7 +62,13 @@ class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
     @Suppress("TooGenericExceptionCaught") // See the last catch.
     fun open(name: String, input: () -> InputStream): OpenResult = try {
         val result = input().use { MusicXmlReader().read(it) }
-        OpenResult.Opened(name, result.score, layouter.layout(result.score), result.warnings.map { it.message })
+        OpenResult.Opened(
+            name,
+            result.score,
+            layouter.layout(result.score),
+            result.warnings.map { it.message },
+            MeasureCheck.problems(result.score),
+        )
     } catch (e: MusicXmlException) {
         OpenResult.Failed(name, e.message ?: UNREADABLE)
     } catch (_: IOException) {

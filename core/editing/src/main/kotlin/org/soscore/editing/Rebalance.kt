@@ -168,7 +168,7 @@ private fun trimmed(pieces: List<Piece>, room: Int): List<Piece> {
  * This part with [count] measures added at the end, each a measure rest on every staff. The last takes over a final
  * barline.
  */
-private fun Part.withMeasuresAdded(count: Int, ids: IdSource): Part {
+internal fun Part.withMeasuresAdded(count: Int, ids: IdSource): Part {
     if (count == 0) return this
     val last = measures.last()
     val final = last.endBarline == Barline.FINAL

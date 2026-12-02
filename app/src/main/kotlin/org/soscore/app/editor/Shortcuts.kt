@@ -40,6 +40,13 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Shift+D", "Control Shift D", "Add a dynamic"),
             Shortcut("Ctrl+Shift+X", "Control Shift X", "Add text"),
             Shortcut("Ctrl+Shift+M", "Control Shift M", "Add a tempo mark"),
+            Shortcut("Insert", "Insert", "Insert measures before the selection, or the cursor's measure"),
+            Shortcut("Ctrl+B", "Control B", "Add a measure at the end"),
+            Shortcut(
+                "Ctrl+Delete or Ctrl+Backspace",
+                "Control Delete, or Control Backspace",
+                "Delete the selected measures, or the cursor's measure",
+            ),
             Shortcut("Ctrl+/", "Control slash", "List keyboard shortcuts"),
         ),
     ),
@@ -76,10 +83,13 @@ internal val SHORTCUTS = listOf(
             Shortcut("← and →", "Left and right arrows", "Previous and next symbol"),
             Shortcut("Home and End", "Home and End", "First and last symbol"),
             Shortcut("Esc", "Escape", "Select nothing"),
+            Shortcut("Shift+← and Shift+→", "Shift left and right arrows", "Select a range, and extend it by measures"),
+            Shortcut("Shift+↑ and Shift+↓", "Shift up and down arrows", "Extend the range to the staff above or below"),
+            Shortcut("Ctrl+A", "Control A", "Select the whole score"),
         ),
     ),
     ShortcutGroup(
-        "Changing the selected notes and rests, in Edit mode",
+        "Changing the selected notes and rests, or every one in a range, in Edit mode",
         listOf(
             Shortcut("↑ and ↓", "Up and down arrows", "Move up or down a step, in the key"),
             Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move up or down an octave"),
@@ -94,12 +104,12 @@ internal val SHORTCUTS = listOf(
             Shortcut(
                 "Delete or Backspace",
                 "Delete or Backspace",
-                "Turn a note into a rest, or take it out of its chord",
+                "Turn a note into a rest, or take it out of its chord; clear a range",
             ),
             Shortcut("A to G", "A to G", "Turn a rest into that note, or change a note to it"),
             Shortcut("Alt+← and Alt+→", "Alt left and right arrows", "Swap with the previous or next note or rest"),
             Shortcut("Shift+F10 or the menu key", "Shift F10, or the menu key", "Open the menu of the selection"),
-            Shortcut("Ctrl+C, Ctrl+X and Ctrl+V", "Control C, X and V", "Copy, cut and paste a note or rest"),
+            Shortcut("Ctrl+C, Ctrl+X and Ctrl+V", "Control C, X and V", "Copy, cut and paste a note, rest or range"),
         ),
     ),
 )

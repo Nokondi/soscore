@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
@@ -83,13 +84,16 @@ fun ScoreView(
     placing: Placing? = null,
     dragging: SymbolDragging? = null,
     onMenu: (ScoreTap) -> Unit = {},
+    flagged: List<ElementRef.RangeRef> = emptyList(),
+    ranging: RangeDragging? = null,
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
     val graphics = LocalGraphicsContext.current
     val layers = remember(graphics) { PartLayers(graphics) }
     DisposableEffect(layers) { onDispose { layers.release() } }
-    val look = remember(selection, colors, paints) { ScoreLook(selection, colors, paints) }
+    val overlays = remember(layout, selection, flagged) { Overlays.of(layout, selection, flagged) }
+    val look = remember(selection, colors, paints, overlays) { ScoreLook(selection, colors, paints, overlays) }
     val currentLayout by rememberUpdatedState(layout)
     val currentOnTap by rememberUpdatedState(onTap)
     var focused by remember { mutableStateOf(false) }
@@ -97,6 +101,7 @@ fun ScoreView(
     val minTargetPx by rememberUpdatedState(minTouchTargetPx())
     val currentPlacing by rememberUpdatedState(placing)
     val currentDragging by rememberUpdatedState(dragging)
+    val currentRanging by rememberUpdatedState(ranging)
     val currentOnMenu by rememberUpdatedState(onMenu)
     val dragOwner = remember { DragOwner() }
     var ghost by remember { mutableStateOf<Ghost?>(null) }
@@ -106,6 +111,8 @@ fun ScoreView(
 
     Box(
         modifier
+            // The pages scroll under whatever is around the view, such as notices above it, not over it.
+            .clipToBounds()
             .onSizeChanged { size ->
                 val first = state.viewSize == IntSize.Zero
                 state.viewSize = size
@@ -120,6 +127,7 @@ fun ScoreView(
                 currentPlacing != null
             }
             .symbolDrags(state, { currentLayout }, { minTargetPx }, dragOwner, { currentDragging }) { ghost = it }
+            .rangeDrags(state, { currentLayout }, { minTargetPx }, dragOwner) { currentRanging }
             .placing(state, { currentLayout }, { currentPlacing }) { ghost = it },
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -266,6 +274,7 @@ private fun AccessibilityNodes(
     // After the pages, so it's on top of them: assistive technology leaves out what later nodes cover, and each
     // page's node covers the whole page. Its traversal index still puts it first in the reading order.
     cursor?.let { CursorNode(layout, state, it) }
+    (selection.firstOrNull() as? ElementRef.RangeRef)?.let { RangeNode(layout, state, it, text) }
 }
 
 /** The accessibility nodes of one page's symbols, placed relative to the page. */
@@ -298,7 +307,7 @@ private fun PageNodes(
 }
 
 @Composable
-private fun SymbolNode(
+internal fun SymbolNode(
     bounds: () -> Rect,
     description: () -> String,
     actions: () -> List<ScoreAction>,
@@ -337,7 +346,7 @@ private fun SymbolNode(
 }
 
 /** What a symbol's accessibility node says ([describe]) and offers ([actions]), by its reference. */
-private class SymbolText(
+internal class SymbolText(
     val describe: (ElementRef) -> String,
     val actions: (ElementRef) -> List<ScoreAction>,
     val menu: (ScoreTap) -> Unit,

@@ -3,12 +3,16 @@ package org.soscore.app.editor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
+import org.soscore.editing.Clip
+import org.soscore.editing.Clipboard
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
+import org.soscore.editing.MeasureEdits
 import org.soscore.editing.MoveEdits
 import org.soscore.editing.NoteEdits
+import org.soscore.editing.Ranges
 import org.soscore.layout.ElementRef
 import org.soscore.model.Event
 import org.soscore.model.NoteEvent
@@ -33,13 +37,23 @@ class Menus internal constructor(
     private val setState: ((EditorUiState) -> EditorUiState) -> Unit,
     private val select: (ElementRef) -> Unit,
     private val editing: EditorViewModel.Editing,
+    private val ranges: RangeSelection,
 ) {
     private var copied: Event? = null
+    private var copiedMeasures: Clip? = null
+
+    /** What was selected before the menu was opened on a symbol, for "Select from there to here". */
+    private var before: Set<ElementRef> = emptySet()
 
     /** Opens the menu of what [tap] hit, selecting it, in Edit mode. */
     fun openAt(tap: ScoreTap) {
         val ref = tap.hit?.ref ?: return
+        if (ref is ElementRef.RangeRef) {
+            setState { it.copy(menu = ContextMenu(ref, tap.screen.x, tap.screen.y)) }
+            return
+        }
         if (state.value.mode != EditMode.EDIT || Edits.selectedEvent(state.value.score, setOf(ref)) == null) return
+        before = state.value.selection
         select(ref)
         setState { it.copy(menu = ContextMenu(ref, tap.screen.x, tap.screen.y)) }
     }
@@ -47,7 +61,9 @@ class Menus internal constructor(
     /** Opens the menu of the selection, at ([x], [y]) on the view, from the keyboard. */
     fun openForSelection(x: Float, y: Float) {
         val ref = state.value.selection.firstOrNull()
-        if (ref == null || Edits.selectedEvent(state.value.score, setOf(ref)) == null) {
+        val range = ref is ElementRef.RangeRef
+        before = emptySet()
+        if (ref == null || (!range && Edits.selectedEvent(state.value.score, setOf(ref)) == null)) {
             setState { it.copy(status = "Select a note or rest first, then open its menu.") }
             return
         }
@@ -60,23 +76,38 @@ class Menus internal constructor(
     fun swap(next: Boolean) = editing.edit(if (next) MoveEdits.swapNext else MoveEdits.swapPrevious)
 
     fun copy() {
+        val clip = Clipboard.copy(state.value.score, state.value.selection)
+        if (clip != null) {
+            copiedMeasures = clip
+            copied = null
+            val words = if (clip.measures == 1) "1 measure" else "${clip.measures} measures"
+            setState { it.copy(canPaste = true, status = "Copied $words") }
+            return
+        }
         val event = Edits.selectedEvent(state.value.score, state.value.selection)
         if (event == null) {
             setState { it.copy(status = LengthEdits.SELECT_A_NOTE_OR_REST) }
             return
         }
         copied = event
+        copiedMeasures = null
         setState { it.copy(canPaste = true, status = "Copied ${kindOf(event)}") }
     }
 
     /** Copies the selected note or rest, then turns a note into a rest. */
     fun cut() {
+        if (state.value.selection.firstOrNull() is ElementRef.RangeRef) {
+            copy()
+            editing.edit(MeasureEdits.clear)
+            return
+        }
         val event = Edits.selectedEvent(state.value.score, state.value.selection) ?: return copy()
         copy()
         if (event is NoteEvent) editing.edit(LengthEdits.toRest)
     }
 
     fun paste() {
+        copiedMeasures?.let { return editing.edit(Clipboard.paste(it)) }
         val event = copied
         if (event == null) {
             setState { it.copy(status = "Nothing copied yet.") }
@@ -87,6 +118,32 @@ class Menus internal constructor(
 
     /** The items of the menu of [ref]: those that can't be used are there but disabled. */
     fun items(ref: ElementRef): List<MenuItem> {
+        if (ref !is ElementRef.RangeRef) return symbolItems(ref) + measureItems(ref)
+        // A range's menu: the clipboard, and changes to its measures.
+        return listOf(
+            MenuItem("Cut", true, ::cut),
+            MenuItem("Copy", true, ::copy),
+            MenuItem("Paste", state.value.canPaste, ::paste),
+            MenuItem("Clear", true) { editing.edit(MeasureEdits.clear) },
+            MenuItem("Insert measures before", true, ranges::insert),
+            MenuItem("Delete measures", true, ranges::delete),
+        )
+    }
+
+    /** What a symbol's menu offers for its measure: selecting it, or a range up to it, inserting and deleting. */
+    private fun measureItems(ref: ElementRef): List<MenuItem> {
+        val from = before.takeIf { it.isNotEmpty() && it != setOf(ref) }
+        return listOf(
+            MenuItem("Select this measure", true) {
+                ranges.selected(Ranges.extended(state.value.score, setOf(ref), 0, 0).orEmpty())
+            },
+            MenuItem("Select from there to here", from != null) { from?.let { ranges.between(it, ref) } },
+            MenuItem("Insert a measure before", true, ranges::insert),
+            MenuItem("Delete this measure", true, ranges::delete),
+        )
+    }
+
+    private fun symbolItems(ref: ElementRef): List<MenuItem> {
         val score = state.value.score
         val selection = setOf(ref)
         val event = Edits.selectedEvent(score, selection)

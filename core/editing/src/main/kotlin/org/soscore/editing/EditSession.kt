@@ -54,7 +54,9 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
         is EditResult.Refused -> result.reason
 
         is EditResult.Done -> {
-            val after = Snapshot(result.score, result.selection, result.cursor ?: current.cursor)
+            // A selected range takes in what's in it now.
+            val selection = Ranges.refreshed(result.score, result.selection)
+            val after = Snapshot(result.score, selection, result.cursor ?: current.cursor)
             undos.addLast(Step(edit.name, current, after))
             if (undos.size > limit) undos.removeFirst()
             redos.clear()

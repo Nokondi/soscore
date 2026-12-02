@@ -19,6 +19,9 @@ import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
 import org.soscore.editing.Entry
 import org.soscore.editing.InputCursor
+import org.soscore.editing.MeasureCheck
+import org.soscore.editing.MeasureProblem
+import org.soscore.editing.Ranges
 import org.soscore.editing.Snapping
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
@@ -79,6 +82,12 @@ data class EditorUiState(
     val signPanel: SignKind? = null,
     /** The dialog asking for a sign the panels don't list, if it's open. */
     val signDialog: SignKind? = null,
+    /** Measures too short or too long for their time signature. */
+    val measureProblems: List<MeasureProblem> = emptyList(),
+    /** Whether the notice about [measureProblems] is hidden, until their number changes. */
+    val measureNoticeHidden: Boolean = false,
+    /** Whether the list of [measureProblems] is open. */
+    val measureList: Boolean = false,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -101,7 +110,13 @@ class EditorViewModel : ViewModel() {
     private var session = EditSession(SampleScore.create())
     private val editor = Dispatchers.Default.limitedParallelism(1)
 
-    private val _state = MutableStateFlow(EditorUiState(session.score, layouter.layout(session.score)))
+    private val _state = MutableStateFlow(
+        EditorUiState(
+            session.score,
+            layouter.layout(session.score),
+            measureProblems = MeasureCheck.problems(session.score),
+        ),
+    )
     val state: StateFlow<EditorUiState> = _state.asStateFlow()
 
     /** Describes the score shown, which may be a moment behind the session while an edit is laid out. */
@@ -122,16 +137,27 @@ class EditorViewModel : ViewModel() {
     /** Edits to the score, and undo and redo. */
     val editing = Editing()
 
-    /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing)
-
     /** Dragging notes and rests in Edit mode. */
     val drags = Drags(state, ::selectOnly, editing)
 
-    /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
-    val signs = SignPlacing(state, { change -> _state.update(change) }) { make ->
+    /** Makes the edit it's given: at the input cursor in Add mode, or to the selection in Edit mode. */
+    private val placeEdit: ((InputCursor?) -> Edit) -> Unit = { make ->
         if (_state.value.mode == EditMode.ADD) runEdit { it.perform(make(it.cursor)) } else editing.edit(make(null))
     }
+
+    /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
+    val signs = SignPlacing(state, { change -> _state.update(change) }, placeEdit)
+
+    /** Selecting ranges of measures, and inserting, adding and deleting measures. */
+    val ranges = RangeSelection(
+        state,
+        { selection, status -> update { it.copy(selection = selection, status = status ?: it.status) } },
+        placeEdit,
+        ::describe,
+    )
+
+    /** The context menu and the clipboard. */
+    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -156,13 +182,25 @@ class EditorViewModel : ViewModel() {
          */
         fun actionsFor(ref: ElementRef): List<ScoreAction> {
             if (_state.value.mode != EditMode.EDIT) return emptyList()
-            return Edits.available(_state.value.score, setOf(ref)).map { action ->
+            val score = _state.value.score
+            // A range's actions change everything in it.
+            val selection = if (ref is ElementRef.RangeRef) Ranges.selection(score, ref) else setOf(ref)
+            val edits = Edits.available(score, selection).map { action ->
                 ScoreAction(action.name) {
-                    update { it.copy(selection = setOf(ref)) }
+                    update { it.copy(selection = selection) }
                     edit(action)
                 }
             }
+            return if (ref is ElementRef.RangeRef) edits + rangeActions() else edits
         }
+
+        /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
+        private fun rangeActions(): List<ScoreAction> = listOf(
+            ScoreAction("Extend to the next measure") { ranges.extend(1, 0) },
+            ScoreAction("Extend to the previous measure") { ranges.extend(-1, 0) },
+            ScoreAction("Extend to the staff below") { ranges.extend(0, 1) },
+            ScoreAction("Extend to the staff above") { ranges.extend(0, -1) },
+        )
     }
 
     /**
@@ -184,6 +222,7 @@ class EditorViewModel : ViewModel() {
                     status,
                     session.describer,
                     session.undoName to session.redoName,
+                    MeasureCheck.problems(session.score),
                 )
             }
             // Another file was opened meanwhile: this edit was to the score it replaced.
@@ -199,6 +238,8 @@ class EditorViewModel : ViewModel() {
                     status = shown.status,
                     undoName = shown.undoRedo.first,
                     redoName = shown.undoRedo.second,
+                    measureProblems = shown.problems,
+                    measureNoticeHidden = s.measureNoticeHidden && shown.problems.size == s.measureProblems.size,
                 )
             }
         }
@@ -227,6 +268,8 @@ class EditorViewModel : ViewModel() {
         val describer: ScoreDescriber,
         /** The names of the edits undo and redo would undo and redo next. */
         val undoRedo: Pair<String?, String?>,
+        /** Measures too short or too long. */
+        val problems: List<MeasureProblem>,
     )
 
     /**
@@ -266,6 +309,9 @@ class EditorViewModel : ViewModel() {
                 warnings = opened.warnings,
                 warningsNotice = opened.warnings.isNotEmpty(),
                 warningDetails = false,
+                measureProblems = opened.problems,
+                measureNoticeHidden = false,
+                measureList = false,
                 undoName = null,
                 redoName = null,
                 cursor = InputCursor.START,
@@ -291,6 +337,18 @@ class EditorViewModel : ViewModel() {
         fun dismiss() = _state.update { it.copy(warningsNotice = false, warningDetails = false) }
 
         fun dismissError() = _state.update { it.copy(openError = null) }
+
+        fun showMeasures() = _state.update { it.copy(measureList = true) }
+
+        fun hideMeasures() = _state.update { it.copy(measureList = false) }
+
+        fun hideMeasureNotice() = _state.update { it.copy(measureNoticeHidden = true) }
+
+        /** Selects the measure of [problem], from the list, and closes it. */
+        fun selectProblem(problem: MeasureProblem) {
+            _state.update { it.copy(measureList = false) }
+            ranges.selected(MeasureCheck.selection(_state.value.score, problem))
+        }
     }
 
     /**

@@ -71,6 +71,19 @@ sealed interface ElementRef {
 
     /** A dynamic, text or tempo mark. */
     data class DirectionRef(val directionId: ElementId) : ElementRef
+
+    /**
+     * A range of whole measures on a run of staves: from measure [anchorMeasureId] to [focusMeasureId] (the first
+     * part's IDs, which every part's measures line up with), and from staff [anchorStaff] to [focusStaff], counted
+     * down the score from 0 across every part's staves. The anchor is where the range was started; the focus is the
+     * end that moves as it's extended, either side of it.
+     */
+    data class RangeRef(
+        val anchorMeasureId: ElementId,
+        val focusMeasureId: ElementId,
+        val anchorStaff: Int,
+        val focusStaff: Int,
+    ) : ElementRef
 }
 
 /** The kinds of text on the first page. */
@@ -247,7 +260,37 @@ data class PageLayout(
     }
 }
 
+/** Where a range is drawn on one line of music: page [page], [bounds], and whether its [focus] measure is there. */
+data class RangeRect(val page: Int, val bounds: Rect, val focus: Boolean)
+
 data class ScoreLayout(val pages: List<PageLayout>) {
+    /**
+     * Where [range] is drawn: a box on each line of music it reaches, around its measures there, from the top of
+     * its top staff to the bottom of its bottom staff.
+     */
+    fun rangeRects(range: ElementRef.RangeRef): List<RangeRect> {
+        val ends = setOf(range.anchorMeasureId, range.focusMeasureId)
+        val staves = minOf(range.anchorStaff, range.focusStaff)..maxOf(range.anchorStaff, range.focusStaff)
+        var inside = false
+        val rects = mutableListOf<RangeRect>()
+        pages.forEachIndexed { p, page ->
+            for (system in page.systems) {
+                // In reading order, the range starts at whichever end comes first and stops at the other.
+                val within = system.measures.filter { slot ->
+                    val end = slot.measureId in ends
+                    val taken = inside || end
+                    if (end) inside = !inside && ends.size > 1
+                    taken
+                }
+                val rows = system.staves.filterIndexed { i, _ -> i in staves }
+                if (within.isEmpty() || rows.isEmpty()) continue
+                val bounds = Rect(within.first().left, rows.first().top, within.last().right, rows.last().bottom)
+                rects += RangeRect(p, bounds, within.any { it.measureId == range.focusMeasureId })
+            }
+        }
+        return rects
+    }
+
     /**
      * Every selectable element once, in reading order: page by page, line by line, then staff by staff from the
      * top, each staff starting with its label ([ElementRef.StaffRef]), then left to right, and bottom to top
@@ -273,8 +316,9 @@ data class ScoreLayout(val pages: List<PageLayout>) {
         return null
     }
 
-    /** The page and bounds where [ref] is first drawn, or null if it isn't drawn. */
+    /** The page and bounds where [ref] is first drawn, or null if it isn't drawn: a range by its focus measure. */
     fun locate(ref: ElementRef): Pair<Int, Rect>? {
+        if (ref is ElementRef.RangeRef) return rangeRects(ref).firstOrNull { it.focus }?.let { it.page to it.bounds }
         pages.forEachIndexed { i, page ->
             page.hitTargets.firstOrNull { it.ref == ref }?.let { return i to it.bounds }
         }

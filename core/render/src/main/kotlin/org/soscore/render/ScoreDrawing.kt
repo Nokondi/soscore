@@ -106,7 +106,12 @@ internal class SelectionMatcher(private val selection: Set<ElementRef>) {
 }
 
 /** What [drawScore] needs besides the layout and view: the selection, colors, and the paints to draw with. */
-internal class ScoreLook(val selection: Set<ElementRef>, val colors: ScoreColors, val paints: ScorePaints) {
+internal class ScoreLook(
+    val selection: Set<ElementRef>,
+    val colors: ScoreColors,
+    val paints: ScorePaints,
+    val overlays: Overlays = Overlays.NONE,
+) {
     val matcher = SelectionMatcher(selection)
 }
 
@@ -125,6 +130,7 @@ internal fun DrawScope.drawScore(layout: ScoreLayout, state: ScoreViewState, loo
         }
         translate(origin.x, origin.y) {
             // Every box before any symbol, as the boxes go behind the symbols.
+            drawOverlays(look.overlays, index, s, look.colors)
             parts.forEach { drawSelectionBoxes(it.boxes, s, look.colors) }
             parts.forEach { drawLayer(it.layer) }
         }

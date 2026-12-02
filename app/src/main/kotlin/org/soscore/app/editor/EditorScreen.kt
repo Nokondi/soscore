@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
+import org.soscore.editing.MeasureCheck
 import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
@@ -65,6 +66,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
     val openFile = rememberOpenFile(viewModel::open)
+    val notices = remember(viewModel) { NoticeActions.of(viewModel.notices) }
 
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
     val layout by rememberUpdatedState(state.layout)
@@ -87,9 +89,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (state.warningsNotice) {
-                WarningsNotice(state.warnings.size, viewModel.notices::showDetails, viewModel.notices::dismiss)
-            }
+            ScoreNotices(state, notices)
             val paletteActions = remember(viewModel) { paletteActions(viewModel) }
             WithPalette(state, paletteActions, Modifier.weight(1f)) {
                 val editMode = state.mode == EditMode.EDIT
@@ -104,6 +104,10 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     placing = if (state.mode == EditMode.ADD) viewModel.touch.placing else null,
                     dragging = if (editMode) viewModel.drags.dragging else null,
                     onMenu = viewModel.menus::openAt,
+                    flagged = remember(state.score, state.measureProblems) {
+                        state.measureProblems.map { MeasureCheck.ref(state.score, it) }
+                    },
+                    ranging = if (editMode) viewModel.ranges.dragging else null,
                     modifier = Modifier
                         .fillMaxSize()
                         .focusRequester(scoreFocus)
@@ -111,6 +115,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                             event.type == KeyEventType.KeyDown &&
                                 (
                                     handleMenuKey(event, state, viewModel.menus, viewState) ||
+                                        handleRangeKey(event, state, viewModel) ||
                                         handleScoreKey(event, state, viewModel)
                                     )
                         },
@@ -119,10 +124,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             }
         }
     }
-    if (state.warningDetails) WarningDetails(state.warnings, viewModel.notices::hideDetails)
-    state.openError?.let { OpenErrorDialog(it, viewModel.notices::dismissError) }
-    if (state.shortcuts) ShortcutsDialog(viewModel.notices::hideShortcuts)
-    state.signDialog?.let { SignDialog(it, viewModel.signs::placeFromDialog, viewModel.signs::closeDialog) }
+    EditorDialogs(state, notices, viewModel.signs)
 }
 
 private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."

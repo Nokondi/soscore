@@ -13,6 +13,24 @@ value class ElementId(val value: String) {
     }
 }
 
+/**
+ * Where new elements get their IDs: every element an edit adds takes one from here. The app uses [RANDOM], so IDs
+ * never clash with those in an opened file; tests count, so their results are the same every time.
+ */
+fun interface IdSource {
+    fun next(): ElementId
+
+    companion object {
+        val RANDOM = IdSource { ElementId.random() }
+
+        /** "[prefix]1", "[prefix]2", and so on. */
+        fun counting(prefix: String = "new"): IdSource {
+            var n = 0
+            return IdSource { ElementId("$prefix${++n}") }
+        }
+    }
+}
+
 /** One written note inside an [Event]. A chord has several. */
 data class Note(
     val pitch: Pitch,
@@ -26,8 +44,19 @@ sealed interface Event {
     val duration: Duration
 }
 
-/** A single note or a chord. All notes share one duration and stem. */
-data class NoteEvent(override val id: ElementId, val notes: List<Note>, override val duration: Duration) : Event {
+/** Which way a note's stem points, when it's set rather than left to the layout. */
+enum class StemDirection { UP, DOWN }
+
+/**
+ * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
+ * it's null, the way engraving rules give for its notes.
+ */
+data class NoteEvent(
+    override val id: ElementId,
+    val notes: List<Note>,
+    override val duration: Duration,
+    val stem: StemDirection? = null,
+) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }
     }

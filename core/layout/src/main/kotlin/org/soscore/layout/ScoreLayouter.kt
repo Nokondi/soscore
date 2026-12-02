@@ -55,6 +55,8 @@ private const val STAFF_SPACE_STEP = 0.05f
 class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
     private val plans = PlanCache()
     private val systems = SystemCache()
+    private val placed = PlacedCache()
+    private val reusedPages = PageCache()
 
     /** The layouter for this score at a smaller staff size, kept so that it can reuse its work too. */
     private var smaller: ScoreLayouter? = null
@@ -126,27 +128,25 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
      * marks would meet, and starts a new page when the next line doesn't fit.
      */
     private fun paginate(score: Score, systems: List<DrawnSystem>): List<PageLayout> {
+        placed.start()
+        reusedPages.start()
         val pages = mutableListOf<PageLayout>()
-        var items = mutableListOf<LayoutItem>()
-        var hits = mutableListOf<HitTarget>()
-        var systemLayouts = mutableListOf<SystemLayout>()
+        // The lines of music on the page being filled, placed.
+        var onPage = mutableListOf<DrawnSystem>()
         val text = TitleText(options.page)
 
         // The title block sits above the first line of the first page, and the copyright at its foot.
         val header = text.header(score.metadata)
-        items += header.items
-        hits += header.hits
         val headerBottom = header.items.maxOfOrNull { it.box().bottom }
         var bottom = options.pageHeight - options.margin - text.copyrightHeight(score.metadata)
         var previous: Pair<DrawnSystem, Float>? = null
 
         fun finishPage() {
-            if (pages.isEmpty()) {
-                val copyright = text.copyright(score.metadata)
-                items += copyright.items
-                hits += copyright.hits
+            pages += if (pages.isEmpty()) {
+                reusedPages.page(options, onPage, header, text.copyright(score.metadata))
+            } else {
+                reusedPages.page(options, onPage)
             }
-            pages += PageLayout(options.pageWidth, options.pageHeight, items, hits, systemLayouts)
         }
 
         /** Where the top line of [sys] goes: below the line before, or at the top of the page. */
@@ -169,22 +169,19 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
 
         for (sys in systems) {
             var top = topOf(sys)
-            if (top + (sys.skyline.lowest ?: sys.stavesHeight) > bottom && systemLayouts.isNotEmpty()) {
+            if (top + (sys.skyline.lowest ?: sys.stavesHeight) > bottom && onPage.isNotEmpty()) {
                 finishPage()
-                items = mutableListOf()
-                hits = mutableListOf()
-                systemLayouts = mutableListOf()
+                onPage = mutableListOf()
                 bottom = options.pageHeight - options.margin
                 previous = null
                 top = topOf(sys)
             }
-            val placed = sys.movedDown(top)
-            items += placed.items
-            hits += placed.hits
-            systemLayouts += placed.layout
+            onPage += placed.place(sys, top)
             previous = sys to top
         }
         finishPage()
+        placed.finish()
+        reusedPages.finish()
         return pages
     }
 

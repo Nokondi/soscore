@@ -71,6 +71,19 @@ sealed interface ElementRef {
 
     /** A dynamic, text or tempo mark. */
     data class DirectionRef(val directionId: ElementId) : ElementRef
+
+    /**
+     * A range of whole measures on a run of staves: from measure [anchorMeasureId] to [focusMeasureId] (the first
+     * part's IDs, which every part's measures line up with), and from staff [anchorStaff] to [focusStaff], counted
+     * down the score from 0 across every part's staves. The anchor is where the range was started; the focus is the
+     * end that moves as it's extended, either side of it.
+     */
+    data class RangeRef(
+        val anchorMeasureId: ElementId,
+        val focusMeasureId: ElementId,
+        val anchorStaff: Int,
+        val focusStaff: Int,
+    ) : ElementRef
 }
 
 /** The kinds of text on the first page. */
@@ -150,8 +163,48 @@ enum class TextStyle { PLAIN, ITALIC, BOLD }
 /** A tappable area. */
 data class HitTarget(val ref: ElementRef, val bounds: Rect)
 
-/** Where a measure sits on the page, for mapping taps to musical positions. */
-data class MeasureSlot(val measureId: ElementId, val left: Float, val right: Float)
+/** Some of a page's symbols, such as one line of music: what's drawn and what can be tapped. */
+data class PagePart(val items: List<LayoutItem>, val hitTargets: List<HitTarget>)
+
+/**
+ * Where a measure sits on the page, for mapping taps to musical positions, and where each moment of it is across the
+ * page ([positions]), the same on every staff.
+ */
+data class MeasureSlot(
+    val measureId: ElementId,
+    val left: Float,
+    val right: Float,
+    val positions: TickPositions = TickPositions(emptyList(), emptyList(), 0, left, right),
+)
+
+/**
+ * Where each moment of a measure is across the page: its columns of events start at [starts] ticks, at [xs], and its
+ * events run from [contentLeft] to [contentRight], which the measure's [end] tick reaches.
+ */
+data class TickPositions(
+    val starts: List<Int>,
+    val xs: List<Float>,
+    val end: Int,
+    val contentLeft: Float,
+    val contentRight: Float,
+) {
+    /**
+     * The x of [offset] ticks into the measure: a column's x where one starts there, else in proportion between
+     * the columns either side, or the end of the events.
+     */
+    fun xAt(offset: Int): Float {
+        val after = starts.indexOfFirst { it >= offset }.takeIf { it >= 0 } ?: starts.size
+        if (after < starts.size && starts[after] == offset) return xs[after]
+        if (after == 0) return contentLeft
+        val before = after - 1
+        val (endTime, endX) = if (after < starts.size) starts[after] to xs[after] else end to contentRight
+        val span = (endTime - starts[before]).coerceAtLeast(1)
+        return xs[before] + (endX - xs[before]) * (offset - starts[before]) / span
+    }
+}
+
+/** Where a moment on one staff is on the page: page [page], at [x] on [staff]. */
+data class StaffPoint(val page: Int, val x: Float, val staff: StaffSlot)
 
 /** One staff on a line of music: staff [staff] (from 0 at the top) of part [part] (from 0). */
 data class StaffSlot(val part: Int, val staff: Int, val top: Float) {
@@ -160,6 +213,9 @@ data class StaffSlot(val part: Int, val staff: Int, val top: Float) {
 
     /** The nearest staff position to [y]. */
     fun staffStepAt(y: Float): Int = Staff.stepAt(top, y)
+
+    /** The staff positions of the ledger lines a note at [staffStep] needs, if it's above or below the staff. */
+    fun ledgerLines(staffStep: Int): List<Int> = Staff.ledgerLines(staffStep)
 
     val bottom: Float get() = top + Staff.HEIGHT
 }
@@ -181,6 +237,12 @@ data class PageLayout(
     val items: List<LayoutItem>,
     val hitTargets: List<HitTarget>,
     val systems: List<SystemLayout>,
+    /**
+     * The page's symbols in the groups that change together: the title, each line of music, and the copyright,
+     * which between them hold [items] and [hitTargets], in order. A line an edit didn't change keeps its part as
+     * the same object, so the screen can keep what it drew of it.
+     */
+    val parts: List<PagePart> = listOf(PagePart(items, hitTargets)),
 ) {
     /**
      * The target tapped at (x, y). Each target's tap area is its bounds grown to at least [minTargetSize] staff
@@ -198,7 +260,37 @@ data class PageLayout(
     }
 }
 
+/** Where a range is drawn on one line of music: page [page], [bounds], and whether its [focus] measure is there. */
+data class RangeRect(val page: Int, val bounds: Rect, val focus: Boolean)
+
 data class ScoreLayout(val pages: List<PageLayout>) {
+    /**
+     * Where [range] is drawn: a box on each line of music it reaches, around its measures there, from the top of
+     * its top staff to the bottom of its bottom staff.
+     */
+    fun rangeRects(range: ElementRef.RangeRef): List<RangeRect> {
+        val ends = setOf(range.anchorMeasureId, range.focusMeasureId)
+        val staves = minOf(range.anchorStaff, range.focusStaff)..maxOf(range.anchorStaff, range.focusStaff)
+        var inside = false
+        val rects = mutableListOf<RangeRect>()
+        pages.forEachIndexed { p, page ->
+            for (system in page.systems) {
+                // In reading order, the range starts at whichever end comes first and stops at the other.
+                val within = system.measures.filter { slot ->
+                    val end = slot.measureId in ends
+                    val taken = inside || end
+                    if (end) inside = !inside && ends.size > 1
+                    taken
+                }
+                val rows = system.staves.filterIndexed { i, _ -> i in staves }
+                if (within.isEmpty() || rows.isEmpty()) continue
+                val bounds = Rect(within.first().left, rows.first().top, within.last().right, rows.last().bottom)
+                rects += RangeRect(p, bounds, within.any { it.measureId == range.focusMeasureId })
+            }
+        }
+        return rects
+    }
+
     /**
      * Every selectable element once, in reading order: page by page, line by line, then staff by staff from the
      * top, each staff starting with its label ([ElementRef.StaffRef]), then left to right, and bottom to top
@@ -209,8 +301,24 @@ data class ScoreLayout(val pages: List<PageLayout>) {
         pages.flatMap { page -> page.hitTargets.map { it.ref } }.distinct()
     }
 
-    /** The page and bounds where [ref] is first drawn, or null if it isn't drawn. */
+    /**
+     * Where [offset] ticks into measure [measureId] of the first part is drawn on staff [staff] of part [part], or null
+     * if it isn't. Every part's measures line up with the first part's, so its measure IDs find any part's.
+     */
+    fun pointAt(measureId: ElementId, part: Int, staff: Int, offset: Int): StaffPoint? {
+        pages.forEachIndexed { i, page ->
+            for (system in page.systems) {
+                val slot = system.measures.firstOrNull { it.measureId == measureId } ?: continue
+                val staffSlot = system.staves.firstOrNull { it.part == part && it.staff == staff } ?: return null
+                return StaffPoint(i, slot.positions.xAt(offset), staffSlot)
+            }
+        }
+        return null
+    }
+
+    /** The page and bounds where [ref] is first drawn, or null if it isn't drawn: a range by its focus measure. */
     fun locate(ref: ElementRef): Pair<Int, Rect>? {
+        if (ref is ElementRef.RangeRef) return rangeRects(ref).firstOrNull { it.focus }?.let { it.page to it.bounds }
         pages.forEachIndexed { i, page ->
             page.hitTargets.firstOrNull { it.ref == ref }?.let { return i to it.bounds }
         }

@@ -15,6 +15,7 @@ import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
+import org.soscore.model.StemDirection
 import org.soscore.model.TimeSignature
 
 /** The clef, key and time in effect at a measure, and which of them the measure changes. */
@@ -202,11 +203,16 @@ internal object MeasurePlanner {
             }
             // Accidentals carry through the measure on their own staff only.
             val accidentals = AccidentalState(ctx.key)
-            // A beamed group shares one stem direction, chosen from all its notes.
+            // A beamed group shares one stem direction: the first one set in it, or one chosen from all its notes.
             val groups = Beaming.groups(events, ctx.time, pickup = input.measure?.pickup == true)
             val groupStemUp = groups.flatMap { group ->
-                val steps = group.flatMap { i -> (events[i] as NoteEvent).notes.map { ctx.clef.staffStep(it.pitch) } }
-                val up = NotationRules.stemUp(steps)
+                val notes = group.map { events[it] as NoteEvent }
+                val set = notes.firstNotNullOfOrNull { it.stem }
+                val up = if (set != null) {
+                    set == StemDirection.UP
+                } else {
+                    NotationRules.stemUp(notes.flatMap { n -> n.notes.map { ctx.clef.staffStep(it.pitch) } })
+                }
                 group.map { it to up }
             }.toMap()
             var tiedIn = input.tiedIn
@@ -252,6 +258,10 @@ internal object MeasurePlanner {
         return if (pickup && written > 0) written else ctx.time.measureTicks
     }
 
+    /** Which way [event]'s stem points: its beamed group's way, the way it's set, or the engraving rule's. */
+    private fun stemUp(event: NoteEvent, notes: List<NotePlan>, beamStemUp: Boolean?): Boolean =
+        beamStemUp ?: event.stem?.let { it == StemDirection.UP } ?: NotationRules.stemUp(notes.map { it.staffStep })
+
     private fun planNoteEvent(
         event: NoteEvent,
         clef: Clef,
@@ -264,7 +274,7 @@ internal object MeasurePlanner {
             NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch, tiedOver = n.pitch in tiedIn))
         }
         val hasStem = event.duration.value != NoteValue.WHOLE
-        val stemUp = beamStemUp ?: NotationRules.stemUp(notes.map { it.staffStep })
+        val stemUp = stemUp(event, notes, beamStemUp)
         displaceSeconds(notes, headsUpward = stemUp || !hasStem)
         val accidentalColumns = assignAccidentalColumns(notes)
 

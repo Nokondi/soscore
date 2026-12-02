@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
+import org.soscore.layout.ElementRef
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
@@ -89,6 +90,18 @@ class ScoreViewState {
         )
     }
 
+    /**
+     * The page under screen point [pos], and where on it, in staff spaces from its corner: the nearest page, if [pos]
+     * is between pages. Null before the view has a size.
+     */
+    internal fun toPage(layout: ScoreLayout, pos: Offset): Triple<Int, Float, Float>? {
+        if (scale == 0f || layout.pages.isEmpty()) return null
+        val x = (pos.x - offset.x) / scale
+        val y = (pos.y - offset.y) / scale
+        val page = layout.pages.indices.lastOrNull { pageTop(layout, it) - PAGE_GAP / 2 <= y } ?: 0
+        return Triple(page, x, y - pageTop(layout, page))
+    }
+
     /** Scrolls the least amount needed to show [rect] on page [pageIndex], with a little room around it. */
     internal fun bringIntoView(layout: ScoreLayout, pageIndex: Int, rect: Rect) {
         if (scale == 0f || viewSize == IntSize.Zero) return
@@ -122,6 +135,10 @@ class ScoreViewState {
         const val BRING_INTO_VIEW_MARGIN = 3f
     }
 }
+
+/** Where [ref] is drawn on the view, in pixels, or null if it isn't drawn: for showing a menu by it. */
+fun ScoreViewState.screenBounds(layout: ScoreLayout, ref: ElementRef): Rect? =
+    layout.locate(ref)?.let { (page, bounds) -> toScreen(layout, page, bounds) }
 
 @Composable
 fun rememberScoreViewState(): ScoreViewState = remember { ScoreViewState() }

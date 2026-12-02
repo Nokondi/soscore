@@ -40,6 +40,18 @@ object Descriptions {
         return "${p.step.name}$accidental ${p.octave}"
     }
 
+    /**
+     * Measure [index] of [part] as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the
+     * first full measure is measure 1, as MusicXML and printed scores number them.
+     */
+    fun measureNumber(part: Part, index: Int): Int = if (part.measures.firstOrNull()?.pickup ==
+        true
+    ) {
+        index
+    } else {
+        index + 1
+    }
+
     /** "quarter", "dotted half", "double-dotted eighth". */
     fun durationValue(d: Duration): String {
         val base = when (d.value) {
@@ -126,7 +138,26 @@ object Descriptions {
     fun spoken(text: String): String = NOTE_A.replace(text, "A$ZERO_WIDTH_SPACE")
 
     private const val ZERO_WIDTH_SPACE = "​"
-    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b))""")
+    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
+}
+
+/** Keys by name, for the key signature panel. */
+object KeyNames {
+    /** The keys [key] is written for: "D major or B minor", "B flat major or G minor". */
+    fun of(key: KeySignature): String {
+        val i = key.fifths + KeySignature.MAX_ACCIDENTALS
+        return "${MAJOR_KEYS[i]} major or ${MINOR_KEYS[i]} minor"
+    }
+
+    /** Major and minor keys by key signature, from seven flats to seven sharps. */
+    private val MAJOR_KEYS = listOf(
+        "C flat", "G flat", "D flat", "A flat", "E flat", "B flat", "F",
+        "C", "G", "D", "A", "E", "B", "F sharp", "C sharp",
+    )
+    private val MINOR_KEYS = listOf(
+        "A flat", "E flat", "B flat", "F", "C", "G", "D",
+        "A", "E", "B", "F sharp", "C sharp", "G sharp", "D sharp", "A sharp",
+    )
 }
 
 /** Describes elements of one [Score] by reference. Build a new one when the score changes. */
@@ -175,6 +206,13 @@ class ScoreDescriber(score: Score) {
             located.measure.staves.forEach { staff -> staff.events.forEach { put(it.id, located to it) } }
         }
     }
+
+    /** Every staff down the score, by name: "Piano, upper staff", "Flute". */
+    private val staffNames: List<String> = score.parts.withIndex().flatMap { (i, part) ->
+        val name = part.name.trim().ifEmpty { "Part ${i + 1}" }
+        (0 until part.staves).map { s -> if (part.staves > 1) "$name, ${Descriptions.staff(s, part.staves)}" else name }
+    }
+
     private val parts: Map<ElementId, Pair<Int, Part>> = score.parts.withIndex().associate { (i, p) ->
         p.id to (i to p)
     }
@@ -187,16 +225,14 @@ class ScoreDescriber(score: Score) {
         is ElementRef.TextRef -> text(ref)
         is ElementRef.BarlineRef -> barline(ref)
         is ElementRef.DirectionRef -> direction(ref)
+        is ElementRef.RangeRef -> range(ref)
     }
 
     /**
      * The measure as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the first full
      * measure is measure 1, as MusicXML and printed scores number them.
      */
-    private fun number(located: Located): Int {
-        val pickup = located.part.measures.firstOrNull()?.pickup == true
-        return if (pickup) located.index else located.index + 1
-    }
+    private fun number(located: Located): Int = Descriptions.measureNumber(located.part, located.index)
 
     private fun measure(located: Located): String = "measure ${number(located)}"
 
@@ -286,6 +322,25 @@ class ScoreDescriber(score: Score) {
             Barline.REPEAT_END -> "end repeat"
         }
         return "$what, end of ${measure(located)}"
+    }
+
+    /**
+     * "measures 3 to 5, Piano, upper staff to Flute": which measures a range holds, and which staves, or "all
+     * staves".
+     */
+    private fun range(ref: ElementRef.RangeRef): String {
+        val first = measures[ref.anchorMeasureId] ?: return ""
+        val last = measures[ref.focusMeasureId] ?: return ""
+        val (from, to) = if (first.index <= last.index) first to last else last to first
+        val span = if (from.index == to.index) measure(from) else "measures ${number(from)} to ${number(to)}"
+        val top = minOf(ref.anchorStaff, ref.focusStaff)
+        val bottom = maxOf(ref.anchorStaff, ref.focusStaff)
+        val staves = when {
+            top == 0 && bottom == staffNames.lastIndex && top != bottom -> "all staves"
+            top == bottom -> staffNames.getOrElse(top) { "" }
+            else -> "${staffNames.getOrElse(top) { "" }} to ${staffNames.getOrElse(bottom) { "" }}"
+        }
+        return "$span, $staves"
     }
 
     /** "forte, beat 1, measure 4". */

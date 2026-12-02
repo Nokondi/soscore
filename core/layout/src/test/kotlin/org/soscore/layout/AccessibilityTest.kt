@@ -48,6 +48,16 @@ class DescriptionsTest {
     }
 
     @Test
+    fun `keys are named in words, and the note A in them is read as the letter`() {
+        assertEquals("D major or B minor", KeyNames.of(KeySignature(2)))
+        assertEquals("B flat major or G minor", KeyNames.of(KeySignature(-2)))
+        assertEquals("C sharp major or A sharp minor", KeyNames.of(KeySignature(7)))
+        val zwsp = "​"
+        assertEquals("C major or A$zwsp minor", Descriptions.spoken(KeyNames.of(KeySignature.C_MAJOR)))
+        assertEquals("A$zwsp flat major or F minor", Descriptions.spoken(KeyNames.of(KeySignature(-4))))
+    }
+
+    @Test
     fun `spoken form marks the note A so it is read as a letter, not the word a`() {
         val zwsp = "​"
         assertEquals("A 4", Descriptions.pitch(Pitch(Step.A, 4)))

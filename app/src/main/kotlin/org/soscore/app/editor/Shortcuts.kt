@@ -1,0 +1,158 @@
+package org.soscore.app.editor
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+/** A keyboard shortcut: its [keys] as shown ("Ctrl+Z"), as spoken ("Control Z"), and what it does. */
+internal class Shortcut(val keys: String, val spoken: String, val action: String)
+
+internal class ShortcutGroup(val title: String, val shortcuts: List<Shortcut>)
+
+/** Every keyboard shortcut, as the shortcuts list shows them. Add each new one here. */
+internal val SHORTCUTS = listOf(
+    ShortcutGroup(
+        "Anywhere",
+        listOf(
+            Shortcut("Ctrl+E", "Control E", "Switch between Add and Edit mode"),
+            Shortcut("Ctrl+Z", "Control Z", "Undo"),
+            Shortcut("Ctrl+Y or Ctrl+Shift+Z", "Control Y, or Control Shift Z", "Redo"),
+            Shortcut("Ctrl+N", "Control N", "Start a new piano score"),
+            Shortcut("Ctrl+O", "Control O", "Open a file"),
+            Shortcut("Ctrl+Shift+C", "Control Shift C", "Add a clef"),
+            Shortcut("Ctrl+Shift+K", "Control Shift K", "Add a key signature"),
+            Shortcut("Ctrl+Shift+T", "Control Shift T", "Add a time signature"),
+            Shortcut("Ctrl+Shift+B", "Control Shift B", "Add a barline or repeat"),
+            Shortcut("Ctrl+Shift+D", "Control Shift D", "Add a dynamic"),
+            Shortcut("Ctrl+Shift+X", "Control Shift X", "Add text"),
+            Shortcut("Ctrl+Shift+M", "Control Shift M", "Add a tempo mark"),
+            Shortcut("Insert", "Insert", "Insert measures before the selection, or the cursor's measure"),
+            Shortcut("Ctrl+B", "Control B", "Add a measure at the end"),
+            Shortcut(
+                "Ctrl+Delete or Ctrl+Backspace",
+                "Control Delete, or Control Backspace",
+                "Delete the selected measures, or the cursor's measure",
+            ),
+            Shortcut("Ctrl+I", "Control I", "Show or hide the inspector"),
+            Shortcut("Ctrl+/", "Control slash", "List keyboard shortcuts"),
+        ),
+    ),
+    ShortcutGroup(
+        "Score view",
+        listOf(
+            Shortcut("Ctrl+= and Ctrl+−", "Control equals, and Control minus", "Zoom in and out"),
+            Shortcut("Ctrl+0", "Control zero", "Fit the page width"),
+        ),
+    ),
+    ShortcutGroup(
+        "Entering music, in Add mode",
+        listOf(
+            Shortcut("← and →", "Left and right arrows", "Move the cursor by the note length, or past a note"),
+            Shortcut("↑ and ↓", "Up and down arrows", "Move the cursor up or down a step"),
+            Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move the cursor up or down an octave"),
+            Shortcut("Alt+↑ and Alt+↓", "Alt up and down arrows", "Move the cursor to the staff above or below"),
+            Shortcut("Home and End", "Home and End", "Start and end of the staff"),
+            Shortcut("A to G", "A to G", "Enter that note at the cursor, nearest the note before"),
+            Shortcut("Shift+A to G", "Shift A to G", "Add that note above the chord just entered"),
+            Shortcut("Enter", "Enter", "Enter a note at the cursor's pitch"),
+            Shortcut("R", "R", "Enter a rest"),
+            Shortcut(
+                "2 to 7, and .",
+                "2 to 7, and period",
+                "Choose the length to enter, from thirty-second to whole, and dot it",
+            ),
+            Shortcut("+, − and T", "Plus, minus and T", "Sharpen, flatten or tie the note just entered"),
+        ),
+    ),
+    ShortcutGroup(
+        "Selecting, in Edit mode",
+        listOf(
+            Shortcut("← and →", "Left and right arrows", "Previous and next symbol"),
+            Shortcut("Home and End", "Home and End", "First and last symbol"),
+            Shortcut("Esc", "Escape", "Select nothing"),
+            Shortcut("Shift+← and Shift+→", "Shift left and right arrows", "Select a range, and extend it by measures"),
+            Shortcut("Shift+↑ and Shift+↓", "Shift up and down arrows", "Extend the range to the staff above or below"),
+            Shortcut("Ctrl+A", "Control A", "Select the whole score"),
+        ),
+    ),
+    ShortcutGroup(
+        "Changing the selected notes and rests, or every one in a range, in Edit mode",
+        listOf(
+            Shortcut("↑ and ↓", "Up and down arrows", "Move up or down a step, in the key"),
+            Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move up or down an octave"),
+            Shortcut("+ and −", "Plus and minus", "Sharpen and flatten"),
+            Shortcut("T", "T", "Add or remove a tie to the next note"),
+            Shortcut("X", "X", "Turn the stem up, then down, then back to automatic"),
+            Shortcut(
+                "2 to 7",
+                "2 to 7",
+                "Change the length: 2 thirty-second, 3 sixteenth, 4 eighth, 5 quarter, 6 half, 7 whole",
+            ),
+            Shortcut(".", "Period", "Add or remove a dot"),
+            Shortcut(
+                "Delete or Backspace",
+                "Delete or Backspace",
+                "Turn a note into a rest, or take it out of its chord; clear a range",
+            ),
+            Shortcut("A to G", "A to G", "Turn a rest into that note, or change a note to it"),
+            Shortcut("Alt+← and Alt+→", "Alt left and right arrows", "Swap with the previous or next note or rest"),
+            Shortcut("Shift+F10 or the menu key", "Shift F10, or the menu key", "Open the menu of the selection"),
+            Shortcut("Ctrl+C, Ctrl+X and Ctrl+V", "Control C, X and V", "Copy, cut and paste a note, rest or range"),
+        ),
+    ),
+)
+
+/** Lists every keyboard shortcut, in groups, each group's title a heading for screen readers. */
+@Composable
+fun ShortcutsDialog(onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Keyboard shortcuts") },
+        text = {
+            // Focusable, so the list can be scrolled from the keyboard when it's longer than the dialog.
+            Column(Modifier.focusable().verticalScroll(rememberScrollState())) {
+                for (group in SHORTCUTS) {
+                    Text(
+                        group.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                    for (s in group.shortcuts) ShortcutRow(s)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
+/** One shortcut: its keys, then what it does, read as one item ("Control Z: Undo"). */
+@Composable
+private fun ShortcutRow(shortcut: Shortcut) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clearAndSetSemantics { contentDescription = "${shortcut.spoken}: ${shortcut.action}" },
+    ) {
+        Text(shortcut.keys, Modifier.weight(KEYS_SHARE), style = MaterialTheme.typography.labelLarge)
+        Text(shortcut.action, Modifier.weight(1f - KEYS_SHARE), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** How much of a row the keys take, the rest being what they do. Both wrap at large font sizes. */
+private const val KEYS_SHARE = 0.4f

@@ -1,0 +1,244 @@
+package org.soscore.app.editor
+
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
+import kotlin.test.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.soscore.layout.ElementRef
+import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Pitch
+import org.soscore.model.Step
+
+/**
+ * The editor's flows, driven as a person would, through its buttons, palette, inspector and keys, on a tablet-sized
+ * screen: starting a score, entering notes, changing them, undoing, the menu, ranges and measures. Each waits for
+ * the status line, which screen readers announce, to say what was done.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w1280dp-h800dp-land")
+class EditorFlowTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val viewModel = EditorViewModel()
+
+    @Before
+    fun start() {
+        compose.setContent { EditorScreen(viewModel = viewModel) }
+        compose.onNodeWithText("New").performClick()
+        status("New piano score")
+    }
+
+    private fun status(text: String) = compose.waitUntil(TIMEOUT) {
+        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** Types on the score, which takes the keys while it has focus, as it does when the editor opens. */
+    private fun keys(block: KeyInjectionScope.() -> Unit) {
+        val score = compose.onNodeWithContentDescription("Sheet music")
+        score.requestFocus()
+        score.performKeyInput(block)
+    }
+
+    private val firstEvents get() = viewModel.state.value.score.parts[0].measures[0].staves[0].events
+
+    /** Enters C, D, E and F in quarters, in Add mode, from the keyboard. */
+    private fun enterFourNotes() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        for (key in listOf(Key.C, Key.D, Key.E, Key.F)) keys { pressKey(key) }
+        status("Entered. F 5, quarter note")
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+    }
+
+    /** Moves the selection right until a note or rest is selected. */
+    private fun selectFirstNote() {
+        repeat(MAX_STEPS) {
+            val selected = viewModel.state.value.selection.firstOrNull()
+            if (selected is ElementRef.NoteRef || selected is ElementRef.EventRef) return
+            keys { pressKey(Key.DirectionRight) }
+            compose.waitForIdle()
+        }
+        error("No note was reached")
+    }
+
+    @Test
+    fun `notes are entered from the keyboard in Add mode`() {
+        enterFourNotes()
+        val pitches = firstEvents.map { (it as NoteEvent).notes.single().pitch.step }
+        assertEquals(listOf(Step.C, Step.D, Step.E, Step.F), pitches)
+    }
+
+    @Test
+    fun `the palette changes the selected note's length, and undo takes it back`() {
+        enterFourNotes()
+        selectFirstNote()
+        compose.onNodeWithContentDescription("Eighth note").performClick()
+        status("Changed to an eighth note")
+        assertEquals(NoteValue.EIGHTH, firstEvents.first().duration.value)
+        compose.onNode(hasContentDescription("Undo change length to eighth")).performClick()
+        status("Undid change length to eighth")
+        assertEquals(NoteValue.QUARTER, firstEvents.first().duration.value)
+    }
+
+    @Test
+    fun `the inspector changes the selected note's octave`() {
+        enterFourNotes()
+        selectFirstNote()
+        compose.onNodeWithContentDescription("Octave, 5").performClick()
+        compose.onNodeWithContentDescription("4").performClick()
+        status("Changed to C 4")
+        assertEquals(Pitch(Step.C, 4), (firstEvents.first() as NoteEvent).notes.single().pitch)
+    }
+
+    @Test
+    fun `the menu opens from the keyboard and makes a note longer`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText("Make longer").performClick()
+        status("Changed to a half note")
+        assertEquals(NoteValue.HALF, firstEvents.first().duration.value)
+    }
+
+    @Test
+    fun `a range is selected with Shift and the arrows, and its notes made eighths`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionRight) } }
+        status("Selected measure 1, Piano, upper staff")
+        keys { pressKey(Key.Four) }
+        status("Changed the notes and rests")
+        assertEquals(List(4) { NoteValue.EIGHTH }, firstEvents.filterIsInstance<NoteEvent>().map { it.duration.value })
+    }
+
+    @Test
+    fun `measures are added, inserted and deleted from the keyboard`() {
+        val measures = { viewModel.state.value.score.parts[0].measures.size }
+        val start = measures()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.B) } }
+        status("Added a measure at the end")
+        assertEquals(start + 1, measures())
+        selectFirstNote()
+        keys { pressKey(Key.Insert) }
+        status("Inserted a measure")
+        assertEquals(start + 2, measures())
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Delete) } }
+        status("Deleted measure 1")
+        assertEquals(start + 1, measures())
+    }
+
+    @Test
+    fun `in Add mode the inspector changes the selected dynamic, not one at the cursor`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        // A forte at the cursor, on beat 3: it's selected.
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.D) } } }
+        compose.onNodeWithContentDescription("forte").performClick()
+        status("Added. forte, beat 3")
+        // The cursor moves back to beat 2; the forte stays selected, and the inspector shows it.
+        keys { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithContentDescription("Dynamic, Forte").performClick()
+        compose.onNodeWithContentDescription("piano").performClick()
+        status("Replaced")
+        val directions = viewModel.state.value.score.parts[0].measures[0].directions
+        assertEquals(1, directions.size)
+        assertEquals(2 * NoteValue.QUARTER.ticks, directions.single().offset)
+        assertEquals(
+            org.soscore.model.DirectionContent.Dynamic(org.soscore.model.DynamicMark.P),
+            directions.single().content,
+        )
+    }
+
+    @Test
+    fun `a focused text field keeps its own clipboard and undo keys, and the score keeps the rest`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        status("Entered. C 5")
+        keys { pressKey(Key.DirectionLeft) }
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.X) } } }
+        compose.onNodeWithContentDescription("dolce").performClick()
+        status("Added. text, dolce")
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        field.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.A)
+                pressKey(Key.C)
+                pressKey(Key.V)
+                pressKey(Key.Z)
+            }
+        }
+        compose.waitForIdle()
+        // None of them reached the score: nothing copied, pasted or undone there.
+        val state = viewModel.state.value
+        assertEquals(false, state.canPaste)
+        assertEquals("Add text", state.undoName)
+        assertEquals(1, state.score.parts[0].measures[0].directions.size)
+        // On the score, Control C still copies.
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        status("Copied the note")
+    }
+
+    @Test
+    fun `the inspector keeps a tempo's beat when only its text changes`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.DirectionLeft) }
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.M) } } }
+        compose.onNodeWithContentDescription("Allegro, quarter note equals 130").performClick()
+        status("Added. tempo, Allegro")
+        // A dotted-quarter beat, as an imported mark might have.
+        compose.onNodeWithContentDescription("Beat, Quarter").performClick()
+        compose.onNodeWithContentDescription("Dotted quarter").performClick()
+        compose.onNodeWithText("Change tempo").performClick()
+        status("Replaced. tempo, Allegro, dotted quarter note equals 130")
+        // Only the text changes: the beat and speed stay.
+        compose.onNode(hasSetTextAction() and hasText("Allegro")).performTextReplacement("Vivace")
+        compose.onNodeWithText("Change tempo").performClick()
+        status("Replaced. tempo, Vivace, dotted quarter note equals 130")
+        val tempo = viewModel.state.value.score.parts[0].measures[0].directions.single().content
+        assertEquals(
+            org.soscore.model.DirectionContent.Tempo(
+                "Vivace",
+                org.soscore.model.Duration(NoteValue.QUARTER, 1),
+                130,
+            ),
+            tempo,
+        )
+    }
+
+    private companion object {
+        const val TIMEOUT = 10_000L
+        const val MAX_STEPS = 20
+    }
+}

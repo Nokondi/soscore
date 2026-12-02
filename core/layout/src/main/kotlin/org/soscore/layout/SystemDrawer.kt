@@ -22,6 +22,9 @@ internal class DrawnSystem(
     /** From the top line of the first staff to the bottom line of the last. */
     val stavesHeight: Float get() = layout.bottom - layout.top
 
+    /** This line's symbols, as part of a page: the same object for as long as this line is used. */
+    val part: PagePart by lazy { PagePart(items, hits) }
+
     /** This line moved down by [dy]. Its outline stays where it was drawn. */
     fun movedDown(dy: Float): DrawnSystem = DrawnSystem(
         items.map { it.movedDown(dy) },
@@ -91,7 +94,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
 
         val slots = plan.staves.mapIndexed { s, info -> StaffSlot(info.partIndex, info.staffInPart, tops[s]) }
         val measureSlots = measures.mapNotNull { g ->
-            plan.parts.firstOrNull()?.measures?.getOrNull(g.index)?.let { MeasureSlot(it.id, g.left, g.right) }
+            plan.parts.firstOrNull()?.measures?.getOrNull(g.index)?.let {
+                MeasureSlot(it.id, g.left, g.right, g.positions)
+            }
         }
         return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots), outline)
     }

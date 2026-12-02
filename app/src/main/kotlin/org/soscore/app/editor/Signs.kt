@@ -1,0 +1,121 @@
+package org.soscore.app.editor
+
+import androidx.compose.ui.input.key.Key
+import org.soscore.editing.Edit
+import org.soscore.editing.InputCursor
+import org.soscore.editing.MarkEdits
+import org.soscore.layout.Descriptions
+import org.soscore.layout.KeyNames
+import org.soscore.model.Barline
+import org.soscore.model.Clef
+import org.soscore.model.DirectionContent
+import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
+import org.soscore.model.KeySignature
+import org.soscore.model.TimeSignature
+
+/**
+ * The kinds of sign the palette's pop-out panels add: each a palette button, named [label], drawn with [glyph]
+ * (Bravura, or plain text if [text]), and opened with Control, Shift and [key].
+ */
+enum class SignKind(val label: String, val glyph: String, val key: Key, val text: Boolean = false) {
+    CLEF("Clef", "", Key.C),
+    KEY("Key signature", "", Key.K),
+    TIME("Time signature", "", Key.T),
+    BARLINE("Barline", "", Key.B),
+    DYNAMICS("Dynamics", "", Key.D),
+    TEXT("Text", "abc", Key.X, text = true),
+    TEMPO("Tempo", "", Key.M),
+}
+
+/**
+ * One item of a sign panel: [label] as shown, [spoken] as screen readers say it, and the edit it makes at the input
+ * cursor in Add mode, or at the selection in Edit mode (given null). An item with no edit asks for the details in a
+ * dialog: another time signature, text or tempo.
+ */
+class SignChoice(val label: String, val spoken: String = label, val make: ((InputCursor?) -> Edit)?)
+
+/** The items of each sign panel. */
+object Signs {
+    fun choices(kind: SignKind): List<SignChoice> = when (kind) {
+        SignKind.CLEF -> Clef.entries.map { clef ->
+            val name = Descriptions.clef(clef).replaceFirstChar { it.uppercase() }
+            SignChoice(name) { at -> MarkEdits.clef(clef, at) }
+        }
+
+        SignKind.KEY -> (-KeySignature.MAX_ACCIDENTALS..KeySignature.MAX_ACCIDENTALS).map { fifths ->
+            val key = KeySignature(fifths)
+            val count = Descriptions.key(key).removePrefix("key signature, ")
+            val name = "${KeyNames.of(key)}: $count"
+            SignChoice(name, Descriptions.spoken(name)) { at -> MarkEdits.key(key, at) }
+        }
+
+        SignKind.TIME -> TIMES.map { time ->
+            val spoken = Descriptions.time(time).removePrefix("time signature, ")
+            SignChoice(timeLabel(time), spoken) { at -> MarkEdits.time(time, at) }
+        } + SignChoice(OTHER_TIME, make = null)
+
+        SignKind.BARLINE -> barlines()
+
+        SignKind.DYNAMICS -> DynamicMark.entries.map { mark ->
+            val name = Descriptions.dynamic(mark)
+            SignChoice("${mark.name.lowercase()}  $name", name) { at ->
+                MarkEdits.direction(DirectionContent.Dynamic(mark), at)
+            }
+        }
+
+        SignKind.TEXT -> TEXTS.map { text ->
+            SignChoice(text) { at -> MarkEdits.direction(DirectionContent.Text(text), at) }
+        } + SignChoice(OTHER_TEXT, make = null)
+
+        SignKind.TEMPO -> TEMPOS.map { (text, speed) ->
+            val content = DirectionContent.Tempo(text, Duration.QUARTER, speed)
+            SignChoice("$text, ♩ = $speed", Descriptions.direction(content).removePrefix("tempo, ")) { at ->
+                MarkEdits.direction(content, at)
+            }
+        } + SignChoice(OTHER_TEMPO, make = null)
+    }
+
+    private fun barlines(): List<SignChoice> = listOf(
+        SignChoice("Double barline") { at -> MarkEdits.barline(Barline.DOUBLE, at) },
+        SignChoice("Final barline") { at -> MarkEdits.barline(Barline.FINAL, at) },
+        SignChoice("Start repeat") { at -> MarkEdits.startRepeat(at) },
+        SignChoice("End repeat") { at -> MarkEdits.barline(Barline.REPEAT_END, at) },
+        SignChoice("Plain barline") { at -> MarkEdits.barline(Barline.REGULAR, at) },
+    )
+
+    private fun timeLabel(time: TimeSignature) = when (time) {
+        TimeSignature.COMMON -> "Common time (4/4)"
+        TimeSignature.CUT -> "Cut time (2/2)"
+        else -> "${time.beats}/${time.beatType}"
+    }
+
+    const val OTHER_TIME = "Other time signature…"
+    const val OTHER_TEXT = "Other text…"
+    const val OTHER_TEMPO = "Other tempo…"
+
+    private val TIMES = listOf(
+        TimeSignature(2, 4),
+        TimeSignature(3, 4),
+        TimeSignature(4, 4),
+        TimeSignature.COMMON,
+        TimeSignature(2, 2),
+        TimeSignature.CUT,
+        TimeSignature(3, 8),
+        TimeSignature(6, 8),
+        TimeSignature(9, 8),
+        TimeSignature(12, 8),
+    )
+
+    private val TEXTS = listOf("dolce", "espressivo", "legato", "cresc.", "dim.", "rit.", "a tempo")
+
+    @Suppress("MagicNumber") // Each tempo's usual speed, in quarter notes a minute.
+    private val TEMPOS = listOf(
+        "Largo" to 50,
+        "Adagio" to 70,
+        "Andante" to 90,
+        "Moderato" to 110,
+        "Allegro" to 130,
+        "Presto" to 170,
+    )
+}

@@ -41,6 +41,10 @@ data class Pitch(val step: Step, val octave: Int, val alter: Int = NATURAL) {
         const val SHARP = 1
         const val DOUBLE_SHARP = 2
 
+        /** The octaves a pitch can be in, as MusicXML allows: C0 to B9. */
+        const val MIN_OCTAVE = 0
+        const val MAX_OCTAVE = 9
+
         const val STEPS_PER_OCTAVE = 7
         const val SEMITONES_PER_OCTAVE = 12
 

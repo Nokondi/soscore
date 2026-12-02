@@ -43,7 +43,7 @@ object SampleScore {
             grand("F#4s G4s A4s B4s C#5e D5e E5q rq", "D3h. rq").copy(startRepeat = true).with(dynamic(DynamicMark.F)),
             grand("A3q B3q C#4h", "A2q B2q C#3h"),
             grand("D5q. C#5e B4e A4e G4e F#4e", "D3h G2h"),
-            grand("rw", "rw").copy(endBarline = Barline.REPEAT_END),
+            grand("R", "R").copy(endBarline = Barline.REPEAT_END),
             grand("D3q F#3q A3q D4q", "D2w", rightClef = Clef.BASS),
             grand("G2h. rq", "G1h. rq"),
             grand("E3q G3e B3e C#4q", "E2h.", time = threeFour),
@@ -54,22 +54,22 @@ object SampleScore {
             grand("Eb5h.", "Eb3h."),
         )
         val flute = listOf(
-            m("rw", clef = Clef.TREBLE, key = d, time = common),
-            m("rw"),
-            m("rw"),
-            m("rw"),
+            m("R", clef = Clef.TREBLE, key = d, time = common),
+            m("R"),
+            m("R"),
+            m("R"),
             m("A5q B5q C#6h").copy(startRepeat = true).with(dynamic(DynamicMark.P)),
             m("D6w"),
-            m("rw"),
-            m("rw").copy(endBarline = Barline.REPEAT_END),
-            m("rw"),
-            m("rw"),
+            m("R"),
+            m("R").copy(endBarline = Barline.REPEAT_END),
+            m("R"),
+            m("R"),
             m("E5h.~", time = threeFour),
             m("E5h.").copy(endBarline = Barline.DOUBLE),
             m("G5h.", key = eFlat),
-            m("rw"),
-            m("rw"),
-            m("rw"),
+            m("R"),
+            m("R"),
+            m("R"),
         )
         return Score(
             ScoreMetadata(
@@ -117,10 +117,11 @@ object SampleScore {
     /**
      * Parses a compact note list such as `"C#5q. D5e+F5e rq"`.
      * Each token is a pitch (letter, optional `#`, `##`, `b`, `bb` or `n`, octave) or `r` for a rest,
-     * then a duration letter (w h q e s t) and optional dots. Join pitches with `+` for a chord;
-     * the duration is read from the last pitch. End a token with `~` to tie its notes to the next event.
+     * then a duration letter (w h q e s t) and optional dots; `R` alone is a measure rest. Join pitches with `+`
+     * for a chord; the duration is read from the last pitch. End a token with `~` to tie its notes to the next event.
      */
     fun parseEvents(text: String): List<Event> = text.trim().split(Regex("\\s+")).map { written ->
+        if (written == "R") return@map RestEvent(ElementId.random(), Duration.WHOLE, fullMeasure = true)
         val tied = written.endsWith("~")
         val token = written.removeSuffix("~")
         val durMatch = DURATION.find(token) ?: error("no duration in '$token'")

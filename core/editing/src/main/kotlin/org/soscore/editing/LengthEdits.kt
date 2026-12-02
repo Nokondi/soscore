@@ -121,51 +121,18 @@ private fun Set<ElementRef>.retargeted(id: ElementId, event: Event): Set<Element
 
 /**
  * This score with the event at [at] replaced by [event], [ticks] long. A longer event takes the time of the rests
- * after it first; a shorter one leaves rests after it. Only the measures that change are rebalanced: the event's own,
- * or up to the last rest it takes, unless it can't take enough, when all the music after it moves along.
+ * after it first; a shorter one leaves rests after it (see [changed]).
  */
-internal fun Score.withLength(at: EventAt, event: Event, ticks: Int, ids: IdSource): Rebalanced {
-    val place = at.place
-    val size = parts[place.part].measures.size
-    var until = place.measure + 1
-    var taken = taking(place, event, ticks, until)
-    // It took every rest up to the barline and wants more: the next measure may start with rests too.
-    while (taken.left > 0 && taken.ranOut && until < size) taken = taking(place, event, ticks, ++until)
-    if (taken.left > 0 && until < size) {
-        until = size
-        taken = taking(place, event, ticks, until)
+internal fun Score.withLength(at: EventAt, event: Event, ticks: Int, ids: IdSource): Rebalanced =
+    changed(at.place.part, at.place.staff, at.place.measure, ids) { pieces ->
+        val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == event.id }
+        val old = pieces[i].ticks
+        pieces[i] = Fixed(event, ticks)
+        Change(i, ticks - old)
     }
-    return rebalanced(place.part, place.staff, place.measure, taken.pieces, ids, until)
-}
 
-/** The music from [place]'s measure up to [until], with [event] [ticks] long, as [taking] leaves it. */
-private class Taken(val pieces: List<Piece>, val left: Int, val ranOut: Boolean)
-
-/**
- * The music of [place]'s staff from its measure up to [until], with [event] [ticks] long: if longer, having taken
- * the time of the rests after it, with [Taken.left] how much more it needs, and [Taken.ranOut] whether it took
- * every rest up to [until]; if shorter, followed by the time it gave up.
- */
-private fun Score.taking(place: EventPlace, event: Event, ticks: Int, until: Int): Taken {
-    val pieces = pieces(place.part, place.staff, place.measure, until).toMutableList()
-    val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == event.id }
-    var delta = ticks - pieces[i].ticks
-    pieces[i] = Fixed(event, ticks)
-    if (delta < 0) pieces.add(i + 1, Gap(-delta))
-    while (delta > 0 && i + 1 < pieces.size && pieces[i + 1].isRest) {
-        val rest = pieces.removeAt(i + 1)
-        if (rest.ticks >
-            delta
-        ) {
-            pieces.add(i + 1, Gap(rest.ticks - delta, (rest as? Gap)?.id ?: (rest as Fixed).event.id))
-        }
-        delta -= rest.ticks
-    }
-    return Taken(pieces, delta.coerceAtLeast(0), ranOut = i + 1 >= pieces.size)
-}
-
-/** What a length change did besides the change itself, in words: ". Later notes on this staff moved along…". */
-private fun consequences(result: Rebalanced, id: ElementId): String = buildString {
+/** What a change did besides the change itself, in words: ". Later notes on this staff moved along…". */
+internal fun consequences(result: Rebalanced, id: ElementId): String = buildString {
     if (id in result.split) append(". Tied over the barline")
     if (result.moved > 0) {
         val by = Lengths.tied(result.moved)?.joinToString(" and ") { article(Descriptions.durationValue(it)) }
@@ -313,9 +280,6 @@ private class ToNote(private val step: Step?) : Edit {
         return step?.let { nearest(it, reference).copy(alter = key.alterFor(it)) } ?: reference
     }
 }
-
-/** The staff step of a staff's middle line, counting the bottom line as 0. */
-private const val MIDDLE_LINE = 4
 
 /** [step] in the octave that puts it nearest [reference], natural, within the octaves notes can reach. */
 internal fun nearest(step: Step, reference: Pitch): Pitch = (reference.octave - 1..reference.octave + 1)

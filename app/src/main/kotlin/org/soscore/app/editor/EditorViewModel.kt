@@ -13,14 +13,21 @@ import org.soscore.app.files.OpenResult
 import org.soscore.app.files.PickedFile
 import org.soscore.app.files.ScoreOpener
 import org.soscore.app.sample.SampleScore
+import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
+import org.soscore.editing.Entry
+import org.soscore.editing.InputCursor
+import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
+import org.soscore.model.Duration
+import org.soscore.model.NoteValue
 import org.soscore.model.Score
+import org.soscore.model.Step
 import org.soscore.render.ScoreAction
 import org.soscore.render.ScoreTap
 
@@ -55,6 +62,10 @@ data class EditorUiState(
     val redoName: String? = null,
     /** Whether the list of keyboard shortcuts is showing. */
     val shortcuts: Boolean = false,
+    /** Where Add mode enters music. */
+    val cursor: InputCursor = InputCursor.START,
+    /** How long the notes and rests Add mode enters are. */
+    val inputDuration: Duration = Duration.QUARTER,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -62,9 +73,8 @@ data class EditorUiState(
 
 /**
  * Shows the sample score, or a MusicXML file the user opens, and edits it. Edit mode selects what was tapped (or
- * moved to with the keyboard), and changes the selected notes; every edit can be undone.
- * Add mode only says that placing notes is coming: its touch-only pitch preview was removed because keyboard
- * and screen-reader users couldn't reach it. Add mode's input cursor arrives later in Phase 3.
+ * moved to with the keyboard), and changes the selected notes; Add mode enters notes and rests at its input cursor,
+ * moved with the keyboard, accessibility actions, or by tapping a symbol. Every edit can be undone.
  */
 class EditorViewModel : ViewModel() {
     private val layouter = ScoreLayouter()
@@ -101,17 +111,17 @@ class EditorViewModel : ViewModel() {
 
     inner class Editing {
         /** Makes [edit] to the selection, and says what was done, or why it couldn't be. */
-        fun edit(edit: Edit) = run { it.perform(edit) }
+        fun edit(edit: Edit) = runEdit { it.perform(edit) }
 
         /**
          * Makes the edit [choice] picks from the score and selection as they are when it's made, after any edits
          * still being made: tie or untie, for one.
          */
-        fun chosen(choice: (Score, Set<ElementRef>) -> Edit) = run { it.perform(choice(it.score, it.selection)) }
+        fun chosen(choice: (Score, Set<ElementRef>) -> Edit) = runEdit { it.perform(choice(it.score, it.selection)) }
 
-        fun undo() = run { it.undo() }
+        fun undo() = runEdit { it.undo() }
 
-        fun redo() = run { it.redo() }
+        fun redo() = runEdit { it.redo() }
 
         /**
          * The edits offered for [ref] as accessibility actions, so TalkBack and Switch Access users can make them
@@ -126,42 +136,57 @@ class EditorViewModel : ViewModel() {
                 }
             }
         }
+    }
 
-        /**
-         * Runs [action] on the session, in turn with everything else asked of it, and lays out the result, both on
-         * [editor]. Then shows the score, the selection, and the status [action] returns, saying what happened.
-         */
-        private fun run(action: (EditSession) -> String) {
-            val session = session
-            val selected = _state.value.selection
-            viewModelScope.launch {
-                val shown = withContext(editor) {
-                    val status = action(session)
-                    // Laying out an edited score redoes only the lines it changed.
-                    Shown(
-                        session.score,
-                        layouter.layout(session.score),
-                        session.selection,
-                        status,
-                        session.describer,
-                        session.undoName to session.redoName,
-                    )
-                }
-                // Another file was opened meanwhile: this edit was to the score it replaced.
-                if (session !== this@EditorViewModel.session) return@launch
-                describer = shown.describer
-                _state.update { s ->
-                    s.copy(
-                        score = shown.score,
-                        layout = shown.layout,
-                        // Unless something else was selected meanwhile, which the session will catch up with.
-                        selection = if (s.selection == selected) shown.selection else s.selection,
-                        status = shown.status,
-                        undoName = shown.undoRedo.first,
-                        redoName = shown.undoRedo.second,
-                    )
-                }
+    /**
+     * Runs [action] on the session, in turn with everything else asked of it, and lays out the result, both on
+     * [editor]. Then shows the score, the selection, the input cursor, and the status [action] returns, saying what
+     * happened.
+     */
+    private fun runEdit(action: (EditSession) -> String) {
+        val session = session
+        val selected = _state.value.selection
+        viewModelScope.launch {
+            val shown = withContext(editor) {
+                val status = action(session)
+                // Laying out an edited score redoes only the lines it changed.
+                Shown(
+                    session.score,
+                    layouter.layout(session.score),
+                    session.selection to session.cursor,
+                    status,
+                    session.describer,
+                    session.undoName to session.redoName,
+                )
             }
+            // Another file was opened meanwhile: this edit was to the score it replaced.
+            if (session !== this@EditorViewModel.session) return@launch
+            describer = shown.describer
+            _state.update { s ->
+                s.copy(
+                    score = shown.score,
+                    layout = shown.layout,
+                    // Unless something else was selected meanwhile, which the session will catch up with.
+                    selection = if (s.selection == selected) shown.place.first else s.selection,
+                    cursor = shown.place.second,
+                    status = shown.status,
+                    undoName = shown.undoRedo.first,
+                    redoName = shown.undoRedo.second,
+                )
+            }
+        }
+    }
+
+    /**
+     * Moves the input cursor with [move], on [editor] after any edits still being made, so it moves from where they
+     * left it. Then shows it, with the status [move] returns.
+     */
+    private fun moveCursor(move: (EditSession) -> String) {
+        val session = session
+        viewModelScope.launch {
+            val (cursor, status) = withContext(editor) { move(session).let { session.cursor to it } }
+            if (session !== this@EditorViewModel.session) return@launch
+            _state.update { it.copy(cursor = cursor, status = status) }
         }
     }
 
@@ -169,7 +194,8 @@ class EditorViewModel : ViewModel() {
     private class Shown(
         val score: Score,
         val layout: ScoreLayout,
-        val selection: Set<ElementRef>,
+        /** What's selected, and where the input cursor is. */
+        val place: Pair<Set<ElementRef>, InputCursor>,
         val status: String,
         val describer: ScoreDescriber,
         /** The names of the edits undo and redo would undo and redo next. */
@@ -215,6 +241,7 @@ class EditorViewModel : ViewModel() {
                 warningDetails = false,
                 undoName = null,
                 redoName = null,
+                cursor = InputCursor.START,
             )
         }
     }
@@ -239,18 +266,152 @@ class EditorViewModel : ViewModel() {
         fun dismissError() = _state.update { it.copy(openError = null) }
     }
 
-    fun setMode(mode: EditMode) = update {
-        it.copy(mode = mode, selection = emptySet(), status = if (mode == EditMode.ADD) ADD_COMING else "Edit mode")
+    /**
+     * Switches to [mode]. Add mode's cursor starts at the selected note or rest, if there is one, or where it was
+     * last, and the status line says where it is and how long the notes it enters are.
+     */
+    fun setMode(mode: EditMode) {
+        val from = _state.value.selection.firstOrNull()
+        val status = if (mode == EditMode.ADD) "Add mode" else "Edit mode"
+        update { it.copy(mode = mode, selection = emptySet(), status = status) }
+        if (mode != EditMode.ADD) return
+        val length = lengthName(_state.value.inputDuration)
+        moveCursor { s ->
+            s.moveCursor(from?.let { Cursors.at(s.score, it) } ?: Cursors.valid(s.score, s.cursor))
+            "Add mode, $length notes. ${Cursors.describe(s.score, s.cursor)}"
+        }
     }
 
     fun toggleMode() = setMode(if (_state.value.mode == EditMode.ADD) EditMode.EDIT else EditMode.ADD)
 
-    fun onTap(tap: ScoreTap) = update { s ->
-        when (s.mode) {
-            EditMode.EDIT -> s.selecting(tap.hit?.ref, ::describe)
+    /** Edit mode selects what was tapped; Add mode moves the cursor to it. */
+    fun onTap(tap: ScoreTap) {
+        if (_state.value.mode == EditMode.EDIT) {
+            update { it.selecting(tap.hit?.ref, ::describe) }
+            return
+        }
+        val ref = tap.hit?.ref
+        if (ref == null) {
+            _state.update { it.copy(status = TAP_IN_ADD_MODE) }
+            return
+        }
+        moveCursor { s ->
+            Cursors.at(s.score, ref)?.let { c ->
+                s.moveCursor(c)
+                Cursors.describe(s.score, c)
+            } ?: TAP_IN_ADD_MODE
+        }
+    }
 
-            // Placing notes, with a keyboard and accessibility-action cursor as well as touch, is Phase 3.
-            EditMode.ADD -> s.copy(status = ADD_COMING)
+    /** Moving Add mode's input cursor. */
+    val inputCursor = CursorMoves()
+
+    inner class CursorMoves {
+        /** The cursor's next position, or previous: by the note length in rests, or to the next note. */
+        fun next() = along { s, d -> Cursors.next(s.score, s.cursor, d) to "End of the staff" }
+
+        fun previous() = along { s, d -> Cursors.previous(s.score, s.cursor, d) to "Start of the staff" }
+
+        /** The start or end of the cursor's staff. */
+        fun home() = along { s, _ -> s.cursor.copy(measure = 0, tick = 0) to "" }
+
+        fun end() = along { s, _ ->
+            val last = s.score.parts[s.cursor.part].measures.lastIndex
+            s.cursor.copy(measure = last, tick = Int.MAX_VALUE) to ""
+        }
+
+        /** The cursor [steps] staff positions up (down, if negative). */
+        fun step(steps: Int) = moveCursor { s ->
+            val moved = Cursors.moved(s.cursor, steps)
+            moved?.let(s::moveCursor)
+            val limit = if (moved == null) "As ${if (steps > 0) "high" else "low"} as the cursor goes. " else ""
+            limit + Cursors.describe(s.score, s.cursor)
+        }
+
+        /** The cursor on the staff [delta] staves down the score (up, if negative). */
+        fun staff(delta: Int) = moveCursor { s ->
+            val moved = Cursors.otherStaff(s.score, s.cursor, delta)
+            moved?.let(s::moveCursor)
+            val where = if (moved == null) {
+                "No staff ${if (delta > 0) "below" else "above"}"
+            } else {
+                Cursors.staffName(s.score, s.cursor)
+            }
+            "$where. ${Cursors.describe(s.score, s.cursor)}"
+        }
+
+        /** Moves the cursor where [move] says, given the length entered, or says [end] if there's nowhere to go. */
+        private fun along(move: (EditSession, Duration) -> Pair<InputCursor?, String>) {
+            val duration = _state.value.inputDuration
+            moveCursor { s ->
+                val (to, end) = move(s, duration)
+                if (to == null) {
+                    "$end. ${Cursors.describe(s.score, s.cursor)}"
+                } else {
+                    s.moveCursor(Cursors.valid(s.score, to))
+                    Cursors.describe(s.score, s.cursor)
+                }
+            }
+        }
+    }
+
+    /** Entering music in Add mode, at the input cursor. */
+    val entering = Entering()
+
+    inner class Entering {
+        /** Enters a note at the cursor: [step] in the octave nearest the note before, or at the cursor's pitch. */
+        fun note(step: Step? = null) = enter { c, d -> Entry.note(c, d, step) }
+
+        fun rest() = enter { c, d -> Entry.rest(c, d) }
+
+        /** Adds [step] above the chord just entered, or the cursor's pitch if null. */
+        fun chord(step: Step? = null) = enter { c, _ -> Entry.addToChord(c, step) }
+
+        /** Enters notes [value] long from now on, without a dot; null for a sixty-fourth, which there's none of. */
+        fun length(value: NoteValue?) = if (value == null) {
+            _state.update { it.copy(status = NO_SIXTY_FOURTHS) }
+        } else {
+            setLength(Duration(value))
+        }
+
+        /** Adds a dot to the length entered, or takes it off. */
+        fun dot() = setLength(_state.value.inputDuration.let { it.copy(dots = if (it.dots == 0) 1 else 0) })
+
+        /** Twice or half the length entered, keeping a dot, for assistive technology, which has no number keys. */
+        fun longer() = byValue(-1, "Whole notes are as long as notes go.")
+
+        fun shorter() = byValue(1, "Thirty-second notes are as short as notes go.")
+
+        /** The cursor's actions, offered to assistive technology on it. */
+        val actions: List<ScoreAction> = listOf(
+            ScoreAction("Next position", inputCursor::next),
+            ScoreAction("Previous position", inputCursor::previous),
+            ScoreAction("Move cursor up") { inputCursor.step(1) },
+            ScoreAction("Move cursor down") { inputCursor.step(-1) },
+            ScoreAction("Staff below") { inputCursor.staff(1) },
+            ScoreAction("Staff above") { inputCursor.staff(-1) },
+            ScoreAction("Place note here") { note() },
+            ScoreAction("Place rest here", ::rest),
+            ScoreAction("Add this pitch to the chord before") { chord() },
+            ScoreAction("Longer notes", ::longer),
+            ScoreAction("Shorter notes", ::shorter),
+        )
+
+        private fun byValue(by: Int, limit: String) {
+            val d = _state.value.inputDuration
+            val value = NoteValue.entries.getOrNull(d.value.ordinal + by)
+            val next = value?.let { runCatching { Duration(it, d.dots) }.getOrNull() }
+            if (next == null) _state.update { it.copy(status = limit) } else setLength(next)
+        }
+
+        private fun setLength(d: Duration) = _state.update {
+            it.copy(inputDuration = d, status = "${lengthName(d).replaceFirstChar(Char::uppercase)} notes")
+        }
+
+        /** Makes the edit [entry] gives for the cursor where the session has it, so fast typing enters in order. */
+        private fun enter(entry: (InputCursor, Duration) -> Edit) {
+            val duration = _state.value.inputDuration
+            runEdit { it.perform(entry(it.cursor, duration)) }
         }
     }
 
@@ -291,8 +452,10 @@ class EditorViewModel : ViewModel() {
     }
 
     companion object {
-        /** Add mode's status until note placement arrives in Phase 3. */
-        const val ADD_COMING = "Add mode: placing notes comes in a later version. Press Control E for Edit mode."
+        /** What tapping does in Add mode, until placing notes by touch arrives. */
+        const val TAP_IN_ADD_MODE = "Tap a note or rest to move the cursor there. Placing notes by touch comes later."
+
+        const val NO_SIXTY_FOURTHS = "Sixty-fourth notes aren't available yet. The shortest is a thirty-second, key 2."
     }
 }
 
@@ -303,6 +466,9 @@ private fun EditorUiState.selecting(ref: ElementRef?, describe: (ElementRef) -> 
     } else {
         copy(selection = setOf(ref), status = "Selected ${describe(ref)}")
     }
+
+/** "quarter", "dotted eighth": how long the notes Add mode enters are. */
+internal fun lengthName(d: Duration): String = Descriptions.durationValue(d)
 
 /** "Opened Sonata: 2 parts, 48 measures.", and whether some of it can't be shown. */
 private fun openedStatus(opened: OpenResult.Opened): String {

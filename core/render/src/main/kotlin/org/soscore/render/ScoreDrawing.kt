@@ -35,6 +35,10 @@ private val DEFAULT_INK = Color(0xFF111111)
 private val DEFAULT_SELECTION = Color(0xFF1565C0)
 private val DEFAULT_PAGE_SHADOW = Color(0x33000000)
 
+// Deep orange: 5.2:1 contrast on white. Add mode's cursor is outlined where the selection is filled, so the two
+// differ in shape as well as color.
+private val DEFAULT_CURSOR = Color(0xFFC2410C)
+
 /** Opacity of the box drawn behind selected symbols, so selection doesn't depend on color alone. */
 private const val SELECTION_BOX_ALPHA = 0.16f
 private const val SELECTION_BOX_CORNER = 0.3f
@@ -55,6 +59,7 @@ data class ScoreColors(
     val selection: Color = DEFAULT_SELECTION,
     val pageShadow: Color = DEFAULT_PAGE_SHADOW,
     val focusRing: Color = DEFAULT_SELECTION,
+    val cursor: Color = DEFAULT_CURSOR,
 )
 
 internal class ScorePaints(bravura: Typeface) {

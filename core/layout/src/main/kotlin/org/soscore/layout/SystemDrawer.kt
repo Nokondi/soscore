@@ -94,7 +94,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
 
         val slots = plan.staves.mapIndexed { s, info -> StaffSlot(info.partIndex, info.staffInPart, tops[s]) }
         val measureSlots = measures.mapNotNull { g ->
-            plan.parts.firstOrNull()?.measures?.getOrNull(g.index)?.let { MeasureSlot(it.id, g.left, g.right) }
+            plan.parts.firstOrNull()?.measures?.getOrNull(g.index)?.let {
+                MeasureSlot(it.id, g.left, g.right, g.positions)
+            }
         }
         return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots), outline)
     }

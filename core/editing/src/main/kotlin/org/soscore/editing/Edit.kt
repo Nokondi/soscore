@@ -18,8 +18,16 @@ interface Edit {
 
 /** What came of an [Edit]. */
 sealed interface EditResult {
-    /** The edit was made: the new [score], what's selected after it, and what was done, in words ("Tied"). */
-    data class Done(val score: Score, val selection: Set<ElementRef>, val done: String) : EditResult
+    /**
+     * The edit was made: the new [score], what's selected after it, and what was done, in words ("Tied"), and where
+     * the input cursor is now, if the edit moved it.
+     */
+    data class Done(
+        val score: Score,
+        val selection: Set<ElementRef>,
+        val done: String,
+        val cursor: InputCursor? = null,
+    ) : EditResult
 
     /** Nothing was changed, for the [reason] given in words, to tell the user. */
     data class Refused(val reason: String) : EditResult

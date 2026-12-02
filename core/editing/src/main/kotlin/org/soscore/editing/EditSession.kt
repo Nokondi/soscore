@@ -14,19 +14,20 @@ import org.soscore.model.Score
  * status line and screen readers. A session isn't thread-safe: use it from one thread at a time.
  */
 class EditSession(score: Score, private val limit: Int = HISTORY, private val ids: IdSource = IdSource.RANDOM) {
-    /** A score and what's selected in it. */
-    private data class Snapshot(val score: Score, val selection: Set<ElementRef>)
+    /** A score, what's selected in it, and where Add mode's input cursor is. */
+    private data class Snapshot(val score: Score, val selection: Set<ElementRef>, val cursor: InputCursor)
 
     /** An edit that was made, by its name, with what it changed. */
     private class Step(val name: String, val before: Snapshot, val after: Snapshot)
 
-    private var current = Snapshot(score, emptySet())
+    private var current = Snapshot(score, emptySet(), InputCursor.START)
     private var described: ScoreDescriber? = null
     private val undos = ArrayDeque<Step>()
     private val redos = ArrayDeque<Step>()
 
     val score: Score get() = current.score
     val selection: Set<ElementRef> get() = current.selection
+    val cursor: InputCursor get() = current.cursor
 
     /** The name of the edit undo would undo ("Move up a step"), or null if there's none. */
     val undoName: String? get() = undos.lastOrNull()?.name
@@ -43,12 +44,17 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
         current = current.copy(selection = selection)
     }
 
+    /** Moves the input cursor to [cursor]. Like selecting, it isn't an edit, but undo puts back where it was. */
+    fun moveCursor(cursor: InputCursor) {
+        current = current.copy(cursor = cursor)
+    }
+
     /** Makes [edit] to the selection. Says what was done, and what's selected now, or why nothing changed. */
     fun perform(edit: Edit): String = when (val result = edit.apply(current.score, current.selection, ids)) {
         is EditResult.Refused -> result.reason
 
         is EditResult.Done -> {
-            val after = Snapshot(result.score, result.selection)
+            val after = Snapshot(result.score, result.selection, result.cursor ?: current.cursor)
             undos.addLast(Step(edit.name, current, after))
             if (undos.size > limit) undos.removeFirst()
             redos.clear()

@@ -83,4 +83,40 @@ class ScoreViewAccessibilityTest {
         compose.runOnIdle { actions.single().action() }
         assertEquals<List<ElementRef>>(listOf(ElementRef.NoteRef(note.id, 0)), performed)
     }
+
+    @Test
+    fun `the input cursor is a node of its own, offering its actions, and activating it places a note`() {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(Context.ACCESSIBILITY_SERVICE)
+        shadowOf(manager as AccessibilityManager).setEnabled(true)
+        val done = mutableListOf<String>()
+        val cursor = ScoreCursor(
+            measureId = ElementId("m"),
+            part = 0,
+            staff = 0,
+            offset = 0,
+            step = 4,
+            description = "B 4, beat 1, measure 1, on C 5, whole note",
+            actions = listOf(ScoreAction("Next position") { done += "next" }),
+            place = { done += "placed" },
+        )
+        compose.setContent {
+            ScoreView(
+                layout = ScoreLayouter().layout(score),
+                describe = ScoreDescriber(score)::describe,
+                modifier = Modifier.size(600.dp, 800.dp),
+                cursor = cursor,
+            )
+        }
+        val node = compose.onNode(
+            hasContentDescription("Input cursor: B 4, beat 1, measure 1, on C 5, whole note"),
+            useUnmergedTree = true,
+        )
+        val config = node.fetchSemanticsNode().config
+        assertEquals(listOf("Next position"), config[SemanticsActions.CustomActions].map { it.label })
+        compose.runOnIdle {
+            config[SemanticsActions.CustomActions].single().action()
+            config[SemanticsActions.OnClick].action?.invoke()
+        }
+        assertEquals(listOf("next", "placed"), done)
+    }
 }

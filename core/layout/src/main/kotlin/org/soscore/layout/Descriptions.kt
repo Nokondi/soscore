@@ -40,6 +40,18 @@ object Descriptions {
         return "${p.step.name}$accidental ${p.octave}"
     }
 
+    /**
+     * Measure [index] of [part] as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the
+     * first full measure is measure 1, as MusicXML and printed scores number them.
+     */
+    fun measureNumber(part: Part, index: Int): Int = if (part.measures.firstOrNull()?.pickup ==
+        true
+    ) {
+        index
+    } else {
+        index + 1
+    }
+
     /** "quarter", "dotted half", "double-dotted eighth". */
     fun durationValue(d: Duration): String {
         val base = when (d.value) {
@@ -193,10 +205,7 @@ class ScoreDescriber(score: Score) {
      * The measure as numbered in the score: a pickup (an incomplete first measure) is measure 0, so the first full
      * measure is measure 1, as MusicXML and printed scores number them.
      */
-    private fun number(located: Located): Int {
-        val pickup = located.part.measures.firstOrNull()?.pickup == true
-        return if (pickup) located.index else located.index + 1
-    }
+    private fun number(located: Located): Int = Descriptions.measureNumber(located.part, located.index)
 
     private fun measure(located: Located): String = "measure ${number(located)}"
 

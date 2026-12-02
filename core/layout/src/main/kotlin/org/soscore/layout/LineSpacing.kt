@@ -23,26 +23,12 @@ internal class MeasureGeometry(
     fun columnAtOrAfter(offset: Int): Int =
         plan.columns.indexOfFirst { it.start >= offset }.takeIf { it >= 0 } ?: plan.columns.size
 
-    /**
-     * The x of [offset] ticks into the measure: a column's x where one starts there, else in proportion between
-     * the columns either side, or the end of the events.
-     */
-    fun xAt(offset: Int): Float {
-        val columns = plan.columns
-        val after = columnAtOrAfter(offset)
-        if (after < columns.size && columns[after].start == offset) return columnX[after]
-        if (after == 0) return contentLeft
-        val before = after - 1
-        val (endTime, endX) = if (after <
-            columns.size
-        ) {
-            columns[after].start to columnX[after]
-        } else {
-            plan.end to contentRight
-        }
-        val span = (endTime - columns[before].start).coerceAtLeast(1)
-        return columnX[before] + (endX - columnX[before]) * (offset - columns[before].start) / span
-    }
+    /** Where each moment of the measure is across the page. */
+    val positions: TickPositions =
+        TickPositions(plan.columns.map { it.start }, columnX, plan.end, contentLeft, contentRight)
+
+    /** The x of [offset] ticks into the measure: see [TickPositions.xAt]. */
+    fun xAt(offset: Int): Float = positions.xAt(offset)
 }
 
 /**

@@ -44,6 +44,26 @@ internal val SHORTCUTS = listOf(
         ),
     ),
     ShortcutGroup(
+        "Entering music, in Add mode",
+        listOf(
+            Shortcut("← and →", "Left and right arrows", "Move the cursor by the note length, or past a note"),
+            Shortcut("↑ and ↓", "Up and down arrows", "Move the cursor up or down a step"),
+            Shortcut("Ctrl+↑ and Ctrl+↓", "Control up and down arrows", "Move the cursor up or down an octave"),
+            Shortcut("Alt+↑ and Alt+↓", "Alt up and down arrows", "Move the cursor to the staff above or below"),
+            Shortcut("Home and End", "Home and End", "Start and end of the staff"),
+            Shortcut("A to G", "A to G", "Enter that note at the cursor, nearest the note before"),
+            Shortcut("Shift+A to G", "Shift A to G", "Add that note above the chord just entered"),
+            Shortcut("Enter", "Enter", "Enter a note at the cursor's pitch"),
+            Shortcut("R", "R", "Enter a rest"),
+            Shortcut(
+                "2 to 7, and .",
+                "2 to 7, and period",
+                "Choose the length to enter, from thirty-second to whole, and dot it",
+            ),
+            Shortcut("+, − and T", "Plus, minus and T", "Sharpen, flatten or tie the note just entered"),
+        ),
+    ),
+    ShortcutGroup(
         "Selecting, in Edit mode",
         listOf(
             Shortcut("← and →", "Left and right arrows", "Previous and next symbol"),

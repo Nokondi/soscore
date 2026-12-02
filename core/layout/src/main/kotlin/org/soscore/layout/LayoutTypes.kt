@@ -153,8 +153,45 @@ data class HitTarget(val ref: ElementRef, val bounds: Rect)
 /** Some of a page's symbols, such as one line of music: what's drawn and what can be tapped. */
 data class PagePart(val items: List<LayoutItem>, val hitTargets: List<HitTarget>)
 
-/** Where a measure sits on the page, for mapping taps to musical positions. */
-data class MeasureSlot(val measureId: ElementId, val left: Float, val right: Float)
+/**
+ * Where a measure sits on the page, for mapping taps to musical positions, and where each moment of it is across the
+ * page ([positions]), the same on every staff.
+ */
+data class MeasureSlot(
+    val measureId: ElementId,
+    val left: Float,
+    val right: Float,
+    val positions: TickPositions = TickPositions(emptyList(), emptyList(), 0, left, right),
+)
+
+/**
+ * Where each moment of a measure is across the page: its columns of events start at [starts] ticks, at [xs], and its
+ * events run from [contentLeft] to [contentRight], which the measure's [end] tick reaches.
+ */
+data class TickPositions(
+    val starts: List<Int>,
+    val xs: List<Float>,
+    val end: Int,
+    val contentLeft: Float,
+    val contentRight: Float,
+) {
+    /**
+     * The x of [offset] ticks into the measure: a column's x where one starts there, else in proportion between
+     * the columns either side, or the end of the events.
+     */
+    fun xAt(offset: Int): Float {
+        val after = starts.indexOfFirst { it >= offset }.takeIf { it >= 0 } ?: starts.size
+        if (after < starts.size && starts[after] == offset) return xs[after]
+        if (after == 0) return contentLeft
+        val before = after - 1
+        val (endTime, endX) = if (after < starts.size) starts[after] to xs[after] else end to contentRight
+        val span = (endTime - starts[before]).coerceAtLeast(1)
+        return xs[before] + (endX - xs[before]) * (offset - starts[before]) / span
+    }
+}
+
+/** Where a moment on one staff is on the page: page [page], at [x] on [staff]. */
+data class StaffPoint(val page: Int, val x: Float, val staff: StaffSlot)
 
 /** One staff on a line of music: staff [staff] (from 0 at the top) of part [part] (from 0). */
 data class StaffSlot(val part: Int, val staff: Int, val top: Float) {
@@ -163,6 +200,9 @@ data class StaffSlot(val part: Int, val staff: Int, val top: Float) {
 
     /** The nearest staff position to [y]. */
     fun staffStepAt(y: Float): Int = Staff.stepAt(top, y)
+
+    /** The staff positions of the ledger lines a note at [staffStep] needs, if it's above or below the staff. */
+    fun ledgerLines(staffStep: Int): List<Int> = Staff.ledgerLines(staffStep)
 
     val bottom: Float get() = top + Staff.HEIGHT
 }
@@ -216,6 +256,21 @@ data class ScoreLayout(val pages: List<PageLayout>) {
      */
     val navigationOrder: List<ElementRef> by lazy {
         pages.flatMap { page -> page.hitTargets.map { it.ref } }.distinct()
+    }
+
+    /**
+     * Where [offset] ticks into measure [measureId] of the first part is drawn on staff [staff] of part [part], or null
+     * if it isn't. Every part's measures line up with the first part's, so its measure IDs find any part's.
+     */
+    fun pointAt(measureId: ElementId, part: Int, staff: Int, offset: Int): StaffPoint? {
+        pages.forEachIndexed { i, page ->
+            for (system in page.systems) {
+                val slot = system.measures.firstOrNull { it.measureId == measureId } ?: continue
+                val staffSlot = system.staves.firstOrNull { it.part == part && it.staff == staff } ?: return null
+                return StaffPoint(i, slot.positions.xAt(offset), staffSlot)
+            }
+        }
+        return null
     }
 
     /** The page and bounds where [ref] is first drawn, or null if it isn't drawn. */

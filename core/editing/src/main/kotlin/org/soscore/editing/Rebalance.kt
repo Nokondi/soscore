@@ -99,6 +99,58 @@ internal fun Score.rebalanced(
     return Rebalanced(copy(parts = newParts), moved, extra.size, pour.split)
 }
 
+/** What a change to some music did: the piece at [index] takes [owed] ticks more than before (less if negative). */
+internal class Change(val index: Int, val owed: Int)
+
+/**
+ * This score with [change] made to the music of staff [staff] of part [part], given as pieces from measure [measure]
+ * on. Time the change owes is taken from the rests straight after the changed piece, across barlines too; if there
+ * aren't enough, all the music after it moves along. Time it gives up is left as rests after it. Only the measures
+ * that change are rebalanced: the first, or up to the last rest taken, unless the music moves along to the end.
+ * [change] may be called more than once, each time with fresh pieces reaching further.
+ */
+internal fun Score.changed(
+    part: Int,
+    staff: Int,
+    measure: Int,
+    ids: IdSource,
+    change: (MutableList<Piece>) -> Change,
+): Rebalanced {
+    val size = parts[part].measures.size
+    var until = measure + 1
+    fun take() = taking(pieces(part, staff, measure, until).toMutableList(), change)
+    var taken = take()
+    // It took every rest up to the barline and wants more: the next measure may start with rests too.
+    while (taken.left > 0 && taken.ranOut && until < size) {
+        until++
+        taken = take()
+    }
+    if (taken.left > 0 && until < size) {
+        until = size
+        taken = take()
+    }
+    return rebalanced(part, staff, measure, taken.pieces, ids, until)
+}
+
+/** Pieces as [taking] leaves them, with [left] ticks still owed, and whether every rest after the change was taken. */
+private class Taken(val pieces: List<Piece>, val left: Int, val ranOut: Boolean)
+
+/** [pieces] with [change] made, then the time it owes taken from the rests after it, or the time it gave up left. */
+private fun taking(pieces: MutableList<Piece>, change: (MutableList<Piece>) -> Change): Taken {
+    val (i, owed) = change(pieces).let { it.index to it.owed }
+    var delta = owed
+    if (delta < 0) pieces.add(i + 1, Gap(-delta))
+    while (delta > 0 && i + 1 < pieces.size && pieces[i + 1].isRest) {
+        val rest = pieces.removeAt(i + 1)
+        if (rest.ticks > delta) pieces.add(i + 1, Gap(rest.ticks - delta, rest.restId))
+        delta -= rest.ticks
+    }
+    return Taken(pieces, delta.coerceAtLeast(0), ranOut = i + 1 >= pieces.size)
+}
+
+/** The ID a rest piece passes on to the rests it's written as. */
+internal val Piece.restId: ElementId? get() = (this as? Gap)?.id ?: (this as? Fixed)?.event?.id
+
 /** [pieces] with rests taken off the end until they fit in [room], if they're longer: the end's silence gives way. */
 private fun trimmed(pieces: List<Piece>, room: Int): List<Piece> {
     var excess = pieces.sumOf { it.ticks } - room

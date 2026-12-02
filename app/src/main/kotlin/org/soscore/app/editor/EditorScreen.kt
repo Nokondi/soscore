@@ -80,7 +80,9 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                             "Edit mode: tap a symbol, or use the arrow keys, to select it. " +
                                 "Control slash lists the keyboard shortcuts."
 
-                        EditMode.ADD -> EditorViewModel.ADD_COMING
+                        EditMode.ADD ->
+                            "Add mode: A to G enter notes at the cursor, and the arrows move it. " +
+                                "Control slash lists the keyboard shortcuts."
                     }
                 },
             )
@@ -98,6 +100,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                 selection = state.selection,
                 onTap = viewModel::onTap,
                 actions = viewModel.editing::actionsFor,
+                cursor = remember(state.mode, state.score, state.cursor) { state.scoreCursor(viewModel.entering) },
                 modifier = Modifier
                     .fillMaxSize()
                     .focusRequester(scoreFocus)
@@ -146,10 +149,18 @@ private data class TopBarState(
     val undoName: String?,
     val redoName: String?,
     val mode: EditMode,
+    /** "Quarter notes": how long the notes Add mode enters are. */
+    val entryLength: String,
 ) {
     companion object {
-        fun of(state: EditorUiState) =
-            TopBarState(state.title, state.opening, state.undoName, state.redoName, state.mode)
+        fun of(state: EditorUiState) = TopBarState(
+            state.title,
+            state.opening,
+            state.undoName,
+            state.redoName,
+            state.mode,
+            lengthName(state.inputDuration).replaceFirstChar(Char::uppercase) + " notes",
+        )
     }
 }
 
@@ -165,6 +176,8 @@ private fun EditorTopBar(state: TopBarState, actions: TopBarActions) {
             TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)
             val redo = state.redoName?.let { "Redo ${it.lowercase()}" } ?: "Redo"
             TextSymbolButton("↷", redo, actions.redo, enabled = state.redoName != null)
+            // The length Add mode enters, shown in words while it's in use.
+            if (state.mode == EditMode.ADD) Text(state.entryLength, Modifier.padding(horizontal = 8.dp))
             ModeToggle(state.mode, actions.setMode)
             TextSymbolButton("−", "Zoom out", actions.zoomOut)
             TextSymbolButton("+", "Zoom in", actions.zoomIn)
@@ -218,8 +231,15 @@ private fun StatusLine(status: String) {
 }
 
 /** Keys handled while the score has focus. Returns whether the key was used. */
-private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean =
-    !event.isAltPressed && (handleSelectionKey(event, state, viewModel) || handleEditKey(event, state, viewModel))
+private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean = when {
+    state.mode == EditMode.ADD ->
+        handleAddKey(event, viewModel) ||
+            (!event.isAltPressed && handleEditKey(event, state, viewModel))
+
+    else ->
+        !event.isAltPressed &&
+            (handleSelectionKey(event, state, viewModel) || handleEditKey(event, state, viewModel))
+}
 
 /** Arrow keys, Home and End move the selection through the score in reading order; Escape clears it. */
 private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {

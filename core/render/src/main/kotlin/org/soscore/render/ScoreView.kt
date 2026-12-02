@@ -68,7 +68,8 @@ import org.soscore.layout.ScoreLayout
  * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
  * order, with its selected state, a click action, and the custom [actions] for it, and the view supports
  * accessibility scroll actions.
- * The view scrolls to keep the first selected symbol on screen.
+ * The view scrolls to keep the first selected symbol on screen, and Add mode's input [cursor], drawn when there is
+ * one, which assistive technology finds first, with its own actions.
  */
 @Composable
 fun ScoreView(
@@ -80,6 +81,7 @@ fun ScoreView(
     colors: ScoreColors = ScoreColors(),
     onTap: (ScoreTap) -> Unit = {},
     actions: (ElementRef) -> List<ScoreAction> = { emptyList() },
+    cursor: ScoreCursor? = null,
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
@@ -93,22 +95,7 @@ fun ScoreView(
     val keyboardMode = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val minTargetPx by rememberUpdatedState(minTouchTargetPx())
 
-    val currentSelection by rememberUpdatedState(selection)
-    SideEffect {
-        state.selectionCenter = {
-            currentSelection.firstOrNull()
-                ?.let(currentLayout::locate)
-                ?.let { (page, bounds) -> state.toScreen(currentLayout, page, bounds) }
-                ?.let { Offset(it.centerX, it.centerY) }
-                ?.takeIf { it.x in 0f..state.viewSize.width.toFloat() && it.y in 0f..state.viewSize.height.toFloat() }
-        }
-    }
-
-    LaunchedEffect(selection, layout) {
-        val ref = selection.firstOrNull() ?: return@LaunchedEffect
-        val (page, bounds) = layout.locate(ref) ?: return@LaunchedEffect
-        state.bringIntoView(layout, page, bounds)
-    }
+    KeepInView(layout, state, selection, cursor)
 
     Box(
         modifier
@@ -138,9 +125,40 @@ fun ScoreView(
         Canvas(Modifier.fillMaxSize()) {
             if (state.scale == 0f) return@Canvas
             drawScore(layout, state, look, layers)
+            cursor?.let { drawCursor(layout, state, it, colors) }
             if (focused && keyboardMode) drawFocusRing(colors)
         }
-        AccessibilityNodes(layout, state, selection, SymbolText(describe, actions), onTap)
+        AccessibilityNodes(layout, state, selection, SymbolText(describe, actions), onTap, cursor)
+    }
+}
+
+/**
+ * Scrolls to keep the input [cursor], and the first selected symbol, on screen as they move, and tells [state] where
+ * zooming should stay put: on the cursor in Add mode, on the selection in Edit mode.
+ */
+@Composable
+private fun KeepInView(layout: ScoreLayout, state: ScoreViewState, selection: Set<ElementRef>, cursor: ScoreCursor?) {
+    val currentLayout by rememberUpdatedState(layout)
+    val currentSelection by rememberUpdatedState(selection)
+    val currentCursor by rememberUpdatedState(cursor)
+    SideEffect {
+        state.selectionCenter = {
+            (currentCursor?.bounds(currentLayout) ?: currentSelection.firstOrNull()?.let(currentLayout::locate))
+                ?.let { (page, bounds) -> state.toScreen(currentLayout, page, bounds) }
+                ?.let { Offset(it.centerX, it.centerY) }
+                ?.takeIf { it.x in 0f..state.viewSize.width.toFloat() && it.y in 0f..state.viewSize.height.toFloat() }
+        }
+    }
+
+    LaunchedEffect(cursor?.position, layout) {
+        val (page, bounds) = cursor?.bounds(layout) ?: return@LaunchedEffect
+        state.bringIntoView(layout, page, bounds)
+    }
+
+    LaunchedEffect(selection, layout) {
+        val ref = selection.firstOrNull() ?: return@LaunchedEffect
+        val (page, bounds) = layout.locate(ref) ?: return@LaunchedEffect
+        state.bringIntoView(layout, page, bounds)
     }
 }
 
@@ -163,7 +181,7 @@ private fun rememberAccessibilityServiceOn(): Boolean {
 
 /** The platform's minimum touch target (48dp), in pixels on this screen. */
 @Composable
-private fun minTouchTargetPx(): Float {
+internal fun minTouchTargetPx(): Float {
     val size = LocalViewConfiguration.current.minimumTouchTargetSize
     return with(LocalDensity.current) { minOf(size.width, size.height).toPx() }
 }
@@ -213,6 +231,7 @@ private fun AccessibilityNodes(
     selection: Set<ElementRef>,
     text: SymbolText,
     onTap: (ScoreTap) -> Unit,
+    cursor: ScoreCursor?,
 ) {
     // The nodes are only for assistive technology, and keeping hundreds of them in place costs scrolling
     // smoothness, so they're there while an accessibility service is on. They appear as soon as one starts.
@@ -238,6 +257,9 @@ private fun AccessibilityNodes(
             }
         }
     }
+    // After the pages, so it's on top of them: assistive technology leaves out what later nodes cover, and each
+    // page's node covers the whole page. Its traversal index still puts it first in the reading order.
+    cursor?.let { CursorNode(layout, state, it) }
 }
 
 /** The accessibility nodes of one page's symbols, placed relative to the page. */
@@ -306,7 +328,7 @@ private fun SymbolNode(
 private class SymbolText(val describe: (ElementRef) -> String, val actions: (ElementRef) -> List<ScoreAction>)
 
 /** Sizes and positions this node to [bounds] (in pixels) on every layout pass, without recomposing. */
-private fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->
+internal fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->
     val r = bounds()
     val placeable = measurable.measure(
         Constraints.fixed(r.width.roundToInt().coerceAtLeast(1), r.height.roundToInt().coerceAtLeast(1)),
@@ -318,17 +340,3 @@ private fun Rect.scaled(by: Float): Rect = Rect(left * by, top * by, right * by,
 
 private val Rect.centerX: Float get() = (left + right) / 2
 private val Rect.centerY: Float get() = (top + bottom) / 2
-
-/** What was tapped at [pos]. Every symbol's tap area is at least [minTargetPx] screen pixels each way. */
-private fun hitTest(layout: ScoreLayout, state: ScoreViewState, pos: Offset, minTargetPx: Float): ScoreTap? {
-    val x = (pos.x - state.offset.x) / state.scale
-    val yAll = (pos.y - state.offset.y) / state.scale
-    layout.pages.forEachIndexed { i, page ->
-        val y = yAll - pageTop(layout, i)
-        if (x in 0f..page.width && y in 0f..page.height) {
-            // state.scale is pixels per staff space.
-            return ScoreTap(i, x, y, page.hitTest(x, y, minTargetSize = minTargetPx / state.scale))
-        }
-    }
-    return null
-}

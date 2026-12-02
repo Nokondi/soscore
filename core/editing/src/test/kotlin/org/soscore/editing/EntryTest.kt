@@ -8,6 +8,7 @@ import org.soscore.layout.ElementRef
 import org.soscore.model.Duration
 import org.soscore.model.IdSource
 import org.soscore.model.KeySignature
+import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.Score
 import org.soscore.model.Step
@@ -142,5 +143,32 @@ class EntryTest {
         val low = InputCursor.START.copy(step = -2)
         assertEquals(InputCursor(0, 1, 0, 0, MIDDLE_LINE), Cursors.otherStaff(s, low, 1))
         assertEquals(null, Cursors.otherStaff(s, low, -1))
+    }
+
+    @Test
+    fun `a chord note above the highest octave is refused, as other edits refuse it`() {
+        val s = n.score("B9q r:q r:h")
+        val after = at(0, NoteValue.QUARTER.ticks)
+        val refused = assertIs<EditResult.Refused>(Entry.addToChord(after, Step.C).apply(s, emptySet()))
+        assertEquals("B 9 is as high as notes go.", refused.reason)
+        // Below the top it still goes in.
+        val chord = done(Entry.addToChord(after, Step.G), n.score("B8q r:q r:h"))
+        assertEquals(listOf("B8+G9q r:q r:h"), chord.score.staffText())
+    }
+
+    @Test
+    fun `a note or rest entered between tied notes breaks the tie, across a barline too`() {
+        val half = NoteValue.HALF.ticks
+        val tied = n.score("C5h~ C5h", "R")
+        val d = done(Entry.note(at(0, half), Duration.QUARTER, Step.D), tied)
+        assertEquals("C5h", d.score.staffText().first().split(" ").first())
+        val rest = done(Entry.rest(at(0, half), Duration.QUARTER), tied)
+        assertEquals("C5h", rest.score.staffText().first().split(" ").first())
+        val over = n.score("C5w~", "C5w")
+        val across = done(Entry.note(at(1, 0), Duration.QUARTER, Step.D), over)
+        assertEquals("C5w", across.score.staffText().first())
+        // The same pitch keeps it.
+        val same = done(Entry.note(at(0, half), Duration.QUARTER, Step.C), tied)
+        assertEquals("C5h~", same.score.staffText().first().split(" ").first())
     }
 }

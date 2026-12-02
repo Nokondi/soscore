@@ -64,10 +64,12 @@ private class Enter(
         } catch (e: UnwritableLength) {
             return EditResult.Refused(e.message.orEmpty())
         }
+        // A note tied into what now follows it, a different note or a rest, loses that tie.
+        val entered = result.score.withoutBrokenTieInto(event.id)
         val step = if (rest) c.step else score.clefAt(c.part, c.staff, c.measure).staffStep(pitch)
-        val after = Cursors.advanced(result.score, c.copy(step = step), duration.ticks)
+        val after = Cursors.advanced(entered, c.copy(step = step), duration.ticks)
         val selected = if (rest) ElementRef.EventRef(event.id) else ElementRef.NoteRef(event.id, 0)
-        return EditResult.Done(result.score, setOf(selected), "Entered${consequences(result, event.id)}", after)
+        return EditResult.Done(entered, setOf(selected), "Entered${consequences(result, event.id)}", after)
     }
 
     private fun pitchFor(score: Score, c: InputCursor): Pitch {
@@ -108,15 +110,18 @@ private class AddAt(private val eventId: ElementId, private val step: Int) : Edi
 
 /**
  * This score with [natural] added to [chord], with the sharp or flat a note written there without an accidental
- * would have, and the new note selected; or refused if the chord has a note at that position already.
+ * would have, and the new note selected; or refused if the chord has a note at that position already, or the note
+ * would be outside the octaves notes can have.
  */
 private fun Score.adding(chord: NoteEvent, natural: Pitch): EditResult {
     val at = staffLines().event(chord.id)!!.place
     val start = placedIn(at.part, at.staff, at.measure).first { it.event.id == chord.id }.start
     val pitch = inEffect(at.part, at.staff, at.measure, start, natural)
-    if (chord.notes.any { it.pitch.diatonicIndex == pitch.diatonicIndex }) {
-        return EditResult.Refused("There's already a note there in this chord.")
-    }
+    val refusal = outOfRange(natural)
+        ?: "There's already a note there in this chord.".takeIf {
+            chord.notes.any { it.pitch.diatonicIndex == pitch.diatonicIndex }
+        }
+    if (refusal != null) return EditResult.Refused(refusal)
     val notes = (chord.notes + Note(pitch)).sortedBy { it.pitch.diatonicIndex }
     val changed = replacingEvents(mapOf(chord.id to chord.copy(notes = notes)))
     val index = notes.indexOfFirst { it.pitch == pitch }
@@ -153,3 +158,10 @@ internal fun Score.withEntry(c: InputCursor, event: Event, ids: IdSource): Rebal
             Change(i, event.duration.ticks - (rest.ticks - before))
         }
     }
+
+/** Why [pitch] can't be written, if it's above or below the octaves notes can have; or null if it can. */
+private fun outOfRange(pitch: Pitch): String? = when {
+    pitch.octave > Pitch.MAX_OCTAVE -> "${Descriptions.pitch(Pitch(Step.B, Pitch.MAX_OCTAVE))} is as high as notes go."
+    pitch.octave < Pitch.MIN_OCTAVE -> "${Descriptions.pitch(Pitch(Step.C, Pitch.MIN_OCTAVE))} is as low as notes go."
+    else -> null
+}

@@ -65,4 +65,14 @@ class MoveEditsTest {
         assertEquals(listOf("F5w"), done(NoteEdits.steps(3), s, s.find("C5w")).score.staffText())
         assertEquals("Move down 2 steps", NoteEdits.steps(-2).name)
     }
+
+    @Test
+    fun `a pasted note keeps its stem, and only its ID and ties are new`() {
+        val s = n.score("C5q~ C5q r:h")
+        val c = s.find("C5q~") as NoteEvent
+        val copied = c.copy(stem = org.soscore.model.StemDirection.UP)
+        val pasted = done(MoveEdits.paste(copied), s, s.find("r:h")).score.parts[0].measures[0].staves[0].events[2]
+        assertEquals(copied.copy(id = pasted.id, notes = copied.notes.map { it.copy(tiedToNext = false) }), pasted)
+        assertEquals(org.soscore.model.StemDirection.UP, (pasted as NoteEvent).stem)
+    }
 }

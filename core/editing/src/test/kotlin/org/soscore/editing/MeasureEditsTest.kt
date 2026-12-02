@@ -139,6 +139,15 @@ class MeasureEditsTest {
     }
 
     @Test
+    fun `a copy pasted past the end keeps its rests, adding the measures they need`() {
+        val s = n.score("C5w", "R", "D5w", "E5w")
+        val clip = assertNotNull(Clipboard.copy(s, range(s, 0, 1)))
+        val result = done(Clipboard.paste(clip), s, range(s, 3, 3))
+        assertEquals(listOf("C5w", "R", "D5w", "C5w", "R"), result.score.staffText())
+        assertEquals(Span(3, 4, 0, 0), Ranges.spanOf(result.score, result.selection))
+    }
+
+    @Test
     fun `pasted copies get new IDs`() {
         val s = n.score("C5w", "R")
         val clip = assertNotNull(Clipboard.copy(s, range(s, 0, 0)))

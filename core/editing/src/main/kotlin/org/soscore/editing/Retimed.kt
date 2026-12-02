@@ -138,7 +138,9 @@ private class Stretch(private val score: Score, private val start: Int, private 
             Measure(
                 id = old.getOrNull(i)?.id ?: ids.next(),
                 staves = staves.mapIndexed { s, measures -> StaffMeasure(measures[i], mark.clefs[s]) },
-                key = if (i == 0) firstKey ?: mark.key else mark.key,
+                // A later key change moved to the start of a measure wins, as a clef change does: the first
+                // measure keeps its own key only if none moved into it.
+                key = mark.key ?: firstKey.takeIf { i == 0 },
                 startRepeat = mark.startRepeat,
                 endBarline = mark.barline,
                 directions = mark.directions.sortedBy { it.offset },

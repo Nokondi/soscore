@@ -155,17 +155,26 @@ private fun TextProperties(content: DirectionContent.Text, actions: InspectorAct
 private fun TempoProperties(content: DirectionContent.Tempo, actions: InspectorActions) {
     var text by remember(content) { mutableStateOf(content.text) }
     var speed by remember(content) { mutableStateOf(content.perMinute?.toString().orEmpty()) }
+    // The mark's own beat, which an imported mark may have as a half or a dotted quarter, kept unless it's changed.
+    var beat by remember(content) { mutableStateOf(content.beat ?: Duration.QUARTER) }
+    val beats = remember(content) { (TEMPO_BEATS + listOfNotNull(content.beat)).distinct() }
     Column {
         OutlinedTextField(text, { text = it }, label = { Text("Tempo text") }, singleLine = true)
+        ChoiceField(
+            "Beat",
+            lengthName(beat).replaceFirstChar(Char::uppercase),
+            beats.map { Option(lengthName(it).replaceFirstChar(Char::uppercase)) },
+            { i -> beat = beats[i] },
+        )
         OutlinedTextField(
             speed,
             { speed = it },
-            label = { Text("Quarter notes a minute") },
+            label = { Text("Beats per minute") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
         InspectorButton("Change tempo", {
-            when (val made = made(SignKind.TEMPO, listOf(text.trim(), speed.trim()))) {
+            when (val made = made(SignKind.TEMPO, listOf(text.trim(), speed.trim()), beat)) {
                 is Made.Sign -> actions.edit(made.make(null))
                 is Made.Wrong -> actions.edit(Refusal(made.reason))
             }
@@ -188,3 +197,13 @@ private val OCTAVES = (Pitch.MIN_OCTAVE..Pitch.MAX_OCTAVE).map { Option("$it") }
 private val LENGTHS = NoteValue.entries.map { Option(lengthName(Duration(it)).replaceFirstChar(Char::uppercase)) }
 private val STEMS = listOf(null, StemDirection.UP, StemDirection.DOWN)
 private val STEM_NAMES = listOf("Automatic", "Up", "Down")
+
+/** The beats a metronome mark is usually given in, from the half note to the dotted eighth. */
+private val TEMPO_BEATS = listOf(
+    Duration.HALF,
+    Duration(NoteValue.HALF, 1),
+    Duration.QUARTER,
+    Duration(NoteValue.QUARTER, 1),
+    Duration(NoteValue.EIGHTH),
+    Duration(NoteValue.EIGHTH, 1),
+)

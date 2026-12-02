@@ -4,12 +4,14 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
@@ -145,6 +147,94 @@ class EditorFlowTest {
         keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Delete) } }
         status("Deleted measure 1")
         assertEquals(start + 1, measures())
+    }
+
+    @Test
+    fun `in Add mode the inspector changes the selected dynamic, not one at the cursor`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        // A forte at the cursor, on beat 3: it's selected.
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.D) } } }
+        compose.onNodeWithContentDescription("forte").performClick()
+        status("Added. forte, beat 3")
+        // The cursor moves back to beat 2; the forte stays selected, and the inspector shows it.
+        keys { pressKey(Key.DirectionLeft) }
+        compose.onNodeWithContentDescription("Dynamic, Forte").performClick()
+        compose.onNodeWithContentDescription("piano").performClick()
+        status("Replaced")
+        val directions = viewModel.state.value.score.parts[0].measures[0].directions
+        assertEquals(1, directions.size)
+        assertEquals(2 * NoteValue.QUARTER.ticks, directions.single().offset)
+        assertEquals(
+            org.soscore.model.DirectionContent.Dynamic(org.soscore.model.DynamicMark.P),
+            directions.single().content,
+        )
+    }
+
+    @Test
+    fun `a focused text field keeps its own clipboard and undo keys, and the score keeps the rest`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        status("Entered. C 5")
+        keys { pressKey(Key.DirectionLeft) }
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.X) } } }
+        compose.onNodeWithContentDescription("dolce").performClick()
+        status("Added. text, dolce")
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        field.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.A)
+                pressKey(Key.C)
+                pressKey(Key.V)
+                pressKey(Key.Z)
+            }
+        }
+        compose.waitForIdle()
+        // None of them reached the score: nothing copied, pasted or undone there.
+        val state = viewModel.state.value
+        assertEquals(false, state.canPaste)
+        assertEquals("Add text", state.undoName)
+        assertEquals(1, state.score.parts[0].measures[0].directions.size)
+        // On the score, Control C still copies.
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
+        status("Copied the note")
+    }
+
+    @Test
+    fun `the inspector keeps a tempo's beat when only its text changes`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.DirectionLeft) }
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.M) } } }
+        compose.onNodeWithContentDescription("Allegro, quarter note equals 130").performClick()
+        status("Added. tempo, Allegro")
+        // A dotted-quarter beat, as an imported mark might have.
+        compose.onNodeWithContentDescription("Beat, Quarter").performClick()
+        compose.onNodeWithContentDescription("Dotted quarter").performClick()
+        compose.onNodeWithText("Change tempo").performClick()
+        status("Replaced. tempo, Allegro, dotted quarter note equals 130")
+        // Only the text changes: the beat and speed stay.
+        compose.onNode(hasSetTextAction() and hasText("Allegro")).performTextReplacement("Vivace")
+        compose.onNodeWithText("Change tempo").performClick()
+        status("Replaced. tempo, Vivace, dotted quarter note equals 130")
+        val tempo = viewModel.state.value.score.parts[0].measures[0].directions.single().content
+        assertEquals(
+            org.soscore.model.DirectionContent.Tempo(
+                "Vivace",
+                org.soscore.model.Duration(NoteValue.QUARTER, 1),
+                130,
+            ),
+            tempo,
+        )
     }
 
     private companion object {

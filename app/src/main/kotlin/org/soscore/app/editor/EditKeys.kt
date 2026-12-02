@@ -2,10 +2,12 @@ package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import org.soscore.editing.Edit
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
@@ -24,6 +26,22 @@ internal fun clipboardKey(key: Key, menus: Menus) = when (key) {
     Key.C -> menus.copy()
     Key.X -> menus.cut()
     else -> menus.paste()
+}
+
+/**
+ * Undo, redo, copy, cut and paste: the score's, but only once the focused control has had them, so a text field
+ * being typed in (an annotation or a tempo in the inspector) undoes, copies and pastes its own text.
+ */
+internal fun handleEditingKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
+    if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
+    when {
+        event.key == Key.Z && event.isShiftPressed -> viewModel.editing.redo()
+        event.key == Key.Z -> viewModel.editing.undo()
+        event.key == Key.Y -> viewModel.editing.redo()
+        event.key in CLIPBOARD_KEYS -> clipboardKey(event.key, viewModel.menus)
+        else -> return false
+    }
+    return true
 }
 
 /**

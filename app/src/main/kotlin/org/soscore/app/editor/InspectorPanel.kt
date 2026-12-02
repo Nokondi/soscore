@@ -122,7 +122,8 @@ private fun Properties(inspection: Inspection, actions: InspectorActions) = when
 internal fun inspectorActions(viewModel: EditorViewModel) = InspectorActions(
     edit = viewModel.editing::edit,
     chosen = viewModel.editing::chosen,
-    sign = viewModel.signs::choose,
+    // The inspector shows the selection, so its signs change the selection in Add mode as in Edit mode.
+    sign = viewModel.signs::chooseForSelection,
     hide = { viewModel.notices.toggleInspector(shown = true) },
 )
 

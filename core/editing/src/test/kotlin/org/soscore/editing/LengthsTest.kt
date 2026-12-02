@@ -52,4 +52,34 @@ class LengthsTest {
         assertEquals(Duration(NoteValue.QUARTER, 1), Lengths.single(3 * e))
         assertEquals(null, Lengths.single(5 * e))
     }
+
+    @Test
+    fun `a tied note never leaves less than the shortest note to write`() {
+        val t = NoteValue.THIRTY_SECOND.ticks
+        // A sixteenth would leave a sixty-fourth, which soscore doesn't have.
+        assertEquals(
+            listOf(Duration(NoteValue.THIRTY_SECOND, 1), Duration(NoteValue.THIRTY_SECOND)),
+            Lengths.tied(5 * t / 2),
+        )
+        // Every length in thirty-seconds up to two whole notes can be written, and adds up.
+        for (n in 1..64) assertEquals(n * t, Lengths.tied(n * t)?.sumOf { it.ticks })
+        // Less than the shortest note can't be.
+        assertEquals(null, Lengths.tied(t / 2))
+    }
+
+    @Test
+    fun `rests the rules can't finish give way to ones that can, and the rest stay as the rules have them`() {
+        val t = NoteValue.THIRTY_SECOND.ticks
+        val four = TimeSignature.FOUR_FOUR
+        // A sixteenth rest would leave a sixty-fourth: a dotted thirty-second and a thirty-second instead.
+        assertEquals(
+            listOf(Duration(NoteValue.THIRTY_SECOND, 1), Duration(NoteValue.THIRTY_SECOND)),
+            Lengths.rests(0, 5 * t / 2, four),
+        )
+        // After a quarter and five thirty-seconds, the rest of the measure is written too, and adds up.
+        val start = NoteValue.QUARTER.ticks + 5 * t / 2
+        assertEquals(four.measureTicks - start, Lengths.rests(start, four.measureTicks, four)?.sumOf { it.ticks })
+        // Less than the shortest rest can't be written.
+        assertEquals(null, Lengths.rests(0, t / 2, four))
+    }
 }

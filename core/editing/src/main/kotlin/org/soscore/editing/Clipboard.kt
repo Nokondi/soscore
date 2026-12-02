@@ -98,21 +98,32 @@ private class PasteMeasures(private val clip: Clip) : Edit {
 
 /**
  * This score with [row] pasted on staff [staff] of part [part] from measure [from], and the last measure it reaches.
- * The marks already on that staff in those measures go, and the note before loses its ties into them.
+ * All of the copy goes in, its rests too: if it runs past the end, empty measures are added first, enough to hold
+ * it. The marks already on that staff in those measures go, and the note before loses its ties into them.
  */
 private fun Score.pasted(part: Int, staff: Int, from: Int, row: ClipRow, ids: IdSource): Pair<Score, Int> {
-    val size = parts[part].measures.size
+    val score = withRoomFor(part, staff, from, row.ticks, ids)
     var until = from
     var room = 0
-    while (until < size && room < row.ticks) room += capacity(part, until++, staff)
+    while (room < row.ticks) room += score.capacity(part, until++, staff)
     val pieces = row.pieces.map { it.fresh(ids) }.toMutableList()
     if (room > row.ticks) pieces += Gap(room - row.ticks)
-    val untied = untiedBefore(part, staff, from)
-    val poured = untied.rebalanced(part, staff, from, pieces, ids, until = if (room >= row.ticks) until else size)
-    var result = poured.score
-    val last = if (room >= row.ticks) until - 1 else result.parts[part].measures.lastIndex
-    result = result.withMarks(part, staff, from..last, row.marks, ids)
-    return result to last
+    val poured = score.untiedBefore(part, staff, from).rebalanced(part, staff, from, pieces, ids, until)
+    val last = until - 1
+    return poured.score.withMarks(part, staff, from..last, row.marks, ids) to last
+}
+
+/**
+ * This score with empty measures added at the end of every part, if staff [staff] of part [part] hasn't [ticks]
+ * ticks of room from measure [from] to the end: each as long as the last measure's time signature makes it.
+ */
+private fun Score.withRoomFor(part: Int, staff: Int, from: Int, ticks: Int, ids: IdSource): Score {
+    val size = parts[part].measures.size
+    val room = (from until size).sumOf { capacity(part, it, staff) }
+    if (room >= ticks) return this
+    val measure = timeAt(part, size - 1).measureTicks
+    val count = (ticks - room + measure - 1) / measure
+    return copy(parts = parts.map { it.withMeasuresAdded(count, ids) })
 }
 
 /** A copy of this piece with new IDs, so a pasted copy never shares them with what it was copied from. */

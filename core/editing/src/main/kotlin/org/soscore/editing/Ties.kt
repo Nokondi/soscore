@@ -34,3 +34,13 @@ private fun untieIfBroken(at: EventAt, changes: MutableMap<ElementId, Event>): E
     val tiedOn = next != null && note.notes.any { it.tiedToNext && it.pitch in pitches }
     return if (tiedOn) EventAt(at.line, at.position + 1) else null
 }
+
+/**
+ * This score with the note just before the event [id] on its staff, in the measure before if [id] starts a measure,
+ * untied from it if it was tied to a pitch [id] doesn't have, as when something is entered between tied notes.
+ */
+internal fun Score.withoutBrokenTieInto(id: ElementId): Score {
+    val at = staffLines().event(id) ?: return this
+    val before = at.line.events.getOrNull(at.position - 1)?.second ?: return this
+    return untiedWhereBroken(listOf(before.id))
+}

@@ -151,7 +151,7 @@ class EditorViewModel : ViewModel() {
     }
 
     /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
-    val signs = SignPlacing(state, { change -> _state.update(change) }, placeEdit)
+    val signs = SignPlacing(state, { change -> _state.update(change) }, placeEdit) { make -> editing.edit(make(null)) }
 
     /** Selecting ranges of measures, and inserting, adding and deleting measures. */
     val ranges = RangeSelection(

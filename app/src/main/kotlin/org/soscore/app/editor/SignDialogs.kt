@@ -111,10 +111,13 @@ internal sealed interface Made {
     class Wrong(val reason: String, val field: Int = 0) : Made
 }
 
-/** The sign [values], typed into [kind]'s dialog, make. */
-internal fun made(kind: SignKind, values: List<String>): Made = when (kind) {
+/**
+ * The sign [values], typed into [kind]'s dialog, make. A tempo's speed counts [beat]s a minute: quarter notes in the
+ * dialog, and the mark's own beat in the inspector, so a dotted-quarter mark stays one.
+ */
+internal fun made(kind: SignKind, values: List<String>, beat: Duration = Duration.QUARTER): Made = when (kind) {
     SignKind.TIME -> madeTime(values[0].toIntOrNull(), values[1].toIntOrNull())
-    SignKind.TEMPO -> madeTempo(values[0], values[1])
+    SignKind.TEMPO -> madeTempo(values[0], values[1], beat)
     else -> madeText(values[0])
 }
 
@@ -124,7 +127,7 @@ private fun madeTime(beats: Int?, beatType: Int?): Made = when {
     else -> TimeSignature(beats, beatType).let { time -> Made.Sign { at -> MarkEdits.time(time, at) } }
 }
 
-private fun madeTempo(text: String, speedText: String): Made {
+private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
     val speed = speedText.toIntOrNull()
     return when {
         speedText.isNotEmpty() && (speed == null || speed !in 1..MAX_SPEED) ->
@@ -133,7 +136,7 @@ private fun madeTempo(text: String, speedText: String): Made {
         text.isEmpty() && speed == null -> Made.Wrong("Type tempo text, a speed, or both.")
 
         else -> {
-            val tempo = DirectionContent.Tempo(text, speed?.let { Duration.QUARTER }, speed)
+            val tempo = DirectionContent.Tempo(text, speed?.let { beat }, speed)
             Made.Sign { at -> MarkEdits.direction(tempo, at) }
         }
     }

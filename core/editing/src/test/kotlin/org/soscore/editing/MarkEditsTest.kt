@@ -251,4 +251,29 @@ class MarkEditsTest {
         )
         assertEquals(MarkEdits.SELECT_A_PLACE, refused(MarkEdits.clef(Clef.BASS), s))
     }
+
+    @Test
+    fun `a key change rebarred into the first measure takes over its key`() {
+        val s = n.score("C5w", "D5w").let { score ->
+            val m = score.parts[0].measures
+            score.copy(
+                parts = listOf(
+                    score.parts[0].copy(
+                        measures = m.mapIndexed { i, x ->
+                            if (i ==
+                                1
+                            ) {
+                                x.copy(key = KeySignature(1))
+                            } else {
+                                x
+                            }
+                        },
+                    ),
+                ),
+            )
+        }
+        val result = done(MarkEdits.time(TimeSignature(8, 4), cursor(0)), s).score
+        assertEquals(listOf("C5w D5w"), result.staffText())
+        assertEquals(KeySignature(1), result.measure(0).key)
+    }
 }

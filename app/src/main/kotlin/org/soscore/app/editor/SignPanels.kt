@@ -60,14 +60,19 @@ internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteAct
 private const val A_PLACE = "a note, rest or sign"
 
 /**
- * The sign panels and their dialogs: which is open, and putting what's chosen in the score with [place], which makes
- * the edit at the input cursor in Add mode and at the selection in Edit mode.
+ * The sign panels and their dialogs: which is open, and putting what's chosen in the score. The palette's choices go
+ * through [place], which makes the edit at the input cursor in Add mode and at the selection in Edit mode; the
+ * inspector's go through [toSelection], which always changes the selection, as the inspector shows the selection.
  */
 class SignPlacing internal constructor(
     private val state: StateFlow<EditorUiState>,
     private val setState: ((EditorUiState) -> EditorUiState) -> Unit,
     private val place: ((InputCursor?) -> Edit) -> Unit,
+    private val toSelection: ((InputCursor?) -> Edit) -> Unit,
 ) {
+    /** Where the open "Other…" dialog's sign goes: where the choice that opened it would have gone. */
+    private var dialogTarget = place
+
     /** Opens [kind]'s panel, if the sign has somewhere to go: from its palette button, or Control, Shift and a key. */
     fun open(kind: SignKind) {
         if (!canPlace(state.value)) {
@@ -79,20 +84,32 @@ class SignPlacing internal constructor(
 
     fun close() = setState { it.copy(signPanel = null) }
 
-    /** Adds [choice], or, for "Other…", asks for the details in [kind]'s dialog. */
-    fun choose(kind: SignKind, choice: SignChoice) {
+    /** Adds [choice] from the palette, or, for "Other…", asks for the details in [kind]'s dialog. */
+    fun choose(kind: SignKind, choice: SignChoice) = choose(kind, choice, place)
+
+    /**
+     * Changes the selected sign to [choice] from the inspector, in Add mode as in Edit mode, or, for "Other…", asks
+     * for the details in [kind]'s dialog, whose sign then changes the selection too.
+     */
+    fun chooseForSelection(kind: SignKind, choice: SignChoice) = choose(kind, choice, toSelection)
+
+    private fun choose(kind: SignKind, choice: SignChoice, target: ((InputCursor?) -> Edit) -> Unit) {
         val make = choice.make
         setState { it.copy(signPanel = null, signDialog = if (make == null) kind else null) }
-        if (make != null) place(make)
+        if (make == null) dialogTarget = target else target(make)
     }
 
-    /** Adds the sign a dialog made, and closes it. */
+    /** Adds the sign a dialog made where the choice that opened it would have gone, and closes it. */
     fun placeFromDialog(make: (InputCursor?) -> Edit) {
+        val target = dialogTarget
         closeDialog()
-        place(make)
+        target(make)
     }
 
-    fun closeDialog() = setState { it.copy(signDialog = null) }
+    fun closeDialog() {
+        dialogTarget = place
+        setState { it.copy(signDialog = null) }
+    }
 
     companion object {
         /** Whether a sign has somewhere to go: the cursor in Add mode, or a selected note, rest or sign in Edit. */

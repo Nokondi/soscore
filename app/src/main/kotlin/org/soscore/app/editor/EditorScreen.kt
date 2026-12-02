@@ -83,11 +83,14 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     LaunchedEffect(state.document) { if (state.document > 0) viewState.fitWidth(state.layout) }
 
     Scaffold(
-        modifier = modifier.onPreviewKeyEvent { event ->
-            inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
-                newScoreKey(event) { viewModel.documents.newScore() } ||
-                handleScreenKey(event, state, viewModel, openFile)
-        },
+        modifier = modifier
+            .onPreviewKeyEvent { event ->
+                inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
+                    newScoreKey(event) { viewModel.documents.newScore() } ||
+                    handleScreenKey(event, state, viewModel, openFile)
+            }
+            // After the focused control: a text field keeps its own undo and clipboard keys.
+            .onKeyEvent { event -> handleEditingKey(event, viewModel) },
         topBar = { EditorTopBar(TopBarState.of(state), topBarActions, inspectorShown) },
         bottomBar = {
             StatusLine(state.status.ifEmpty { defaultStatus(state.mode) })
@@ -229,12 +232,8 @@ private fun handleScreenKey(
     if (openSignPanel(event, viewModel)) return true
     when {
         event.key == Key.E -> viewModel.toggleMode()
-        event.key == Key.Z && event.isShiftPressed -> viewModel.editing.redo()
-        event.key == Key.Z -> viewModel.editing.undo()
-        event.key == Key.Y -> viewModel.editing.redo()
         event.key == Key.O && !state.opening -> openFile()
         event.key == Key.Slash -> viewModel.notices.showShortcuts()
-        event.key in CLIPBOARD_KEYS -> clipboardKey(event.key, viewModel.menus)
         else -> return false
     }
     return true

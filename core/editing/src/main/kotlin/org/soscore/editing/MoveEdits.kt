@@ -89,15 +89,16 @@ private class Paste(private val copied: Event) : Edit {
         } else {
             old.duration.ticks
         }
-        // A copied measure rest fills whatever it's pasted over.
+        // The copy keeps everything but its ID and ties (its stem, for one); a copied measure rest fills whatever it's
+        // pasted over.
         val (pasted, ticks) = when (copied) {
-            is NoteEvent -> NoteEvent(ids.next(), copied.notes.map { it.copy(tiedToNext = false) }, copied.duration) to
+            is NoteEvent -> copied.copy(id = ids.next(), notes = copied.notes.map { it.copy(tiedToNext = false) }) to
                 copied.duration.ticks
 
             is RestEvent -> if (copied.fullMeasure) {
                 RestEvent(ids.next(), Lengths.tied(oldTicks)?.first() ?: old.duration) to oldTicks
             } else {
-                RestEvent(ids.next(), copied.duration) to copied.duration.ticks
+                copied.copy(id = ids.next()) to copied.duration.ticks
             }
         }
         val untied = mutableMapOf<ElementId, Event>()

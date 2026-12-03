@@ -44,7 +44,7 @@ internal class ScoreNodesView(context: Context) : View(context) {
         nodes.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
 }
 
-/** Everything the nodes say and do, from [ScoreView]: the score as it is now, and the pages in view ([pages]). */
+/** Everything the nodes say and do, from [ScoreView]: the score as it is now, and the part of it in [reach]. */
 internal class NodeContent(
     val layout: ScoreLayout,
     val state: ScoreViewState,
@@ -52,24 +52,26 @@ internal class NodeContent(
     val text: SymbolText,
     val onTap: (ScoreTap) -> Unit,
     val cursor: ScoreCursor?,
-    val pages: List<Int>,
+    val reach: Reach,
     val minTargetPx: Float,
 ) {
     /** Whether [other] has the same nodes, saying the same: if so, assistive technology needn't be told of a change. */
     fun sameNodes(other: NodeContent?): Boolean = other != null && layout === other.layout &&
-        selection == other.selection && pages == other.pages && minTargetPx == other.minTargetPx &&
+        selection == other.selection && reach == other.reach && minTargetPx == other.minTargetPx &&
         cursor?.position == other.cursor?.position && cursor?.description == other.cursor?.description
 }
 
 /**
- * The score's symbols as accessibility nodes: one per symbol on the pages in view, placed over it, described in
+ * The score's symbols as accessibility nodes: one per symbol within [Reach] of the view, placed over it, described in
  * words, in reading order, with its selected state, a click that selects it, a long click that opens its menu, and
- * its custom actions; and before them, Add mode's input cursor and a selected range, each with its own actions.
+ * its custom actions; and before them, Add mode's input cursor and a selected range, each with its own actions. Read
+ * a stretch at a time, as a line of a page is: each staff in turn, from its name (a [stretchLabel] if the line's own
+ * is out of reach).
  *
  * They're virtual nodes of one view, worked out only when assistive technology asks for them. A Compose node per
  * symbol, as before, made Compose send an event for each one laid out, a few hundred for each page that scrolled
- * into view, more than TalkBack could keep up with while scrolling. Here a change of pages, selection or score
- * sends one event, and scrolling sends none but for the focused node's new place.
+ * into view, more than TalkBack could keep up with while scrolling. Here a change of reach, selection or score
+ * sends one event, and scrolling sends none but for that and the focused node's new place.
  *
  * Ids are stable while the layout stays the same: a symbol's is its number through the score, so accessibility focus
  * stays on a symbol as the score scrolls, and a page can hold any number of symbols, as the continuous view's one page
@@ -118,7 +120,7 @@ internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
         if (c.node(RANGE)?.bounds?.contains(x, y) == true) return RANGE
         // What a tap there would select, so exploring by touch finds what tapping does.
         val tap = hitTest(c.layout, c.state, Offset(x, y), c.minTargetPx) ?: return INVALID_ID
-        val hit = tap.hit?.takeIf { tap.pageIndex in c.pages } ?: return INVALID_ID
+        val hit = tap.hit?.takeIf { tap.pageIndex in c.reach.pages } ?: return INVALID_ID
         val index = c.layout.pages[tap.pageIndex].hitTargets.indexOf(hit)
         return if (index < 0) INVALID_ID else c.layout.symbolId(tap.pageIndex, index)
     }
@@ -131,8 +133,24 @@ internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
         val c = content ?: return
         if (c.node(CURSOR) != null) ids += CURSOR
         if (c.node(RANGE) != null) ids += RANGE
-        // A page's symbols are kept in reading order, a reminder clef or key where it's drawn, at its line's start.
-        for (p in c.pages) c.layout.pages[p].hitTargets.indices.mapTo(ids) { c.layout.symbolId(p, it) }
+        // A page's symbols are kept in reading order, a reminder clef or key where it's drawn, at its line's start;
+        // those within reach are read in that order, each staff's from its name.
+        for (p in c.reach.pages) {
+            val area = c.reach.on(c.layout, p)
+            var label = -1
+            var named = true
+            c.layout.pages[p].hitTargets.forEachIndexed { i, target ->
+                val isLabel = target.ref is ElementRef.StaffRef
+                if (isLabel) {
+                    label = i
+                    named = false
+                }
+                if (!target.bounds.meets(area)) return@forEachIndexed
+                if (!named && !isLabel && label >= 0) ids += c.layout.labelId(p, label)
+                named = true
+                ids += c.layout.symbolId(p, i)
+            }
+        }
     }
 
     // ExploreByTouchHelper requires bounds in the parent, from which it works out the bounds on screen.
@@ -215,10 +233,22 @@ private const val FIRST_SYMBOL = 16
 /** The id of symbol [index] on page [page]: after the cursor's and the range's, its number through the score. */
 private fun ScoreLayout.symbolId(page: Int, index: Int): Int = FIRST_SYMBOL + targetNumber(page, index)
 
+/** Stretch labels' ids start here, well past any score's symbols. */
+private const val FIRST_LABEL = 1 shl 30
+
+/** The id of the [stretchLabel] made from the staff name [index] on page [page]. */
+private fun ScoreLayout.labelId(page: Int, index: Int): Int = FIRST_LABEL + targetNumber(page, index)
+
 /** What node [id] says and does, or null if there's no such node now. */
 internal fun NodeContent.node(id: Int): ScoreNode? = when (id) {
     CURSOR -> cursor?.let { cursorNode(this, it) }
+
     RANGE -> (selection.firstOrNull() as? ElementRef.RangeRef)?.let { rangeNode(this, it) }
+
+    in FIRST_LABEL..Int.MAX_VALUE -> layout.targetAt(id - FIRST_LABEL)?.let { (page, index) ->
+        if (page in reach.pages) stretchLabel(this, page, index) else null
+    }
+
     else -> symbolNode(this, id)
 }
 
@@ -248,7 +278,7 @@ private fun rangeNode(c: NodeContent, range: ElementRef.RangeRef): ScoreNode? {
 
 private fun symbolNode(c: NodeContent, id: Int): ScoreNode? {
     val (page, index) = c.layout.targetAt(id - FIRST_SYMBOL) ?: return null
-    if (page !in c.pages) return null
+    if (page !in c.reach.pages) return null
     val target = c.layout.pages.getOrNull(page)?.hitTargets?.getOrNull(index) ?: return null
     val description = c.text.describe(target.ref)
     val b = target.bounds

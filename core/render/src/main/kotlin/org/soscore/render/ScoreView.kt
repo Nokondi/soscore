@@ -207,8 +207,8 @@ private fun Modifier.scoreSemantics(state: ScoreViewState, layout: ScoreLayout):
 }
 
 /**
- * The score's accessibility nodes (see [ScoreNodes]): the symbols on the pages in view, the input [cursor], and a
- * selected range, in a view over the whole score.
+ * The score's accessibility nodes (see [ScoreNodes]): the symbols within [Reach] of the view, the input [cursor], and
+ * a selected range, in a view over the whole score.
  */
 @Composable
 private fun AccessibilityNodes(
@@ -219,21 +219,14 @@ private fun AccessibilityNodes(
     onTap: (ScoreTap) -> Unit,
     cursor: ScoreCursor?,
 ) {
-    val pages by remember(layout) {
-        derivedStateOf {
-            if (state.scale == 0f) return@derivedStateOf emptyList()
-            layout.pages.indices.filter { i ->
-                val top = state.offset.y + pageTop(layout, i) * state.scale
-                top < state.viewSize.height && top + layout.pages[i].height * state.scale > 0f
-            }
-        }
-    }
+    // Changes only when the view has moved by half a screen or so, not as it scrolls.
+    val reach by remember(layout) { derivedStateOf { Reach.of(layout, state) } }
     val minTargetPx = minTouchTargetPx()
     var view by remember { mutableStateOf<ScoreNodesView?>(null) }
     AndroidView(
         factory = { context -> ScoreNodesView(context).also { view = it } },
         modifier = Modifier.fillMaxSize(),
-        update = { it.nodes.content = NodeContent(layout, state, selection, text, onTap, cursor, pages, minTargetPx) },
+        update = { it.nodes.content = NodeContent(layout, state, selection, text, onTap, cursor, reach, minTargetPx) },
     )
     // As the score scrolls or zooms, the focused node's outline follows it, told at most every 100ms.
     LaunchedEffect(view) {

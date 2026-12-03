@@ -750,7 +750,7 @@ class EditorViewModel : ViewModel() {
             val opened = withContext(Dispatchers.IO) { opener.open(doc.name) { draft.bytes.inputStream() } }
             if (opened !is OpenResult.Opened) return false
             val file = doc.uri?.let { runCatching { reopen(it).writable() }.getOrNull() }
-            val status = "Recovered unsaved changes to ${doc.name}, from when soscore last closed."
+            val status = "Recovered unsaved changes to ${doc.name}, from when SOScore last closed."
             show(opened.copy(file = file, source = doc.uri), status, keepDraft = true)
             saving.dropsContent(doc.dropsContent)
             val session = session

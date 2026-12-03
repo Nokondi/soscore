@@ -119,7 +119,7 @@ class ScrollBenchmark {
         }
         check(device.wait(Until.hasObject(By.textStartsWith("Opened Long Sonata")), OPEN_TIMEOUT_MS) == true) {
             val shown = device.findObjects(By.pkg(PACKAGE).text(Pattern.compile(".+"))).map { it.text }
-            "soscore didn't open the score. It shows: $shown"
+            "SOScore didn't open the score. It shows: $shown"
         }
     }
 

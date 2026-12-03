@@ -114,7 +114,7 @@ class AccessibilityChecksTest {
         shows("A song")
         check()
         compose.onNodeWithText("About").performClick()
-        shows("About soscore")
+        shows("About SOScore")
         check()
     }
 

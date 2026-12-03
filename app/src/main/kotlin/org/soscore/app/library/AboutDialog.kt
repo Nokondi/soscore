@@ -36,14 +36,14 @@ fun AboutDialog(onClose: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("About soscore") },
+        title = { Text("About SOScore") },
         text = {
             // Focusable, so the text can be scrolled from the keyboard.
             Column(Modifier.focusable().verticalScroll(rememberScrollState())) {
                 Text("Version $version", style = MaterialTheme.typography.bodyMedium)
                 Section("Licence")
                 Text(
-                    "soscore is free software, under the GNU General Public License, version 3. You may share " +
+                    "SOScore is free software, under the GNU General Public License, version 3. You may share " +
                         "and change it under that licence's terms. It comes with no warranty. Its source code is " +
                         "on GitHub.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -51,7 +51,7 @@ fun AboutDialog(onClose: () -> Unit) {
                 Link("Source code and licence", SOURCE)
                 Section("Privacy")
                 Text(
-                    "soscore doesn't collect or share any data, and has no internet access. Your scores stay where " +
+                    "SOScore doesn't collect or share any data, and has no internet access. Your scores stay where " +
                         "you save them, and its list of recent scores and unsaved drafts stay on this device.",
                     style = MaterialTheme.typography.bodyMedium,
                 )

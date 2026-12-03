@@ -154,5 +154,5 @@ internal object Mxl {
     """.trimIndent() + "\n"
 
     private const val BUFFER_SIZE = 8192
-    private const val TOO_LARGE = "This compressed file unpacks to more than soscore can open."
+    private const val TOO_LARGE = "This compressed file unpacks to more than SOScore can open."
 }

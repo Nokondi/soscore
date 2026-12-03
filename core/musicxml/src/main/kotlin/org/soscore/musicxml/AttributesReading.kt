@@ -98,7 +98,7 @@ internal object AttributesReading {
     private const val MID_MEASURE =
         "Clef, key and time changes partway through a measure were moved to the next measure"
     private const val UNSUPPORTED_CLEF =
-        "Clefs soscore doesn't support yet, such as percussion clefs, were shown as treble clefs"
+        "Clefs SOScore doesn't support yet, such as percussion clefs, were shown as treble clefs"
     private const val OCTAVE_CLEF = "Octave clefs, such as treble 8va bassa, were shown without the octave mark"
     private const val UNUSUAL_TIME = "Unusual time signatures, such as 3+2/8 or no time signature, were left out"
 }

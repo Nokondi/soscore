@@ -87,7 +87,7 @@ class MxlTest {
         val big = zip("Song.musicxml" to score().toMusicXml())
         val tooLarge =
             assertFailsWith<MusicXmlException> { MusicXmlReader(maxUnzippedBytes = 100).read(big.inputStream()) }
-        assertEquals("This compressed file unpacks to more than soscore can open.", tooLarge.message)
+        assertEquals("This compressed file unpacks to more than SOScore can open.", tooLarge.message)
 
         val empty =
             assertFailsWith<MusicXmlException> { MusicXmlReader().read(zip("readme.txt" to "hi").inputStream()) }

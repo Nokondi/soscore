@@ -79,7 +79,7 @@ class MusicXmlReader(
         val countedId = {
             if (++elements > maxElements) {
                 throw MusicXmlException(
-                    "The file is too large to open: it has more notes and rests than soscore can hold.",
+                    "The file is too large to open: it has more notes and rests than SOScore can hold.",
                 )
             }
             newId()

@@ -156,7 +156,7 @@ class DocumentFlowTest {
         compose.runOnUiThread { next.drafts.attach(store, reopen = { error("no file to reopen") }) }
         waitFor { next.state.value.status.startsWith("Recovered") }
         assertEquals(
-            "Recovered unsaved changes to Untitled score, from when soscore last closed.",
+            "Recovered unsaved changes to Untitled score, from when SOScore last closed.",
             next.state.value.status,
         )
         // Marked unsaved a moment after it's shown.

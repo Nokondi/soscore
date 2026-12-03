@@ -108,7 +108,7 @@ internal fun ConfirmOverwriteDialog(
         title = { Text("Save over $name?") },
         text = {
             Text(
-                "This file has content soscore can't show yet (see the notice above the score). Saving over it " +
+                "This file has content SOScore can't show yet (see the notice above the score). Saving over it " +
                     "would remove that content. Save a copy instead to keep the original as it is.",
             )
         },

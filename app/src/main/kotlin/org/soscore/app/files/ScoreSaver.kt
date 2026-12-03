@@ -58,7 +58,7 @@ class ScoreSaver(private val writer: MusicXmlWriter = MusicXmlWriter()) {
         } catch (_: IOException) {
             SaveResult.Failed(name, "The file couldn't be written. Save a copy somewhere else instead.")
         } catch (_: SecurityException) {
-            SaveResult.Failed(name, "soscore isn't allowed to change this file. Save a copy somewhere else instead.")
+            SaveResult.Failed(name, "SOScore isn't allowed to change this file. Save a copy somewhere else instead.")
         }
     }
 

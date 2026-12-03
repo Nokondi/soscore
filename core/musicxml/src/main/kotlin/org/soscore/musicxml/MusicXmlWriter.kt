@@ -47,7 +47,7 @@ class MusicXmlWriter {
             // keeps only the last of several.
             md.copyright.lines().filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
                 ?.let { words("rights", it.joinToString("\n")) }
-            tag("encoding") { text("software", "soscore") }
+            tag("encoding") { text("software", "SOScore") }
         }
         TitlePage.write(this, md)
         tag("part-list") {

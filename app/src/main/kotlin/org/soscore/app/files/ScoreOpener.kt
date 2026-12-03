@@ -95,7 +95,7 @@ class ScoreOpener(private val layouter: () -> ScoreLayouter = ScoreLayouter().le
     }
 
     private companion object {
-        const val UNREADABLE = "soscore couldn't read this file."
+        const val UNREADABLE = "SOScore couldn't read this file."
         const val UNNAMED = "the file"
     }
 }

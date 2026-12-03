@@ -1,10 +1,10 @@
 # Play Console: listing and declarations
 
-What to enter in the Play Console for soscore, ready to paste. Character limits are Play's.
+What to enter in the Play Console for SOScore, ready to paste. Character limits are Play's.
 
 ## Store listing
 
-**App name** (30 characters at most): `soscore`
+**App name** (30 characters at most): `SOScore`
 
 **Short description** (80 at most, this is 76):
 
@@ -12,7 +12,7 @@ What to enter in the Play Console for soscore, ready to paste. Character limits 
 
 **Full description** (4000 at most):
 
-> soscore is a music notation editor for tablets and phones. Open a score, or start one, and edit it right on the
+> SOScore is a music notation editor for tablets and phones. Open a score, or start one, and edit it right on the
 > engraved page: add notes, rests and chords, change their pitch and length, add ties, dynamics, tempo marks, clefs,
 > key and time signatures, and undo and redo as you go.
 >
@@ -35,7 +35,7 @@ What to enter in the Play Console for soscore, ready to paste. Character limits 
 > • Saves MusicXML, and exports compressed MusicXML, wherever you choose.
 > • Recent scores in the Library, and unsaved changes kept if the app closes.
 >
-> soscore collects no data and has no internet access. It's free software, under the GNU GPL version 3, with its
+> SOScore collects no data and has no internet access. It's free software, under the GNU GPL version 3, with its
 > source on GitHub.
 
 **App category:** Music & Audio. **Tags:** music notation, sheet music (pick the closest Play offers).
@@ -46,7 +46,7 @@ What to enter in the Play Console for soscore, ready to paste. Character limits 
 for this to open).
 
 **Graphics:**
-- App icon: 512 × 512 PNG, 32-bit, up to 1 MB. *To make, from the launcher icon.*
+- App icon: [docs/play/icon-512.png](play/icon-512.png), 512 × 512, 32-bit PNG, rendered from `art/logo.svg`.
 - Feature graphic: 1024 × 500 PNG or JPEG. *To make.*
 - Screenshots, in [docs/play/](play/), taken on the emulator from the 50-page test score (a real piece would be
   better for a public listing):
@@ -71,7 +71,7 @@ for this to open).
 
 ## Internal testing
 
-1. In Play Console, **Create app**: name soscore, app (not game), free, and accept the declarations.
+1. In Play Console, **Create app**: name SOScore, app (not game), free, and accept the declarations.
 2. **Testing → Internal testing → Testers:** make an email list of the testers and save. Copy the opt-in link.
 3. **Create new release.** Accept Play App Signing (Google keeps the app signing key; your upload key signs what
    you upload). Upload `app/build/outputs/bundle/release/app-release.aab` (see the README, "Releasing"). Release name:

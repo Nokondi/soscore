@@ -1,4 +1,4 @@
-# soscore
+# SOScore
 
 Android music notation creator and editor, built for tablets first. Reads and writes MusicXML.
 
@@ -44,7 +44,7 @@ emulator, as they use its accessibility services.
 ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-- **Use a test device or emulator only:** each test starts from an empty Library, so it deletes soscore's drafts and
+- **Use a test device or emulator only:** each test starts from an empty Library, so it deletes SOScore's drafts and
   recent files on the device.
 - The one result let through is a symbol in the score smaller than 48dp (the test says why).
 
@@ -124,7 +124,7 @@ CI runs all of these; run them locally before pushing.
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
 | `app` | The Android app: editor screen, view model, sample score. |
 | `benchmark` | Macrobenchmark tests of the app's speed on a device: scrolling the 50-page score. |
-| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. |
+| `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. `svg_to_vector.py` makes the launcher icon's layers from `art/logo.svg`. |
 
 ## Licenses
 

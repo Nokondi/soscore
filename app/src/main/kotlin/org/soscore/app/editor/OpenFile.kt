@@ -71,7 +71,7 @@ fun WarningsNotice(kinds: Int, onDetails: () -> Unit, onDismiss: () -> Unit, mod
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
             val what = if (kinds == 1) "1 kind of content" else "$kinds kinds of content"
             Text(
-                "This file has $what that soscore can't show yet, so the score may look incomplete.",
+                "This file has $what that SOScore can't show yet, so the score may look incomplete.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )

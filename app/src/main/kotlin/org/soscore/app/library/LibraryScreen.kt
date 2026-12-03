@@ -200,7 +200,7 @@ private fun LibraryTopBar(fileButtons: Boolean, actions: LibraryActions, onAbout
         add("About" to onAbout)
     }
     TopAppBar(
-        title = { Text("soscore", Modifier.semantics { heading() }) },
+        title = { Text("SOScore", Modifier.semantics { heading() }) },
         actions = {
             if (!compact) {
                 for ((label, action) in items) TextButton(onClick = action) { Text(label) }

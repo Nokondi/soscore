@@ -128,7 +128,7 @@ class LibraryFlowTest {
     fun `About shows the licences and privacy policy, each a heading, and Close closes it`() {
         compose.setContent { SoscoreApp() }
         compose.onNodeWithText("About").performClick()
-        shows("About soscore")
+        shows("About SOScore")
         for (section in listOf("Licence", "Privacy", "Built with", "Music font: Bravura")) {
             compose.onNode(hasText(section) and isHeading()).assertExists()
         }
@@ -136,7 +136,7 @@ class LibraryFlowTest {
         shows("SIL OPEN FONT LICENSE Version 1.1")
         compose.onNodeWithText("Privacy policy").assertHasClickAction()
         compose.onNodeWithText("Close").performClick()
-        gone("About soscore")
+        gone("About SOScore")
     }
 
     @Test
@@ -145,13 +145,13 @@ class LibraryFlowTest {
         listed(song(), "A song")
         compose.setContent { SoscoreApp() }
         shows("A song")
-        compose.onNode(hasText("soscore") and isHeading()).assertExists()
+        compose.onNode(hasText("SOScore") and isHeading()).assertExists()
         compose.onAllNodesWithText("About").assertCountEquals(0)
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("New score").assertExists()
         compose.onNodeWithText("Open…").assertExists()
         compose.onNodeWithText("About").performClick()
-        shows("About soscore")
+        shows("About SOScore")
     }
 
     private companion object {

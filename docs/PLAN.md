@@ -380,7 +380,43 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
      - **R3, tablet first, phone second: met.** The tablet landscape layout, S Pen entry with hover preview (checked in step 8), every action from a hardware keyboard with a shortcuts list; phones get the same features in a compact layout (step 6); a 7-inch tablet's layout fixed in this step.
      - **R4, accessible at every step: met,** by the step 8 audit and each step's checks: TalkBack, keyboard alone, Switch Access, Accessibility Scanner, the largest font and display size. Open: a braille display check of "A 4" (§4), waiting for a display.
 
-**Total: ~17 weeks for one experienced Android developer.** Phases 1 and 2 can overlap if two people are working.
+### Phase 5 — MIDI playback (≈3 weeks)
+- Hear the score: play from the start, the selection or the input cursor, and stop; the view follows the music; play a selected range alone; export the score as a MIDI file.
+- **Exit criteria:** playback works with TalkBack, the keyboard alone and Switch Access, as everything else does (R4), on the Tab S7 and a phone.
+
+**Decisions:**
+- **Sound: Android's own General MIDI synthesizer.** Every Android device has one (Sonivox), played through `MediaPlayer` from a Standard MIDI File, which SOScore makes from the score. No new dependency, no larger app, and it works from Android 8. Its instruments are plain but recognisable. A better synthesizer (FluidSynth through the NDK, with a SoundFont of 5 to 30 MB) could replace it later behind the same interface. `android.media.midi` is for MIDI devices, not sound: sending to a connected keyboard or synthesizer is a possible later addition.
+- **A plain Kotlin module, `:core:playback`:** from a score to a timeline of notes in time, and from that to a MIDI file, tested on the JVM (the JDK's `javax.sound.midi` reads the files back in tests). The app module only plays the file and follows it.
+- **From the score to sound:**
+  - **Time:** the model's ticks become MIDI ticks; the speed comes from tempo marks with a metronome mark. A tempo given only in words is read from a table (Largo 50, Adagio 70, Andante 92, Moderato 112, Allegro 132, Presto 176, in quarter notes); with none, quarter = 120. A pickup is its own length; a measure rest lasts its measure.
+  - **Repeats:** an end repeat goes back to the last start repeat, or the start, once. (The model has no first and second endings yet.)
+  - **Notes:** tied notes sound as one; a chord's notes together; each note slightly shortened, so repeated notes are heard apart.
+  - **Dynamics:** how hard notes are played: pp 33, p 49, mp 64, mf 80, f 96, ff 112, from where the mark is until the next; mf until the first.
+  - **Instruments:** each part on its own MIDI channel (not channel 10, which is drums), with a General MIDI instrument: from the instrument chosen in the New Score form; from a MusicXML file's `<midi-program>`, which the reader keeps and the writer writes back (a new `Part.midiProgram`); or else from the part's name (violin, flute…); or piano.
+- **Playing and the score:** an edit while the score plays stops it first, said in the status line, so what's heard is never out of date. Playing stops when another app takes the sound (audio focus), when headphones are unplugged, and when SOScore goes into the background. The media volume keys work while it plays.
+
+**Accessibility:**
+- **Play and Stop** are one standard button, named for what it does next ("Play", "Stop"), in the top bar on tablets and beside Add and Edit at the bottom on phones, so it's never hidden in a menu. `Space` plays and stops from the score, listed in the shortcuts and the system's list. "Play from the start" and "Play selection" are in the More options and File menus, and in a symbol's actions menu, so screen-reader and switch users reach them too.
+- **What's playing:** the measure being played is outlined (as the focus ring, at least 3:1 against the paper, an outline rather than a colour alone), and the view turns to keep it on screen. Scrolling by hand stops the following until playing starts again.
+- **Screen readers:** starting and stopping are said ("Playing from measure 5", "Stopped at measure 12"), but nothing while the music plays: talk over every note would drown it. Accessibility focus isn't moved while it plays. TalkBack lowers the music while it speaks, as Android does for media.
+
+Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Access, and says what it did in the status line:
+1. **Spike: the built-in synthesizer.** A hand-made MIDI file played with `MediaPlayer` on the Tab S7, a phone and the emulator: does it play, how long until it starts, does seeking work, and is its position accurate enough (±50 ms) to follow the music? If not, choose another way to make sound before going on. **Done** (`PlaybackSpikeTest`, run only when asked for):
+   - **Tab S7 (Android 13) and Galaxy A36 (Android 17):** prepared in 20 to 86 ms; the sound starts 0.3 to 0.6 s after `start()`, the position staying at 0 until it does; once playing, the position is within 2 ms of the clock, moving every 21 ms or so; seeking lands exactly where asked, within 25 ms. So playing follows the player's own position.
+   - **To hear:** whether the piano and violin sound good enough (the project owner, on both devices).
+2. **The timeline** (`:core:playback`): from a score to notes in time, with tempo, ties, repeats, dynamics, chords, pickups and measure rests; and each measure's start, to follow. Tests for each rule.
+3. **MIDI files and instruments:** the timeline written as a Standard MIDI File (type 1, a track per part), instruments chosen as above, `<midi-program>` read and written. Tests read the files back with `javax.sound.midi`.
+4. **Playing:** Play and Stop, `Space`, audio focus, unplugged headphones, the background, and the volume keys; edits stop playing. Announced starting and stopping.
+5. **Following:** the measure playing outlined, the view turning to keep it in view, following stopped by scrolling by hand.
+6. **Where to play from:** the selection, the input cursor in Add mode, or the start; and a selected range alone.
+7. **Export as MIDI** (`.mid`), in the File menu, through the system's picker, as `.mxl` export is.
+8. **Hands-on:** listening on the Tab S7 and a phone, with TalkBack, the keyboard alone and Switch Access, and the outline's contrast in light and dark mode.
+
+**Risks:** the built-in synthesizer's sound, and whether every device maker keeps it (step 1, on the Tab S7 and other devices if possible); `MediaPlayer`'s position for MIDI files being too coarse to follow the music (step 1: if so, follow by the timeline and the clock instead).
+
+**Later, not in this phase:** a count-in and metronome, a playback speed control, a mixer (each part's volume, muting), swing, playing notes as they're entered, a better synthesizer, and MIDI devices.
+
+**Total: ~20 weeks for one experienced Android developer.** Phases 1 and 2 can overlap if two people are working.
 
 ## 6. Testing strategy
 - **Unit (JVM):** model invariants (measure durations, pitch math), edit commands, undo/redo, and MusicXML parsing of each supported element.
@@ -404,7 +440,7 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
 
 ## 8. Open questions for the team
 1. **Which instruments and ensembles matter most first?** Piano and solo instruments vs. choir (which pulls lyrics and multiple voices into v1) vs. band.
-2. **Playback:** is audio playback needed soon? It affects whether we design MIDI/sound-font support into the model now.
+2. **Playback:** is audio playback needed soon? It affects whether we design MIDI/sound-font support into the model now. Decided: MIDI playback, before release, with Android's built-in synthesizer (Phase 5).
 3. **Cloud sync / sharing:** local-only for now as specified, but should the file layer be built to plug in sync later? Decided for Phase 4: cloud storage (Drive, OneDrive) isn't worked on or tested at this stage; it's a possible future addition.
 4. **Licensing / distribution:** is this open source? Verovio (LGPL) and Bravura (OFL) are both fine either way, but this affects the choice.
 5. **Handwriting recognition** for stylus input: is it a goal for later? If so, the input layer should be designed to accommodate it.

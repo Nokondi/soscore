@@ -2,12 +2,12 @@ package org.soscore.app.library
 
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,7 +54,10 @@ class LibraryFlowTest {
     fun `soscore starts in the Library, and New score goes to the editor and Back comes back`() {
         compose.setContent { SoscoreApp() }
         shows("No recent scores yet")
-        compose.onAllNodesWithText("New score").onFirst().performClick()
+        // New score and Open are offered once: in the middle of the empty Library, not in the top bar as well.
+        compose.onAllNodesWithText("New score").assertCountEquals(1)
+        compose.onAllNodesWithText("Open…").assertCountEquals(1)
+        compose.onNodeWithText("New score").performClick()
         compose.onNodeWithText("Create score").performClick()
         shows("New piano score")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -92,6 +95,7 @@ class LibraryFlowTest {
         compose.onNodeWithContentDescription("Remove A song from the list").performClick()
         gone("A song")
         shows("No recent scores yet")
+        compose.onAllNodesWithText("New score").assertCountEquals(1)
     }
 
     private companion object {

@@ -76,7 +76,7 @@ class ScoreViewAccessibilityTest {
                 },
             )
         }
-        val node = compose.onNode(hasContentDescription("C 5, whole note, measure 1"), useUnmergedTree = true)
+        val node = compose.onNode(hasContentDescription("C 5, whole note, beat 1, measure 1"), useUnmergedTree = true)
         val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
         assertEquals(listOf("Move up a step"), actions.map { it.label })
 

@@ -112,12 +112,15 @@ class TieTest {
         val c = note(Step.F, 4)
         val s = score(measure(a, b, first = true), measure(c, note(Step.G, 4)))
         val describe = ScoreDescriber(s)::describe
-        assertEquals("F 4, half note, tied to the next note, measure 1", describe(ElementRef.NoteRef(a.id, 0)))
+        assertEquals("F 4, half note, tied to the next note, beat 1, measure 1", describe(ElementRef.NoteRef(a.id, 0)))
         assertEquals(
-            "F 4, half note, tied from the previous note and to the next, measure 1",
+            "F 4, half note, tied from the previous note and to the next, beat 3, measure 1",
             describe(ElementRef.NoteRef(b.id, 0)),
         )
-        assertEquals("F 4, half note, tied from the previous note, measure 2", describe(ElementRef.NoteRef(c.id, 0)))
+        assertEquals(
+            "F 4, half note, tied from the previous note, beat 1, measure 2",
+            describe(ElementRef.NoteRef(c.id, 0)),
+        )
     }
 
     @Test

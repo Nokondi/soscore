@@ -207,6 +207,23 @@ class ScoreDescriber(score: Score) {
         }
     }
 
+    /**
+     * Where each event starts in its measure, in ticks. A pickup ends where a full measure would, so its beats are
+     * counted back from the end: an eighth-note pickup in 4/4 comes after beat 4.
+     */
+    private val offsets: Map<ElementId, Int> = buildMap {
+        for (located in measures.values) {
+            located.measure.staves.forEach { staff ->
+                val length = staff.events.sumOf { it.duration.ticks }
+                var at = if (located.measure.pickup) maxOf(0, located.time.measureTicks - length) else 0
+                staff.events.forEach {
+                    put(it.id, at)
+                    at += it.duration.ticks
+                }
+            }
+        }
+    }
+
     /** Every staff down the score, by name: "Piano, upper staff", "Flute". */
     private val staffNames: List<String> = score.parts.withIndex().flatMap { (i, part) ->
         val name = part.name.trim().ifEmpty { "Part ${i + 1}" }
@@ -234,7 +251,15 @@ class ScoreDescriber(score: Score) {
      */
     private fun number(located: Located): Int = Descriptions.measureNumber(located.part, located.index)
 
-    private fun measure(located: Located): String = "measure ${number(located)}"
+    /**
+     * "measure 3", or for the event [eventId], "beat 2, measure 3": where it is, so two alike in a measure (two
+     * quarter rests) are told apart. A rest filling the measure ([measureRest]) has no beat.
+     */
+    private fun measure(located: Located, eventId: ElementId? = null, measureRest: Boolean = false): String {
+        val offset = eventId?.let(offsets::get)
+        if (measureRest || offset == null) return "measure ${number(located)}"
+        return "${Descriptions.beat(offset, located.time)}, measure ${number(located)}"
+    }
 
     private fun note(ref: ElementRef.NoteRef): String {
         val (located, event) = events[ref.eventId] ?: return ""
@@ -249,7 +274,7 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
-        return "$pitch, $value note$chord$tie, ${measure(located)}"
+        return "$pitch, $value note$chord$tie, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -266,7 +291,7 @@ class ScoreDescriber(score: Score) {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
             }
         }
-        return "$what, ${measure(located)}"
+        return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }
 
     private fun attribute(ref: ElementRef.AttributeRef): String {

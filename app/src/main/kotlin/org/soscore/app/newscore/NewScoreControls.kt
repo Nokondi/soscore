@@ -23,12 +23,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -164,7 +166,11 @@ private fun InstrumentRow(
     }
 }
 
-/** A button of an instrument's row: [label] as shown, and "[label], [name]" to screen readers and voice control. */
+/**
+ * A button of an instrument's row: [label] as shown, and "[label], [name]" to screen readers and voice control.
+ * Where it can't be used (Move up on the first instrument, Remove on the only one), it's left out rather than
+ * dimmed, so every label shown is one that works and reads clearly; its space is kept, so the rows' buttons line up.
+ */
 @Composable
 private fun RowButton(
     label: String,
@@ -176,7 +182,11 @@ private fun RowButton(
     TextButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.semantics { contentDescription = "$label, $name" },
+        modifier = if (enabled) {
+            modifier.semantics { contentDescription = "$label, $name" }
+        } else {
+            modifier.alpha(0f).clearAndSetSemantics {}
+        },
     ) { Text(label) }
 }
 

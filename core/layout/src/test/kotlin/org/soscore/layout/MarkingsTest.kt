@@ -154,12 +154,12 @@ class MarkingsTest {
         assertEquals(
             listOf(
                 "forte, beat 1, measure 1",
-                "C 5, quarter note, measure 1",
+                "C 5, quarter note, beat 1, measure 1",
                 "text, cresc., after beat 1, measure 1",
-                "D 5, quarter note, measure 1",
+                "D 5, quarter note, beat 2, measure 1",
                 "piano, beat 3, measure 1",
-                "E 5, quarter note, measure 1",
-                "F 5, quarter note, measure 1",
+                "E 5, quarter note, beat 3, measure 1",
+                "F 5, quarter note, beat 4, measure 1",
             ),
             read,
         )

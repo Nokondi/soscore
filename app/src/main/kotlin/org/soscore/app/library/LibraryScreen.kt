@@ -57,10 +57,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The Library, soscore's home screen: New score and Open file, and the scores opened or saved lately, most recent
- * first, each with a picture of its first line, its name and when it was last opened, in words. A recent file that
- * can't be opened any more ([missing], with why) is offered for taking off the list. `Ctrl+N` and `Ctrl+O` work
- * here as in the editor.
+ * The Library, soscore's home screen: New score and Open file (in the top bar, or in the middle while the list is
+ * empty), and the scores opened or saved lately, most recent first, each with a picture of its first line, its name
+ * and when it was last opened, in words. A recent file that can't be opened any more ([missing], with why) is offered
+ * for taking off the list. `Ctrl+N` and `Ctrl+O` work here as in the editor.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,9 +84,12 @@ fun LibraryScreen(
         topBar = {
             TopAppBar(
                 title = { Text("soscore", Modifier.semantics { heading() }) },
+                // With no recent scores, the buttons are in the middle of the screen instead, so they're there once.
                 actions = {
-                    TextButton(onClick = actions.newScore) { Text("New score") }
-                    TextButton(onClick = actions.openFile) { Text("Open…") }
+                    if (recent.isNotEmpty()) {
+                        TextButton(onClick = actions.newScore) { Text("New score") }
+                        TextButton(onClick = actions.openFile) { Text("Open…") }
+                    }
                 },
             )
         },

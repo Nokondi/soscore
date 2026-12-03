@@ -103,7 +103,7 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
         current = snapshot
     }
 
-    /** "[what]. F sharp 4, quarter note, measure 3": what happened, then what's selected now. */
+    /** "[what]. F sharp 4, quarter note, beat 2, measure 3": what happened, then what's selected now. */
     private fun sentence(what: String): String =
         current.selection.firstOrNull()?.let { "$what. ${describe(it)}" } ?: "$what."
 

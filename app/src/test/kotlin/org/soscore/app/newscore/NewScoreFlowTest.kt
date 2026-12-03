@@ -1,9 +1,12 @@
 package org.soscore.app.newscore
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -59,11 +62,17 @@ class NewScoreFlowTest {
         openForm()
         type("Title", "Duet")
         type("Composer", "A. Composer")
+        // An only instrument can't be moved or removed, so its buttons aren't offered (nor shown dimmed).
+        compose.onAllNodes(hasContentDescription("Piano", substring = true) and hasClickAction()).assertCountEquals(0)
         compose.onNodeWithText("Add instrument").performClick()
         compose.onNodeWithContentDescription("Violin, treble clef").performClick()
         shows("Instruments, from the top: Piano and Violin.")
         compose.onNodeWithContentDescription("Move up, Violin").performClick()
         shows("Instruments, from the top: Violin and Piano.")
+        // Each of the two now offers what it can do: Violin, at the top, can't move up; Piano can't move down.
+        compose.onAllNodesWithContentDescription("Move up, Violin").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("Move down, Piano").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Remove, Piano").assertExists()
         compose.onNode(hasContentDescription("Key signature, C major or A", substring = true)).performClick()
         compose.onNodeWithText("D major or B minor: 2 sharps").performClick()
         compose.onNodeWithContentDescription("Time signature, 4 over 4").performClick()

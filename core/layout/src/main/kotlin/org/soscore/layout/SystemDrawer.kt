@@ -91,7 +91,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val hits = mutableListOf<HitTarget>()
         drawn.forEachIndexed { s, d ->
             d.items.mapTo(items) { it.movedDown(tops[s]) }
-            d.hits.mapTo(hits) { it.movedDown(tops[s]) }
+            d.hits.mapTo(hits) { labelToNextStaff(it, s, tops).movedDown(tops[s]) }
         }
         val lines = StaffDrawer(0f)
         connect(lines, tops, left, measures, sys.firstLine)
@@ -105,6 +105,16 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             }
         }
         return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots), outline)
+    }
+
+    /**
+     * A part's name is drawn between its staves, so the label of each of its staves but the last reaches down to
+     * the next one: the name, as shown, is inside a label, which reads it in full ("Piano, upper staff").
+     */
+    private fun labelToNextStaff(hit: HitTarget, s: Int, tops: List<Float>): HitTarget {
+        val samePart = plan.staves.getOrNull(s + 1)?.partIndex == plan.staves[s].partIndex
+        if (hit.ref !is ElementRef.StaffRef || !samePart) return hit
+        return hit.copy(bounds = hit.bounds.copy(bottom = tops[s + 1] - tops[s]))
     }
 
     /** The label starting staff [s]'s run on this line: a tap target over its part name, read as a heading. */

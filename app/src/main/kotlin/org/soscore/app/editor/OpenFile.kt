@@ -50,15 +50,7 @@ fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
         // Kept, so the file can be saved back to, and reopened after the app is closed. A provider that gives no
         // lasting write permission may still take a save now; if not, saving offers to save a copy instead.
         DocumentFile.keepPermission(resolver, uri)
-        onOpen(
-            object : PickedFile {
-                override fun name() = displayName(resolver, uri)
-
-                override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
-
-                override fun writable() = DocumentFile.opened(resolver, uri)
-            },
-        )
+        onOpen(DocumentPick(resolver, uri))
     }
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
 }
@@ -118,14 +110,11 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
     )
 }
 
-/** Asks before starting a new score, as the edits to this one would be lost: they can't be saved yet. */
-@Composable
-internal fun ConfirmNewDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Start a new score?") },
-        text = { Text("The changes to this score haven't been saved, and will be lost.") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Start a new score") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Keep this score") } },
-    )
+/** The document [uri], picked to open: read, and saved back to, through its provider. */
+internal class DocumentPick(private val resolver: ContentResolver, private val uri: Uri) : PickedFile {
+    override fun name() = displayName(resolver, uri)
+
+    override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+
+    override fun writable() = DocumentFile.opened(resolver, uri)
 }

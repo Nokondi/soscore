@@ -17,6 +17,9 @@ interface ScoreFile {
     /** Whether the file is compressed MusicXML (`.mxl`) rather than plain. */
     val compressed: Boolean
 
+    /** Where the file is, to find it again after the app is closed, or null if it can't be found again. */
+    fun uri(): String? = null
+
     /**
      * Replaces the file's contents with [bytes]. Throws [IOException] if the provider can't write it, or can't
      * replace a file's contents (some cloud providers can only make new ones).

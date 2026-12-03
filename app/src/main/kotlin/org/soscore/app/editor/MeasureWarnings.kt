@@ -115,7 +115,10 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
     if (state.measureList) {
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }
-    if (state.confirmNew) ConfirmNewDialog(notices.confirmNew, notices.cancelNew)
+    state.askSave?.let { leaving ->
+        val name = state.fileName ?: EditorViewModel.UNTITLED
+        SaveChangesDialog(name, leaving, notices.saveThenLeave, notices.leaveWithoutSaving, notices.stay)
+    }
     SaveAsPicker(state.saveAs, notices.saveTo, notices.cancelSave)
     if (state.confirmOverwrite) {
         ConfirmOverwriteDialog(state.fileName ?: "the file", notices.saveCopy, notices.saveOver, notices.cancelSave)
@@ -133,8 +136,9 @@ internal class NoticeActions(
     val hideMeasures: () -> Unit,
     val hideMeasureNotice: () -> Unit,
     val selectProblem: (MeasureProblem) -> Unit,
-    val confirmNew: () -> Unit = {},
-    val cancelNew: () -> Unit = {},
+    val saveThenLeave: () -> Unit = {},
+    val leaveWithoutSaving: () -> Unit = {},
+    val stay: () -> Unit = {},
     val saveCopy: () -> Unit = {},
     val saveOver: () -> Unit = {},
     val cancelSave: () -> Unit = {},
@@ -151,8 +155,9 @@ internal class NoticeActions(
             n::hideMeasures,
             n::hideMeasureNotice,
             n::selectProblem,
-            { viewModel.documents.newScore(confirmed = true) },
-            viewModel.documents::cancelNew,
+            viewModel.documents::saveThenLeave,
+            viewModel.documents::leaveWithoutSaving,
+            viewModel.documents::stay,
             { viewModel.saving.saveAs() },
             viewModel.saving::saveOver,
             viewModel.saving::cancelSaveAs,

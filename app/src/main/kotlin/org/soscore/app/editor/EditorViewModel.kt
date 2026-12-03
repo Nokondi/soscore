@@ -3,12 +3,15 @@ package org.soscore.app.editor
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.soscore.app.files.DocumentStore
 import org.soscore.app.files.OpenResult
 import org.soscore.app.files.PickedFile
 import org.soscore.app.files.SaveResult
@@ -94,8 +97,10 @@ data class EditorUiState(
     val measureList: Boolean = false,
     /** Whether the inspector is shown, or null until it's shown or hidden: then it's shown in wide windows. */
     val inspector: Boolean? = null,
-    /** Whether to ask before starting a new score, as this one has edits that would be lost. */
-    val confirmNew: Boolean = false,
+    /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
+    val askSave: Leaving? = null,
+    /** What to carry on with now that the changes are saved or let go: for the screen to do, then forget. */
+    val proceed: Leaving? = null,
     /** Whether the score has changes since it was last saved, opened or started. */
     val unsaved: Boolean = false,
     /** Whether the score is being saved. */
@@ -267,6 +272,7 @@ class EditorViewModel : ViewModel() {
                 )
             }
             timing.total("shown")
+            drafts.changed()
         }
     }
 
@@ -342,6 +348,19 @@ class EditorViewModel : ViewModel() {
             dropsContent = opened.warnings.isNotEmpty()
         }
 
+        /** Notes whether the file has content soscore can't show, as a recovered draft's file had. */
+        internal fun dropsContent(drops: Boolean) {
+            dropsContent = drops
+        }
+
+        /** The score's file, as kept between runs, by [name]: the one shown, unless the score's just been opened. */
+        internal fun document(name: String = _state.value.fileName ?: UNTITLED) = DocumentStore.Document(
+            file?.uri(),
+            name,
+            file?.compressed == true,
+            dropsContent,
+        )
+
         /**
          * Saves the score to its file; asks where, first, for a new score, and first asks before saving over a file
          * whose content soscore can't all show.
@@ -376,7 +395,10 @@ class EditorViewModel : ViewModel() {
         }
 
         /** The picker was closed without choosing a file. */
-        fun cancelSaveAs() = _state.update { it.copy(saveAs = null, confirmOverwrite = false, status = "Not saved") }
+        fun cancelSaveAs() {
+            documents.notSaved()
+            _state.update { it.copy(saveAs = null, confirmOverwrite = false, status = "Not saved") }
+        }
 
         private fun write(target: ScoreFile, becomesTheFile: Boolean) {
             val session = session
@@ -409,9 +431,15 @@ class EditorViewModel : ViewModel() {
                     status = if (becomesTheFile) "Saved ${result.name}" else "Exported ${result.name}",
                 )
             }
+            if (becomesTheFile) {
+                drafts.changed()
+                drafts.remember(document())
+                documents.saved()
+            }
         }
 
         private fun failed(result: SaveResult.Failed, wasTheFile: Boolean) {
+            documents.notSaved()
             _state.update { it.copy(saving = false, status = "Couldn't save ${result.name}. ${result.message}") }
             // A provider that can't replace a file's contents can still take a new one.
             if (wasTheFile) saveAs()
@@ -419,26 +447,169 @@ class EditorViewModel : ViewModel() {
     }
 
     inner class Documents {
-        /** Starts a new score, asking first if this one has edits that would be lost: see [NewScores.piano]. */
-        fun newScore(confirmed: Boolean = false) {
-            if (!confirmed && _state.value.unsaved) {
-                _state.update { it.copy(confirmNew = true) }
-                return
-            }
+        /** What to carry on with once a save asked for by "Save changes?" has worked. */
+        private var afterSave: Leaving? = null
+
+        /**
+         * Carries on with [leaving]: a new score, opening a file, or closing; first asking whether to save, if there
+         * are unsaved changes.
+         */
+        fun leave(leaving: Leaving) {
+            if (_state.value.unsaved) _state.update { it.copy(askSave = leaving) } else carryOn(leaving)
+        }
+
+        /** Saves, then carries on, once the save has worked (after asking where, for a new score). */
+        fun saveThenLeave() {
+            afterSave = _state.value.askSave
+            _state.update { it.copy(askSave = null) }
+            saving.save()
+        }
+
+        /** Lets the changes go, and carries on. */
+        fun leaveWithoutSaving() {
+            val leaving = _state.value.askSave ?: return
+            _state.update { it.copy(askSave = null) }
+            drafts.clear()
+            carryOn(leaving)
+        }
+
+        /** Stays with the score, as it is. */
+        fun stay() = _state.update { it.copy(askSave = null) }
+
+        /** The save asked for has worked: carries on with what was asked, if anything. */
+        internal fun saved() {
+            afterSave?.let(::carryOn)
+            afterSave = null
+        }
+
+        /** The save asked for didn't happen: stays. */
+        internal fun notSaved() {
+            afterSave = null
+        }
+
+        /** The screen has done what [EditorUiState.proceed] asked. */
+        fun proceeded() = _state.update { it.copy(proceed = null) }
+
+        private fun carryOn(leaving: Leaving) = when (leaving) {
+            Leaving.NEW -> startNew()
+            else -> _state.update { it.copy(proceed = leaving) }
+        }
+
+        /** Starts a new piano score: see [NewScores.piano]. */
+        fun newScore() = leave(Leaving.NEW)
+
+        private fun startNew() {
             val score = NewScores.piano()
             show(
                 OpenResult.Opened(UNTITLED, score, layouter.layout(score), emptyList()),
                 "New piano score, ${NewScores.MEASURES} empty measures. Press Control E for Add mode to enter notes.",
             )
         }
-
-        /** Keeps the score shown, rather than starting a new one. */
-        fun cancelNew() = _state.update { it.copy(confirmNew = false) }
     }
 
-    private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened)) {
+    /** Drafts of unsaved changes, kept in the app's storage, and reopening what was open when the app closed. */
+    val drafts = Drafts()
+
+    inner class Drafts {
+        private var store: DocumentStore? = null
+        private val saver = ScoreSaver()
+        private var waiting: Job? = null
+
+        /**
+         * Starts keeping drafts in [store], once. Recovers a draft left from last time, or reopens the file that was
+         * open, through [reopen], which finds a file again from where it was.
+         */
+        fun attach(store: DocumentStore, reopen: (String) -> PickedFile) {
+            if (this.store != null) return
+            this.store = store
+            viewModelScope.launch { recover(store, reopen) }
+        }
+
+        /** After an edit: keeps a draft a few seconds later, if the score has unsaved changes, or forgets it. */
+        internal fun changed() {
+            waiting?.cancel()
+            if (!_state.value.unsaved) {
+                clear()
+                return
+            }
+            waiting = viewModelScope.launch {
+                delay(DRAFT_DELAY_MS)
+                keep()
+            }
+        }
+
+        /** Keeps a draft now, if there are unsaved changes: when the app goes into the background, say. */
+        fun keepNow() {
+            waiting?.cancel()
+            viewModelScope.launch { keep() }
+        }
+
+        private suspend fun keep() {
+            val store = store ?: return
+            if (!_state.value.unsaved) return
+            val session = session
+            val score = withContext(editor) { session.score }
+            val document = saving.document()
+            withContext(Dispatchers.IO) {
+                runCatching { store.saveDraft(saver.bytes(score, compressed = false), document) }
+            }
+        }
+
+        /** Forgets the draft: the changes were saved or let go. */
+        internal fun clear() {
+            waiting?.cancel()
+            val store = store ?: return
+            viewModelScope.launch(Dispatchers.IO) { store.clearDraft() }
+        }
+
+        /** Remembers the file now open, to reopen next time. */
+        internal fun remember(document: DocumentStore.Document?) {
+            val store = store ?: return
+            viewModelScope.launch(Dispatchers.IO) { runCatching { store.rememberDocument(document) } }
+        }
+
+        private suspend fun recover(store: DocumentStore, reopen: (String) -> PickedFile) {
+            if (!recoverDraft(store, reopen)) reopenLast(store, reopen)
+        }
+
+        /** Shows the draft left from last time, unsaved, if there's one that can be read; returns whether it did. */
+        private suspend fun recoverDraft(store: DocumentStore, reopen: (String) -> PickedFile): Boolean {
+            val draft = withContext(Dispatchers.IO) { store.draft() } ?: return false
+            val doc = draft.document
+            val opened = withContext(Dispatchers.IO) { opener.open(doc.name) { draft.bytes.inputStream() } }
+            if (opened !is OpenResult.Opened) return false
+            val file = doc.uri?.let { runCatching { reopen(it).writable() }.getOrNull() }
+            val status = "Recovered unsaved changes to ${doc.name}, from when soscore last closed."
+            show(opened.copy(file = file), status, keepDraft = true)
+            saving.dropsContent(doc.dropsContent)
+            val session = session
+            withContext(editor) { session.markUnsaved() }
+            _state.update { it.copy(unsaved = true) }
+            return true
+        }
+
+        /** Reopens the file that was open last time, if one was, or says why it can't. */
+        private suspend fun reopenLast(store: DocumentStore, reopen: (String) -> PickedFile) {
+            val last = withContext(Dispatchers.IO) { store.lastDocument() }
+            val uri = last?.uri ?: return
+            when (val opened = withContext(Dispatchers.IO) { opener.open(reopen(uri)) }) {
+                is OpenResult.Opened -> show(opened, "Reopened ${opened.name}.")
+
+                is OpenResult.Failed -> {
+                    remember(null)
+                    _state.update {
+                        it.copy(status = "Couldn't reopen ${last.name}. It may have been moved or deleted.")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened), keepDraft: Boolean = false) {
         session = EditSession(opened.score)
         saving.opened(opened)
+        if (!keepDraft) drafts.clear()
+        drafts.remember(saving.document(opened.name).takeIf { opened.file != null })
         describer = session.describer
         update {
             it.copy(
@@ -446,7 +617,7 @@ class EditorViewModel : ViewModel() {
                 layout = opened.layout,
                 selection = emptySet(),
                 status = status,
-                confirmNew = false,
+                askSave = null,
                 unsaved = false,
                 saveAs = null,
                 confirmOverwrite = false,
@@ -738,6 +909,9 @@ class EditorViewModel : ViewModel() {
     }
 
     companion object {
+        /** How long after an edit a draft is kept, in milliseconds: soon, but not after every keystroke. */
+        private const val DRAFT_DELAY_MS = 3000L
+
         /** The name a score is saved as: its file's name, or its title, with [compressed]'s extension. */
         internal fun suggestedName(state: EditorUiState, compressed: Boolean): String {
             val base = state.fileName?.takeIf { it != UNTITLED }?.substringBeforeLast('.')
@@ -780,3 +954,6 @@ private const val NOT_ALL_SHOWN = "Some of it can't be shown yet: see the notice
 
 /** A wish to save the score as a new file, named [name] to start with: compressed MusicXML if [compressed]. */
 data class SaveAsRequest(val name: String, val compressed: Boolean)
+
+/** What the user wants to do that leaves the score: start a new one, open a file, or close soscore. */
+enum class Leaving { NEW, OPEN, CLOSE }

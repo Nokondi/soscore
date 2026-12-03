@@ -24,6 +24,8 @@ internal class DocumentFile(
 ) : ScoreFile {
     override fun name(): String = displayName(resolver, uri)
 
+    override fun uri(): String = uri.toString()
+
     override fun write(bytes: ByteArray) {
         // Providers say they can't replace a file's contents in several ways: each is the same to the caller.
         val out = try {

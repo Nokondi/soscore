@@ -65,15 +65,14 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
-    val openFile = rememberOpenFile(viewModel::open)
     // Shown in wide windows until it's hidden, and hidden in narrow ones until it's shown.
     val inspectorShown = state.inspector ?: (LocalConfiguration.current.screenWidthDp >= WIDE_DP)
     val notices = remember(viewModel) { NoticeActions.of(viewModel) }
 
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
     val layout by rememberUpdatedState(state.layout)
-    val topBarActions = remember(viewModel, viewState, openFile) {
-        TopBarActions.of(viewModel, viewState, openFile) { layout }
+    val topBarActions = remember(viewModel, viewState) {
+        TopBarActions.of(viewModel, viewState) { layout }
     }
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
@@ -87,7 +86,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             .onPreviewKeyEvent { event ->
                 inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
                     fileKey(event, topBarActions.file) ||
-                    handleScreenKey(event, state, viewModel, openFile)
+                    handleScreenKey(event, state, viewModel)
             }
             // After the focused control: a text field keeps its own undo and clipboard keys.
             .onKeyEvent { event -> handleEditingKey(event, viewModel) },
@@ -128,6 +127,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         }
     }
     EditorDialogs(state, notices, viewModel.signs)
+    DocumentEffects(state.unsaved, state.proceed, viewModel::open) { pick -> documentActions(viewModel, pick) }
 }
 
 private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."
@@ -152,24 +152,23 @@ private class TopBarActions(
 ) {
     companion object {
         /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
-        fun of(viewModel: EditorViewModel, viewState: ScoreViewState, open: () -> Unit, layout: () -> ScoreLayout) =
-            TopBarActions(
-                file = FileActions(
-                    newScore = { viewModel.documents.newScore() },
-                    open = open,
-                    save = viewModel.saving::save,
-                    saveAs = { viewModel.saving.saveAs() },
-                    export = { viewModel.saving.saveAs(compressed = true) },
-                ),
-                undo = viewModel.editing::undo,
-                redo = viewModel.editing::redo,
-                setMode = viewModel::setMode,
-                shortcuts = viewModel.notices::showShortcuts,
-                zoomIn = viewState::zoomIn,
-                zoomOut = viewState::zoomOut,
-                fitWidth = { viewState.fitWidth(layout()) },
-                inspector = viewModel.notices::toggleInspector,
-            )
+        fun of(viewModel: EditorViewModel, viewState: ScoreViewState, layout: () -> ScoreLayout) = TopBarActions(
+            file = FileActions(
+                newScore = { viewModel.documents.newScore() },
+                open = { viewModel.documents.leave(Leaving.OPEN) },
+                save = viewModel.saving::save,
+                saveAs = { viewModel.saving.saveAs() },
+                export = { viewModel.saving.saveAs(compressed = true) },
+            ),
+            undo = viewModel.editing::undo,
+            redo = viewModel.editing::redo,
+            setMode = viewModel::setMode,
+            shortcuts = viewModel.notices::showShortcuts,
+            zoomIn = viewState::zoomIn,
+            zoomOut = viewState::zoomOut,
+            fitWidth = { viewState.fitWidth(layout()) },
+            inspector = viewModel.notices::toggleInspector,
+        )
     }
 }
 
@@ -239,18 +238,17 @@ private fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: 
  * Screen-wide shortcuts, wherever focus is: Control E switches mode, Control Z and Y undo and redo, Control O
  * opens a file, and Control slash lists the shortcuts.
  */
-private fun handleScreenKey(
-    event: KeyEvent,
-    state: EditorUiState,
-    viewModel: EditorViewModel,
-    openFile: () -> Unit,
-): Boolean {
+private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
     if (openSignPanel(event, viewModel)) return true
     when {
         event.key == Key.E -> viewModel.toggleMode()
-        event.key == Key.O && !state.opening -> openFile()
+
+        // Opening asks first whether to save unsaved changes; the picker shows once they're saved or let go.
+        event.key == Key.O && !state.opening -> viewModel.documents.leave(Leaving.OPEN)
+
         event.key == Key.Slash -> viewModel.notices.showShortcuts()
+
         else -> return false
     }
     return true

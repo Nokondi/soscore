@@ -1,0 +1,163 @@
+package org.soscore.playback
+
+import org.soscore.model.Barline
+import org.soscore.model.DirectionContent
+import org.soscore.model.Event
+import org.soscore.model.NoteEvent
+import org.soscore.model.Part
+import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.TimeSignature
+
+/**
+ * Makes a [Timeline] of a score: what it sounds like, played.
+ *
+ * - **Order:** the measures in turn, each end repeat going back once to the last start repeat, or, if there's none
+ *   since the last repeat ended, to just after it (or the start). The first part's measures say where repeats are.
+ * - **Lengths:** a measure lasts its time signature, or longer if a staff holds more; a pickup, what it holds. Every
+ *   part's measure starts together, as they're drawn.
+ * - **Notes:** each note of each event, in time on its staff; a full-measure rest is silent for the whole measure.
+ *   A note tied to the next note of the same pitch sounds as one note with it; a tie to nothing is let go.
+ * - **Dynamics:** how hard a part's notes are played, from its latest dynamic mark ([Dynamics]); mf before any.
+ * - **Tempo:** from tempo marks in any part ([Tempos]); quarter = 120 until the first.
+ */
+object Timelines {
+    fun of(score: Score): Timeline {
+        val structure = score.parts.firstOrNull()?.measures.orEmpty()
+        val lengths = lengths(score)
+        val played = mutableListOf<PlayedMeasure>()
+        var at = 0
+        for (index in order(score)) {
+            played += PlayedMeasure(index, at, lengths[index])
+            at += lengths[index]
+        }
+        if (structure.isEmpty()) return Timeline(emptyList(), listOf(TempoChange(0, Tempos.DEFAULT)), emptyList())
+        val notes = score.parts.flatMapIndexed { p, part -> notes(p, part, played, Dynamics.of(part, played)) }
+        return Timeline(
+            notes.sortedWith(
+                compareBy({
+                    it.start
+                }, { it.part }, { it.pitch }),
+            ),
+            Tempos.of(score, played),
+            played,
+        )
+    }
+
+    /** The order measures are played in, by index: repeats taken once. */
+    internal fun order(score: Score): List<Int> {
+        val measures = score.parts.firstOrNull()?.measures.orEmpty()
+        val order = mutableListOf<Int>()
+        val repeated = mutableSetOf<Int>()
+        var back = 0
+        var i = 0
+        while (i < measures.size) {
+            if (measures[i].startRepeat) back = i
+            order += i
+            if (measures[i].endBarline == Barline.REPEAT_END) {
+                if (repeated.add(i)) {
+                    i = back
+                    continue
+                }
+                // Repeated: a later end repeat with no start repeat goes back to here.
+                back = i + 1
+            }
+            i++
+        }
+        return order
+    }
+
+    /** Each measure's length, by index: its time signature's, or more if a staff of any part holds more. */
+    private fun lengths(score: Score): List<Int> {
+        val count = score.parts.maxOfOrNull { it.measures.size } ?: 0
+        var time = TimeSignature.FOUR_FOUR
+        return (0 until count).map { i ->
+            score.parts.firstOrNull()?.measures?.getOrNull(i)?.time?.let { time = it }
+            val held = score.parts.maxOf { part ->
+                part.measures.getOrNull(i)?.staves?.maxOf { staff ->
+                    staff.events.sumOf { if (it is RestEvent && it.fullMeasure) 0 else it.duration.ticks }
+                } ?: 0
+            }
+            val pickup = score.parts.firstOrNull()?.measures?.getOrNull(i)?.pickup == true
+            if (pickup && held > 0) held else maxOf(time.measureTicks, held)
+        }
+    }
+
+    /** Part [p]'s notes, as [played], ties joined, each as hard as [dynamics] says at its start. */
+    private fun notes(p: Int, part: Part, played: List<PlayedMeasure>, dynamics: Dynamics): List<TimedNote> {
+        val out = mutableListOf<TimedNote>()
+        for (staff in 0 until part.staves) {
+            val line = StaffNotes(p, staff, dynamics, out)
+            for (measure in played) {
+                var at = measure.start
+                for (event in part.measures.getOrNull(measure.index)?.staves?.getOrNull(staff)?.events.orEmpty()) {
+                    at += line.play(event, at)
+                }
+            }
+        }
+        return out
+    }
+}
+
+/** The notes of staff [staff] of part [part], played event by event into [out], ties joined. */
+private class StaffNotes(
+    private val part: Int,
+    private val staff: Int,
+    private val dynamics: Dynamics,
+    private val out: MutableList<TimedNote>,
+) {
+    /** Notes tied on into what comes next: by pitch, their place in [out]. */
+    private val tied = mutableMapOf<Int, Int>()
+
+    /**
+     * Plays [event] at [at]; returns how long it lasts, in ticks: none for a full-measure rest, which fills its
+     * measure.
+     */
+    fun play(event: Event, at: Int): Int {
+        if (event is RestEvent && event.fullMeasure) {
+            tied.clear()
+            return 0
+        }
+        val length = event.duration.ticks
+        val sounding = (event as? NoteEvent)?.notes.orEmpty()
+        // A tie to a pitch that doesn't come next is let go.
+        tied.keys.retainAll(sounding.map { it.pitch.midi }.toSet())
+        for (note in sounding) {
+            val pitch = note.pitch.midi
+            val held = tied[pitch]?.takeIf { out[it].start + out[it].length == at }
+            val index = if (held != null) {
+                out[held] = out[held].copy(length = out[held].length + length)
+                held
+            } else {
+                out += TimedNote(part, staff, pitch, at, length, dynamics.at(at))
+                out.lastIndex
+            }
+            if (note.tiedToNext) tied[pitch] = index else tied.remove(pitch)
+        }
+        return length
+    }
+}
+
+/** How hard a part's notes are played: from its dynamic marks, in the order they're played. */
+internal class Dynamics(private val marks: List<Pair<Int, Int>>) {
+    /** The velocity at [tick]: the latest mark's, or mf's before any. */
+    fun at(tick: Int): Int = marks.lastOrNull { it.first <= tick }?.second ?: MF
+
+    companion object {
+        /** MIDI velocities for pp, p, mp, mf, f and ff. */
+        val VELOCITIES = listOf(33, 49, 64, 80, 96, 112)
+        private val MF = VELOCITIES[3]
+
+        /** [part]'s dynamic marks, by when they're reached in [played]. */
+        fun of(part: Part, played: List<PlayedMeasure>): Dynamics = Dynamics(
+            played.flatMap { measure ->
+                part.measures.getOrNull(measure.index)?.directions.orEmpty().mapNotNull { d ->
+                    (d.content as? DirectionContent.Dynamic)?.let {
+                        measure.start + d.offset to
+                            VELOCITIES[it.mark.ordinal]
+                    }
+                }
+            }.sortedBy { it.first },
+        )
+    }
+}

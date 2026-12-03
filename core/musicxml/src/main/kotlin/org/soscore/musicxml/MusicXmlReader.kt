@@ -3,6 +3,7 @@ package org.soscore.musicxml
 import java.io.IOException
 import java.io.InputStream
 import org.soscore.model.ElementId
+import org.soscore.model.Part
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
 import org.xmlpull.v1.XmlPullParser
@@ -86,7 +87,7 @@ class MusicXmlReader(
         }
         fun part(id: String) = parts.getOrPut(id) {
             val info = header.partInfo[id]
-            PartReader(countedId(), info?.name ?: "", info?.abbreviation ?: "", countedId, warnings)
+            PartReader(countedId(), info?.name ?: "", info?.abbreviation ?: "", countedId, warnings, info?.midiProgram)
         }
         while (XmlNode.nextChild(parser)) {
             when {
@@ -125,7 +126,8 @@ class MusicXmlReader(
 
     /** Everything before the parts: titles, creators and the list of parts. */
     private class Header {
-        class PartInfo(val name: String, val abbreviation: String)
+        /** A part's name, abbreviation, and General MIDI instrument (from 0), if it gives one. */
+        class PartInfo(val name: String, val abbreviation: String, val midiProgram: Int?)
 
         var workTitle: String? = null
         var movementTitle: String? = null
@@ -143,7 +145,15 @@ class MusicXmlReader(
 
                 "part-list" -> for (p in node.children("score-part")) {
                     val id = p.attr("id") ?: continue
-                    partInfo[id] = PartInfo(p.childWords("part-name") ?: "", p.childWords("part-abbreviation") ?: "")
+                    // MusicXML counts General MIDI instruments from 1. A part with several keeps the first.
+                    val program = p.children("midi-instrument").firstNotNullOfOrNull {
+                        it.childWords("midi-program")?.trim()?.toIntOrNull()?.minus(1)
+                    }?.takeIf { it in 0..Part.MAX_MIDI_PROGRAM }
+                    partInfo[id] = PartInfo(
+                        p.childWords("part-name") ?: "",
+                        p.childWords("part-abbreviation") ?: "",
+                        program,
+                    )
                 }
             }
         }

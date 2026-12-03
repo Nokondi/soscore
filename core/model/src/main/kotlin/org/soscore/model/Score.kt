@@ -179,7 +179,8 @@ enum class DynamicMark { PP, P, MP, MF, F, FF }
 
 /**
  * An instrument's line in the score. [staves] is 1 for most instruments and 2 for a piano grand staff;
- * every measure has that many staves.
+ * every measure has that many staves. [midiProgram] is the General MIDI instrument it's played with (0, a piano, to
+ * 127), or null to go by its name.
  */
 data class Part(
     val id: ElementId,
@@ -187,14 +188,19 @@ data class Part(
     val measures: List<Measure>,
     val abbreviation: String = "",
     val staves: Int = 1,
+    val midiProgram: Int? = null,
 ) {
     init {
         require(staves in 1..MAX_STAVES) { "a part has 1 or 2 staves, was $staves" }
+        require(midiProgram == null || midiProgram in 0..MAX_MIDI_PROGRAM) {
+            "midiProgram is 0 to 127, was $midiProgram"
+        }
         require(measures.all { it.staves.size == staves }) { "every measure needs $staves staves" }
     }
 
     companion object {
         const val MAX_STAVES = 2
+        const val MAX_MIDI_PROGRAM = 127
     }
 }
 

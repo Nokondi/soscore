@@ -189,6 +189,24 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `a part's MIDI instrument is written, counted from 1, and read back`() {
+        val violin = Part(
+            ElementId("p"),
+            "Violin",
+            listOf(Measure.singleStaff(ElementId("m"), listOf(measureRest()), Clef.TREBLE)),
+            midiProgram = 40,
+        )
+        val score = Score(ScoreMetadata(), listOf(violin))
+        val xml = score.toMusicXml()
+        assertTrue("<midi-program>41</midi-program>" in xml, xml)
+        assertTrue("""<score-instrument id="P1-I1">""" in xml, xml)
+        assertTrue("<instrument-name>Violin</instrument-name>" in xml, xml)
+        assertEquals(40, readMusicXml(xml).score.parts.single().midiProgram)
+        // A part without one is written without.
+        assertTrue("midi-instrument" !in everything().toMusicXml())
+    }
+
+    @Test
     fun `the first page's text is written as positioned credits`() {
         // Other apps lay out the first page from credits. Without them, MuseScore and Dorico each drop a title.
         val xml = everything().toMusicXml()

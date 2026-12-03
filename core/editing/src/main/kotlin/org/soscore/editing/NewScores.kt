@@ -101,6 +101,7 @@ object NewScores {
         },
         abbreviation = listOfNotNull(instrument.abbreviation, number?.toString()).joinToString(" "),
         staves = instrument.clefs.size,
+        midiProgram = instrument.midiProgram,
     )
 
     /** The parts' names for [instruments], from the top: an instrument listed more than once is numbered. */

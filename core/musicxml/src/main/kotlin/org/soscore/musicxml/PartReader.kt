@@ -34,6 +34,7 @@ internal class PartReader(
     private val abbreviation: String,
     val newId: () -> ElementId,
     private val warnings: WarningCollector,
+    private val midiProgram: Int? = null,
 ) {
     /** MusicXML `<divisions>`: duration units per quarter note. */
     var divisions = 1.0
@@ -112,7 +113,7 @@ internal class PartReader(
     }
 
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
-    fun build(): Part = StemReading.kept(Part(id, name, measures.toList(), abbreviation, staves))
+    fun build(): Part = StemReading.kept(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))
 
     companion object {
         /**

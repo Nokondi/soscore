@@ -51,22 +51,29 @@ internal class DocumentFile(
 
         /**
          * Keeps soscore's permission to read and, if the provider gave it, write [uri] after the app is closed, so
-         * the file can be saved back to and reopened. Returns whether it can be written.
+         * the file can be reopened and saved back to. Says which it kept: a file kept to read only can still be
+         * reopened and listed as recent, though saving it asks where.
          */
-        fun keepPermission(resolver: ContentResolver, uri: Uri): Boolean {
+        fun keepPermission(resolver: ContentResolver, uri: Uri): KeptPermission {
             val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
             val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             return try {
                 resolver.takePersistableUriPermission(uri, read or write)
-                true
+                KeptPermission(read = true, write = true)
             } catch (_: SecurityException) {
                 // Not every provider offers lasting or write permission; reading for now is still fine.
-                runCatching { resolver.takePersistableUriPermission(uri, read) }
-                false
+                val reads = runCatching { resolver.takePersistableUriPermission(uri, read) }.isSuccess
+                KeptPermission(read = reads, write = false)
             }
         }
     }
 }
+
+/**
+ * The permission soscore kept to a file after it closes: to [read] it, so it can be reopened, and to [write] it, so it
+ * can be saved back to.
+ */
+internal data class KeptPermission(val read: Boolean, val write: Boolean)
 
 /**
  * Shows the system's picker to choose where to save the score while [request] asks for it: a new MusicXML file, or

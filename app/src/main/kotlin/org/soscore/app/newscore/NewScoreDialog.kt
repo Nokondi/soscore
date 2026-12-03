@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -47,7 +48,8 @@ import org.soscore.editing.NewScore
  */
 @Composable
 fun NewScoreDialog(onCreate: (NewScore) -> Unit, onCancel: () -> Unit) {
-    val form = remember { NewScoreForm() }
+    // Kept when Android recreates the screen, as when the device is turned, so nothing filled in is lost.
+    val form = rememberSaveable(saver = NewScoreForm.Saver) { NewScoreForm() }
     val focus = remember { FormFocus() }
     val create = {
         form.result()?.let(onCreate) ?: form.error?.let { focus.of(it.field).requestFocus() }

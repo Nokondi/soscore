@@ -1,13 +1,17 @@
 package org.soscore.app.newscore
 
+import androidx.compose.runtime.saveable.SaverScope
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import org.junit.Test
 import org.soscore.editing.Instruments
 import org.soscore.model.Duration
+import org.soscore.model.KeyMode
+import org.soscore.model.KeySignature
 import org.soscore.model.NoteValue
 import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
 
 /** The New Score form's list of instruments, what it says, and what it checks before making a score. */
 class NewScoreFormTest {
@@ -86,5 +90,36 @@ class NewScoreFormTest {
         form.measures = " 12 "
         assertEquals(12, form.result()?.measures)
         assertNull(form.error)
+    }
+
+    @Test
+    fun `everything filled in, and what's wrong, is kept when the screen is recreated`() {
+        val form = NewScoreForm()
+        form.title = "Duet"
+        form.composer = "A. Composer"
+        form.add(Instruments.VIOLIN)
+        form.move(1, -1)
+        form.key = KeySignature(-3, KeyMode.MINOR)
+        form.time = TimeSignature(2, 2, TimeSymbol.CUT)
+        form.tempoText = "Andante"
+        form.speed = "72"
+        form.measures = "0"
+        assertNull(form.result())
+
+        val saved = assertNotNull(with(NewScoreForm.Saver) { SaverScope { true }.save(form) })
+        val back = assertNotNull(NewScoreForm.Saver.restore(saved))
+        assertEquals("Duet", back.title)
+        assertEquals("A. Composer", back.composer)
+        assertEquals(form.instruments.map { it.id to it.instrument }, back.instruments.map { it.id to it.instrument })
+        assertEquals(form.key, back.key)
+        assertEquals(form.time, back.time)
+        assertEquals("Andante", back.tempoText)
+        assertEquals("72", back.speed)
+        assertEquals("0", back.measures)
+        assertEquals(FormField.MEASURES, back.error?.field)
+        assertEquals(form.error?.reason, back.error?.reason)
+        // A new instrument still gets an id of its own.
+        back.add(Instruments.CELLO)
+        assertEquals(3, back.instruments.map { it.id }.distinct().size)
     }
 }

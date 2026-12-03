@@ -18,6 +18,13 @@ internal class ScoreNodesProbe(root: View) {
     /** Each node's id with the id of the node it says it's read after (null for the first). */
     fun links(): List<Pair<Int, Int?>> = view.nodes.ids().map { it to view.nodes.before(it) }
 
+    /** The last [count] nodes' descriptions, in reading order. */
+    fun lastDescriptions(count: Int): List<String> =
+        view.nodes.ids().takeLast(count).map { info(it).contentDescription.toString() }
+
+    /** How many nodes there are. */
+    fun count(): Int = view.nodes.ids().size
+
     /** The descriptions read, in reading order. */
     fun descriptions(): List<String> = all().map { it.second.contentDescription.toString() }
 

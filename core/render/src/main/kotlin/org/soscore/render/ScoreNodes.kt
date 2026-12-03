@@ -71,8 +71,9 @@ internal class NodeContent(
  * into view, more than TalkBack could keep up with while scrolling. Here a change of pages, selection or score
  * sends one event, and scrolling sends none but for the focused node's new place.
  *
- * Ids are stable while the layout stays the same: a symbol's comes from its page and its place on the page, so
- * accessibility focus stays on a symbol as the score scrolls.
+ * Ids are stable while the layout stays the same: a symbol's is its number through the score, so accessibility focus
+ * stays on a symbol as the score scrolls, and a page can hold any number of symbols, as the continuous view's one page
+ * holds the whole score's.
  */
 internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
     var content: NodeContent? = null
@@ -119,7 +120,7 @@ internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
         val tap = hitTest(c.layout, c.state, Offset(x, y), c.minTargetPx) ?: return INVALID_ID
         val hit = tap.hit?.takeIf { tap.pageIndex in c.pages } ?: return INVALID_ID
         val index = c.layout.pages[tap.pageIndex].hitTargets.indexOf(hit)
-        return if (index < 0) INVALID_ID else symbolId(tap.pageIndex, index)
+        return if (index < 0) INVALID_ID else c.layout.symbolId(tap.pageIndex, index)
     }
 
     override fun getVisibleVirtualViews(ids: MutableList<Int>) {
@@ -131,7 +132,7 @@ internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
         if (c.node(CURSOR) != null) ids += CURSOR
         if (c.node(RANGE) != null) ids += RANGE
         // A page's symbols are kept in reading order, a reminder clef or key where it's drawn, at its line's start.
-        for (p in c.pages) c.layout.pages[p].hitTargets.indices.mapTo(ids) { symbolId(p, it) }
+        for (p in c.pages) c.layout.pages[p].hitTargets.indices.mapTo(ids) { c.layout.symbolId(p, it) }
     }
 
     // ExploreByTouchHelper requires bounds in the parent, from which it works out the bounds on screen.
@@ -211,10 +212,8 @@ private const val CURSOR = 1
 private const val RANGE = 2
 private const val FIRST_SYMBOL = 16
 
-/** Room for each page's symbols' ids: far more than a page holds. */
-private const val PAGE_IDS = 1 shl 14
-
-private fun symbolId(page: Int, index: Int): Int = FIRST_SYMBOL + page * PAGE_IDS + index
+/** The id of symbol [index] on page [page]: after the cursor's and the range's, its number through the score. */
+private fun ScoreLayout.symbolId(page: Int, index: Int): Int = FIRST_SYMBOL + targetNumber(page, index)
 
 /** What node [id] says and does, or null if there's no such node now. */
 internal fun NodeContent.node(id: Int): ScoreNode? = when (id) {
@@ -248,9 +247,8 @@ private fun rangeNode(c: NodeContent, range: ElementRef.RangeRef): ScoreNode? {
 }
 
 private fun symbolNode(c: NodeContent, id: Int): ScoreNode? {
-    val page = (id - FIRST_SYMBOL) / PAGE_IDS
-    if (id < FIRST_SYMBOL || page !in c.pages) return null
-    val index = (id - FIRST_SYMBOL) % PAGE_IDS
+    val (page, index) = c.layout.targetAt(id - FIRST_SYMBOL) ?: return null
+    if (page !in c.pages) return null
     val target = c.layout.pages.getOrNull(page)?.hitTargets?.getOrNull(index) ?: return null
     val description = c.text.describe(target.ref)
     val b = target.bounds

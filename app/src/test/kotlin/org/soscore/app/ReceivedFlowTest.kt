@@ -21,11 +21,14 @@ import androidx.compose.ui.test.requestFocus
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.soscore.app.library.RecentFiles
 
 /**
  * Files other apps ask soscore to open: which intents carry one; a file opens in the editor, and one that can't be
@@ -64,6 +67,18 @@ class ReceivedFlowTest {
         assertNull(received)
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         shows("No recent scores yet")
+    }
+
+    @Test
+    fun `a file that can be found again but not saved back to is still listed as recent`() {
+        var received by mutableStateOf<Received?>(Received(song(), canSave = false, lasting = true))
+        compose.setContent { SoscoreApp(received = received, onReceive = { received = null }) }
+        shows("Song.musicxml: 1 part")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        shows("Recent scores")
+        compose.waitUntil(TIMEOUT) {
+            runBlocking { RecentFiles.of(compose.activity).all.first().any { it.name.endsWith("Song.musicxml") } }
+        }
     }
 
     @Test

@@ -44,6 +44,9 @@ private enum class Screen { LIBRARY, EDITOR }
  * back to the screen it was on, reopening the file that was open. A file another app asks it to open, [received],
  * opens in the editor; [onReceive] says it's been taken.
  */
+// The editor is given the app's own view model, the one that opens files, starts scores and recovers drafts, not one of
+// its own: the screen-level composables share it, rather than hoisting all its state.
+@Suppress("ViewModelForwarding", "ktlint:compose:vm-forwarding-check")
 @Composable
 fun SoscoreApp(
     modifier: Modifier = Modifier,
@@ -78,7 +81,7 @@ fun SoscoreApp(
         taken()
     }
     when (screen) {
-        Screen.EDITOR -> EditorScreen(modifier, onClose = { screen = Screen.LIBRARY })
+        Screen.EDITOR -> EditorScreen(modifier, viewModel, onClose = { screen = Screen.LIBRARY })
 
         Screen.LIBRARY -> {
             val recent by recents.all.collectAsState(initial = emptyList())

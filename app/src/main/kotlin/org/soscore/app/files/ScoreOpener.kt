@@ -22,6 +22,11 @@ sealed interface OpenResult {
         val problems: List<MeasureProblem> = emptyList(),
         /** Where saving writes the score back to, or null if it can't be written back, as for a new score. */
         val file: ScoreFile? = null,
+        /**
+         * Where the file is, to find it again after the app is closed, or null if it can't be: whether or not it can
+         * be written back to.
+         */
+        val source: String? = null,
     ) : OpenResult
 
     /** The file named [name] couldn't be opened, for the reason in [message], in plain words. */
@@ -41,6 +46,9 @@ interface PickedFile {
 
     /** The same file, to save back to, or null if it can't be written. */
     fun writable(): ScoreFile? = null
+
+    /** Where the file is, to find it again after the app is closed, or null if it can't be found again. */
+    fun uri(): String? = null
 }
 
 /**
@@ -61,7 +69,7 @@ class ScoreOpener(private val layouter: () -> ScoreLayouter = ScoreLayouter().le
             UNNAMED
         }
         val opened = open(name, file::open)
-        return if (opened is OpenResult.Opened) opened.copy(file = file.writable()) else opened
+        return if (opened is OpenResult.Opened) opened.copy(file = file.writable(), source = file.uri()) else opened
     }
 
     /** Reads the file named [name] from [input], which this closes. */

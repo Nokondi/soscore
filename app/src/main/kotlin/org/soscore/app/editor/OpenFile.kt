@@ -49,8 +49,8 @@ fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
         uri ?: return@rememberLauncherForActivityResult
         // Kept, so the file can be saved back to, and reopened after the app is closed. A provider that gives no
         // lasting write permission may still take a save now; if not, saving offers to save a copy instead.
-        DocumentFile.keepPermission(resolver, uri)
-        onOpen(DocumentPick(resolver, uri))
+        val kept = DocumentFile.keepPermission(resolver, uri)
+        onOpen(DocumentPick(resolver, uri, lasting = kept.read))
     }
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
 }
@@ -113,7 +113,8 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
 /**
  * The document [uri], picked to open: read, and saved back to, through its provider, if [canSave]. One another app
  * sent can't always be saved back to: an email's attachment, say; saving it asks where. Nor can it always be found
- * again once soscore closes ([lasting]); if not, it isn't reopened or listed as recent.
+ * again once soscore closes ([lasting]); if not, it isn't reopened or listed as recent. Whether it can be found again
+ * doesn't depend on whether it can be saved back to: one kept to read only is still reopened and listed.
  */
 internal class DocumentPick(
     private val resolver: ContentResolver,
@@ -126,4 +127,6 @@ internal class DocumentPick(
     override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 
     override fun writable() = if (canSave) DocumentFile.opened(resolver, uri, lasting) else null
+
+    override fun uri(): String? = uri.toString().takeIf { lasting }
 }

@@ -3,6 +3,8 @@ package org.soscore.app.newscore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import org.soscore.editing.Instrument
 import org.soscore.editing.Instruments
@@ -10,8 +12,10 @@ import org.soscore.editing.NewScore
 import org.soscore.editing.NewScores
 import org.soscore.layout.Descriptions
 import org.soscore.model.DirectionContent
+import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.TimeSignature
+import org.soscore.model.TimeSymbol
 
 /** One instrument in the form's list, with an [id] that stays with it as it's moved, so keyboard focus can too. */
 class FormInstrument(val id: Int, val instrument: Instrument)
@@ -27,7 +31,8 @@ class FormError(val field: FormField, val reason: String)
 
 /**
  * What's filled in on the New Score form, as it's filled in: a piano score in C major and 4/4 of 16 measures, with
- * no title or tempo, until it's changed. [result] gives the score it describes, or says what's wrong.
+ * no title or tempo, until it's changed. [result] gives the score it describes, or says what's wrong. [Saver] keeps
+ * it all when Android recreates the screen, as when the device is turned.
  */
 class NewScoreForm {
     var title by mutableStateOf("")
@@ -111,5 +116,52 @@ class NewScoreForm {
     companion object {
         /** The fastest speed that can be typed, as in the tempo dialog. */
         const val MAX_SPEED = 400
+
+        /**
+         * Keeps everything filled in, and what's wrong, as plain values Android can keep while it recreates the
+         * screen: the instruments by name, with their ids, so focus can follow them as before.
+         */
+        val Saver: Saver<NewScoreForm, Any> = listSaver(
+            save = { form ->
+                listOf(
+                    form.title,
+                    form.composer,
+                    ArrayList(form.instruments.map { it.id }),
+                    ArrayList(form.instruments.map { it.instrument.name }),
+                    form.nextId,
+                    form.key.fifths,
+                    form.key.mode.name,
+                    form.time.beats,
+                    form.time.beatType,
+                    form.time.symbol.name,
+                    form.tempoText,
+                    form.speed,
+                    form.measures,
+                    form.error?.field?.name,
+                    form.error?.reason,
+                )
+            },
+            restore = { saved -> restored(saved) },
+        )
+
+        @Suppress("UNCHECKED_CAST", "MagicNumber") // The saver's own list, read back in the order it was written.
+        private fun restored(saved: List<Any?>) = NewScoreForm().apply {
+            title = saved[0] as String
+            composer = saved[1] as String
+            val ids = saved[2] as List<Int>
+            val names = saved[3] as List<String>
+            instruments.clear()
+            ids.zip(names).forEach { (id, name) ->
+                Instruments.ALL.firstOrNull { it.name == name }?.let { instruments.add(FormInstrument(id, it)) }
+            }
+            if (instruments.isEmpty()) instruments.add(FormInstrument(0, Instruments.PIANO))
+            nextId = saved[4] as Int
+            key = KeySignature(saved[5] as Int, KeyMode.valueOf(saved[6] as String))
+            time = TimeSignature(saved[7] as Int, saved[8] as Int, TimeSymbol.valueOf(saved[9] as String))
+            tempoText = saved[10] as String
+            speed = saved[11] as String
+            measures = saved[12] as String
+            error = (saved[13] as String?)?.let { FormError(FormField.valueOf(it), saved[14] as String) }
+        }
     }
 }

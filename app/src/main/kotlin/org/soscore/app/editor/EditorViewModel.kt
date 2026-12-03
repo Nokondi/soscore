@@ -2,6 +2,7 @@ package org.soscore.app.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -395,9 +396,16 @@ class EditorViewModel : ViewModel() {
         /** Whether [file] has content soscore can't show, which saving over it would drop. */
         private var dropsContent = false
 
+        /**
+         * Where the score's file is, to find it again: the file saved to, or the file opened, if it can be found again
+         * but not written back to.
+         */
+        private var source: String? = null
+
         /** Starts over with what was just opened or started. */
         internal fun opened(opened: OpenResult.Opened) {
             file = opened.file
+            source = opened.source ?: opened.file?.uri()
             dropsContent = opened.warnings.isNotEmpty()
         }
 
@@ -408,7 +416,7 @@ class EditorViewModel : ViewModel() {
 
         /** The score's file, as kept between runs, by [name]: the one shown, unless the score's just been opened. */
         internal fun document(name: String = _state.value.fileName ?: UNTITLED) = DocumentStore.Document(
-            file?.uri(),
+            file?.uri() ?: source,
             name,
             file?.compressed == true,
             dropsContent,
@@ -475,6 +483,7 @@ class EditorViewModel : ViewModel() {
             if (becomesTheFile) {
                 if (target !== file) dropsContent = false
                 file = target
+                source = target.uri()
             }
             _state.update {
                 it.copy(
@@ -630,6 +639,15 @@ class EditorViewModel : ViewModel() {
         private val saver = ScoreSaver()
         private var waiting: Job? = null
 
+        /**
+         * Keeps the draft and the last file's record one change at a time, in the order asked: writes overlapping
+         * could otherwise finish out of order. A cancelled write still finishes its file work, so the next waits.
+         */
+        private val writer = Dispatchers.IO.limitedParallelism(1)
+
+        /** How many times the draft has been forgotten: a draft begun before then is of changes since dealt with. */
+        private val cleared = AtomicInteger()
+
         /** Done once drafts are attached and a draft left from last time is recovered, or found not to be there. */
         internal val attached = CompletableDeferred<Unit>()
 
@@ -700,10 +718,13 @@ class EditorViewModel : ViewModel() {
         private suspend fun keep() {
             val store = store ?: return
             if (!_state.value.unsaved) return
+            val since = cleared.get()
             val session = session
             val score = withContext(editor) { session.score }
             val document = saving.document()
-            withContext(Dispatchers.IO) {
+            withContext(writer) {
+                // Saved or let go meanwhile: this draft would bring back changes already dealt with.
+                if (cleared.get() != since) return@withContext
                 runCatching { store.saveDraft(saver.bytes(score, compressed = false), document) }
             }
         }
@@ -711,14 +732,15 @@ class EditorViewModel : ViewModel() {
         /** Forgets the draft: the changes were saved or let go. */
         internal fun clear() {
             waiting?.cancel()
+            cleared.incrementAndGet()
             val store = store ?: return
-            viewModelScope.launch(Dispatchers.IO) { store.clearDraft() }
+            viewModelScope.launch(writer) { runCatching { store.clearDraft() } }
         }
 
         /** Remembers the file now open, to reopen next time. */
         internal fun remember(document: DocumentStore.Document?) {
             val store = store ?: return
-            viewModelScope.launch(Dispatchers.IO) { runCatching { store.rememberDocument(document) } }
+            viewModelScope.launch(writer) { runCatching { store.rememberDocument(document) } }
         }
 
         /** Shows the draft left from last time, unsaved, if there's one that can be read; returns whether it did. */
@@ -729,7 +751,7 @@ class EditorViewModel : ViewModel() {
             if (opened !is OpenResult.Opened) return false
             val file = doc.uri?.let { runCatching { reopen(it).writable() }.getOrNull() }
             val status = "Recovered unsaved changes to ${doc.name}, from when soscore last closed."
-            show(opened.copy(file = file), status, keepDraft = true)
+            show(opened.copy(file = file, source = doc.uri), status, keepDraft = true)
             saving.dropsContent(doc.dropsContent)
             val session = session
             withContext(editor) { session.markUnsaved() }
@@ -758,7 +780,8 @@ class EditorViewModel : ViewModel() {
         session = EditSession(opened.score)
         saving.opened(opened)
         if (!keepDraft) drafts.clear()
-        val document = saving.document(opened.name).takeIf { opened.file != null }
+        // Remembered and listed if it can be found again, whether or not it can be saved back to.
+        val document = saving.document(opened.name).takeIf { it.uri != null }
         drafts.remember(document)
         document?.let { drafts.recordRecent(it, opened.score, opened.layout) }
         describer = session.describer

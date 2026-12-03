@@ -7,6 +7,7 @@ import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.KeySignature
+import org.soscore.model.LongScore
 import org.soscore.model.Measure
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
@@ -306,4 +307,21 @@ class ScoreDescriberTest {
         // The labels don't overlap, so a touch on either staff finds its own.
         assertTrue(upper.bottom <= lower.top)
     }
+
+    @Test
+    fun `every target is numbered through the score, page after page, and found again by its number`() {
+        val layout = ScoreLayouter().layout(LongScore.create(MANY_MEASURES))
+        assertTrue(layout.pages.size > 1)
+        val numbers = layout.pages.flatMapIndexed { p, page ->
+            page.hitTargets.indices.map { i ->
+                layout.targetNumber(p, i).also { assertEquals(p to i, layout.targetAt(it)) }
+            }
+        }
+        assertEquals(numbers.indices.toList(), numbers)
+        assertEquals(null, layout.targetAt(-1))
+        assertEquals(null, layout.targetAt(numbers.size))
+    }
 }
+
+/** Enough measures for several pages. */
+private const val MANY_MEASURES = 60

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.requestFocus
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -129,6 +130,22 @@ class DocumentFlowTest {
     }
 
     @Test
+    fun `a draft begun before the changes were saved or let go doesn't bring them back`() {
+        start()
+        newScoreWithANote()
+        // Kept, then forgotten at once, as when the app goes into the background just as the score is saved.
+        compose.runOnUiThread {
+            viewModel.drafts.keepNow()
+            viewModel.drafts.clear()
+        }
+        repeat(SETTLE_STEPS) {
+            compose.waitForIdle()
+            Thread.sleep(STEP_MS)
+        }
+        assertNull(store.draft())
+    }
+
+    @Test
     fun `a draft kept in the background is recovered the next time, unsaved`() {
         start()
         newScoreWithANote()
@@ -196,6 +213,9 @@ class DocumentFlowTest {
     private companion object {
         const val TIMEOUT = 10_000L
         const val STEP_MS = 50L
+
+        /** Long enough for a draft already begun to be written: a second. */
+        const val SETTLE_STEPS = 20
 
         val SONG = """
             <?xml version="1.0" encoding="UTF-8"?>

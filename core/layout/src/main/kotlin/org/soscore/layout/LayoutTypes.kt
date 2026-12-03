@@ -302,6 +302,32 @@ data class ScoreLayout(val pages: List<PageLayout>) {
     }
 
     /**
+     * Hit target [index] on page [page], numbered through the whole score, page after page, from 0: however many
+     * targets a page holds, as the continuous view's one page holds the whole score's.
+     */
+    fun targetNumber(page: Int, index: Int): Int = targetStarts[page] + index
+
+    /** The page and index on it of the hit target numbered [number] (see [targetNumber]), or null if there's none. */
+    fun targetAt(number: Int): Pair<Int, Int>? {
+        if (number < 0 || number >= targetStarts.last()) return null
+        // The last page starting at or before it: pages with no targets share their start with the next.
+        var low = 0
+        var high = pages.lastIndex
+        while (low < high) {
+            val middle = (low + high + 1) / 2
+            if (targetStarts[middle] <= number) low = middle else high = middle - 1
+        }
+        return low to number - targetStarts[low]
+    }
+
+    /** Where each page's targets start in [targetNumber]'s numbering, and, last, how many there are in all. */
+    private val targetStarts: IntArray by lazy {
+        IntArray(pages.size + 1).also { starts ->
+            pages.forEachIndexed { i, page -> starts[i + 1] = starts[i] + page.hitTargets.size }
+        }
+    }
+
+    /**
      * Whether hit target [index] on page [page] repeats an element drawn before it: a reminder clef or key at the
      * start of a later line, which refers back to the measure that set it.
      */

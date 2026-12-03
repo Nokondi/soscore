@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,8 +78,11 @@ internal fun WithPalette(
     val selected = remember(state.score, state.selection) { Edits.summary(state.score, state.selection) }
     val palette = PaletteState.of(state, selected)
     val across = LocalConfiguration.current.screenWidthDp < WIDE_DP
-    // Beside the score or below it: the same panel, keeping its state when the window changes width.
-    val panel = remember(inspector) { movableContentOf<Boolean> { beside -> inspector(beside) } }
+    // Beside the score or below it: the same panel, keeping its state when the window changes width. Made once, and
+    // showing whichever inspector is the latest: the editor makes a new one each time it's redrawn, and a new panel
+    // for each would throw away the inspector's focus, scroll position and text not yet entered.
+    val latest by rememberUpdatedState(inspector)
+    val panel = remember { movableContentOf<Boolean> { beside -> latest(beside) } }
     Column(modifier) {
         Row(Modifier.weight(1f)) {
             if (!across) Palette(palette, actions, across = false)

@@ -42,15 +42,15 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Takes the file [intent] asks soscore to open, if it asks for one, while the permission it came with holds, and
-     * keeps that permission if the app that sent it allows, so it can be reopened later. It can be saved back to if
-     * the app gave permission to write it, for now or for good.
+     * keeps that permission if the app that sent it allows, so it can be reopened later: to read it, if only that. It
+     * can be saved back to if the app gave permission to write it, for now or for good.
      */
     private fun receive(intent: Intent) {
         val uri = Received.uriOf(intent) ?: return
-        val lasting = DocumentFile.keepPermission(contentResolver, uri)
+        val kept = DocumentFile.keepPermission(contentResolver, uri)
         val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val canWrite = checkCallingOrSelfUriPermission(uri, write) == PackageManager.PERMISSION_GRANTED
-        received = Received(uri, canSave = lasting || canWrite, lasting = lasting)
+        received = Received(uri, canSave = kept.write || canWrite, lasting = kept.read)
     }
 
     /** Lists the app's shortcuts in the system keyboard shortcuts screen (Meta + /). */

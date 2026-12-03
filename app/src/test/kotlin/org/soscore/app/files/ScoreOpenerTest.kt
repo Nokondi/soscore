@@ -3,6 +3,7 @@ package org.soscore.app.files
 import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -70,5 +71,19 @@ class ScoreOpenerTest {
             override fun open() = score(wholeNote).byteInputStream()
         }
         assertEquals("the file", assertIs<OpenResult.Opened>(opener.open(nameless)).name)
+    }
+
+    @Test
+    fun `a file that can be found again but not written keeps where it is`() {
+        val readOnly = object : PickedFile {
+            override fun name() = "Etude.musicxml"
+
+            override fun open() = score(wholeNote).byteInputStream()
+
+            override fun uri() = "content://files/etude"
+        }
+        val opened = assertIs<OpenResult.Opened>(opener.open(readOnly))
+        assertNull(opened.file)
+        assertEquals("content://files/etude", opened.source)
     }
 }

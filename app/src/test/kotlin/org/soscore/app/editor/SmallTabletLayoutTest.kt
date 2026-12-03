@@ -1,6 +1,8 @@
 package org.soscore.app.editor
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -46,6 +48,26 @@ class SmallTabletLayoutTest {
             compose.onNode(hasText(item)).assertIsDisplayed()
         }
     }
+
+    /** Add and Edit mode are offered once, by the top bar or the palette, whichever has them at this width. */
+    private fun modeSwitchOffered() {
+        compose.onAllNodes(hasText("Add") and hasClickAction()).assertCountEquals(1)
+        compose.onAllNodes(hasText("Edit") and hasClickAction()).assertCountEquals(1)
+        compose.onNodeWithText("Add").performClick()
+        compose.waitUntil(TIMEOUT) { viewModel.state.value.mode == EditMode.ADD }
+    }
+
+    @Test
+    fun `the mode switch is offered on a smaller tablet held sideways`() = modeSwitchOffered()
+
+    @Test
+    @Config(qualifiers = "w700dp-h1000dp-port")
+    fun `the mode switch is offered at medium widths, between a phone's and the top bar's full width`() =
+        modeSwitchOffered()
+
+    @Test
+    @Config(qualifiers = "w700dp-h1000dp-port", fontScale = 2f)
+    fun `the mode switch is offered at medium widths with the largest text`() = modeSwitchOffered()
 
     private companion object {
         const val TIMEOUT = 10_000L

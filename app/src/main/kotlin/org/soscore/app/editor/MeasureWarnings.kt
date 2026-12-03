@@ -23,8 +23,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.soscore.app.files.ScoreFile
+import org.soscore.app.newscore.NewScoreDialog
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
+import org.soscore.editing.NewScore
 import org.soscore.layout.ElementRef
 import org.soscore.model.Score
 
@@ -115,6 +117,7 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
     if (state.measureList) {
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }
+    if (state.choosingNew) NewScoreDialog(notices.createScore, notices.cancelNew)
     state.askSave?.let { leaving ->
         val name = state.fileName ?: EditorViewModel.UNTITLED
         SaveChangesDialog(name, leaving, notices.saveThenLeave, notices.leaveWithoutSaving, notices.stay)
@@ -143,6 +146,8 @@ internal class NoticeActions(
     val saveOver: () -> Unit = {},
     val cancelSave: () -> Unit = {},
     val saveTo: (ScoreFile) -> Unit = {},
+    val createScore: (NewScore) -> Unit = {},
+    val cancelNew: () -> Unit = {},
 ) {
     companion object {
         fun of(viewModel: EditorViewModel, n: EditorViewModel.Notices = viewModel.notices) = NoticeActions(
@@ -162,6 +167,8 @@ internal class NoticeActions(
             viewModel.saving::saveOver,
             viewModel.saving::cancelSaveAs,
             viewModel.saving::saveTo,
+            viewModel.starting::create,
+            viewModel.starting::cancel,
         )
     }
 }

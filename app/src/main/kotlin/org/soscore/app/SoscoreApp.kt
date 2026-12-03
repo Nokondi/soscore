@@ -32,6 +32,7 @@ import org.soscore.app.library.LibraryActions
 import org.soscore.app.library.LibraryScreen
 import org.soscore.app.library.RecentFile
 import org.soscore.app.library.RecentFiles
+import org.soscore.app.newscore.NewScoreDialog
 
 /** soscore's two screens. */
 private enum class Screen { LIBRARY, EDITOR }
@@ -67,15 +68,28 @@ fun SoscoreApp(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewM
         Screen.LIBRARY -> {
             val recent by recents.all.collectAsState(initial = emptyList())
             var missing by remember { mutableStateOf<Pair<RecentFile, String>?>(null) }
+            var choosing by rememberSaveable { mutableStateOf(false) }
             val toEditor = { screen = Screen.EDITOR }
             val openFile = rememberOpenFile { file ->
                 viewModel.open(file)
                 toEditor()
             }
             val actions = remember(viewModel, recents, openFile) {
-                libraryActions(viewModel, recents, Library(context, scope, openFile, toEditor) { missing = it })
+                val library =
+                    Library(context, scope, openFile, toEditor, newScore = { choosing = true }) { missing = it }
+                libraryActions(viewModel, recents, library)
             }
             LibraryScreen(recent, actions, modifier, missing) { missing = null }
+            if (choosing) {
+                NewScoreDialog(
+                    onCreate = { new ->
+                        choosing = false
+                        viewModel.starting.create(new)
+                        toEditor()
+                    },
+                    onCancel = { choosing = false },
+                )
+            }
         }
 
         // Only for the moment before it's known which screen to start on.
@@ -83,21 +97,22 @@ fun SoscoreApp(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewM
     }
 }
 
-/** What the Library needs from the app: where it is, a scope for its work, the file picker, and the editor. */
+/**
+ * What the Library needs from the app: where it is, a scope for its work, the file picker, the editor, and the New
+ * Score form.
+ */
 private class Library(
     val context: Context,
     val scope: CoroutineScope,
     val openFile: () -> Unit,
     val toEditor: () -> Unit,
+    val newScore: () -> Unit,
     val missing: (Pair<RecentFile, String>) -> Unit,
 )
 
-/** The Library's buttons: new scores and files opened in [viewModel], and [recents] taken off the list. */
+/** The Library's buttons: the New Score form, files opened in [viewModel], and [recents] taken off the list. */
 private fun libraryActions(viewModel: EditorViewModel, recents: RecentFiles, library: Library) = LibraryActions(
-    newScore = {
-        viewModel.documents.newScore()
-        library.toEditor()
-    },
+    newScore = library.newScore,
     openFile = library.openFile,
     open = { file ->
         val pick = DocumentPick(library.context.contentResolver, Uri.parse(file.uri))

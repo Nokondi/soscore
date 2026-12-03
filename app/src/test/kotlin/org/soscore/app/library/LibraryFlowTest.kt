@@ -55,6 +55,7 @@ class LibraryFlowTest {
         compose.setContent { SoscoreApp() }
         shows("No recent scores yet")
         compose.onAllNodesWithText("New score").onFirst().performClick()
+        compose.onNodeWithText("Create score").performClick()
         shows("New piano score")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         shows("No recent scores yet")

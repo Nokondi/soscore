@@ -60,6 +60,7 @@ class SavingFlowTest {
         compose.setContent { EditorScreen(viewModel = viewModel) }
         compose.onNodeWithText("File").performClick()
         compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
         status("New piano score")
     }
 

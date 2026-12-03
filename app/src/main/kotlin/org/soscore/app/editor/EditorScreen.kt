@@ -154,7 +154,7 @@ private class TopBarActions(
         /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
         fun of(viewModel: EditorViewModel, viewState: ScoreViewState, layout: () -> ScoreLayout) = TopBarActions(
             file = FileActions(
-                newScore = { viewModel.documents.newScore() },
+                newScore = { viewModel.starting.open() },
                 open = { viewModel.documents.leave(Leaving.OPEN) },
                 save = viewModel.saving::save,
                 saveAs = { viewModel.saving.saveAs() },

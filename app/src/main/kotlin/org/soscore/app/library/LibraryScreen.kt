@@ -232,5 +232,5 @@ private const val THUMBNAIL_RATIO = 2.2f
 
 /** A bold outline while [focused], so keyboard focus is plain to see. */
 @Composable
-private fun focusOutline(focused: Boolean, shape: RoundedCornerShape): Modifier =
+internal fun focusOutline(focused: Boolean, shape: RoundedCornerShape): Modifier =
     if (focused) Modifier.border(FOCUS_WIDTH.dp, MaterialTheme.colorScheme.primary, shape) else Modifier

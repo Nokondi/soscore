@@ -27,6 +27,7 @@ import org.soscore.editing.Entry
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
+import org.soscore.editing.NewScore
 import org.soscore.editing.NewScores
 import org.soscore.editing.Ranges
 import org.soscore.editing.Snapping
@@ -97,6 +98,8 @@ data class EditorUiState(
     val measureList: Boolean = false,
     /** Whether the inspector is shown, or null until it's shown or hidden: then it's shown in wide windows. */
     val inspector: Boolean? = null,
+    /** Whether the New Score form is open. */
+    val choosingNew: Boolean = false,
     /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
     val askSave: Leaving? = null,
     /** What to carry on with now that the changes are saved or let go: for the screen to do, then forget. */
@@ -514,19 +517,37 @@ class EditorViewModel : ViewModel() {
         fun proceeded() = _state.update { it.copy(proceed = null) }
 
         private fun carryOn(leaving: Leaving) = when (leaving) {
-            Leaving.NEW -> startNew()
+            Leaving.NEW -> starting.start()
             else -> _state.update { it.copy(proceed = leaving) }
         }
+    }
 
-        /** Starts a new piano score: see [NewScores.piano]. */
-        fun newScore() = leave(Leaving.NEW)
+    /** New scores: the New Score form, and starting the score it asks for. */
+    val starting = Starting()
 
-        private fun startNew() {
-            val score = NewScores.piano()
-            show(
-                OpenResult.Opened(UNTITLED, score, layouter.layout(score), emptyList()),
-                "New piano score, ${NewScores.MEASURES} empty measures. Press Control E for Add mode to enter notes.",
-            )
+    inner class Starting {
+        /** The new score asked for, while the user is asked whether to save the one shown. */
+        private var wanted = NewScore()
+
+        /** Opens the New Score form, which asks what the score is to be. */
+        fun open() = _state.update { it.copy(choosingNew = true) }
+
+        /** Closes the New Score form, and keeps the score shown. */
+        fun cancel() = _state.update { it.copy(choosingNew = false) }
+
+        /** Starts the score [new] describes, first asking whether to save the one shown, if it has unsaved changes. */
+        fun create(new: NewScore) {
+            wanted = new
+            _state.update { it.copy(choosingNew = false) }
+            documents.leave(Leaving.NEW)
+        }
+
+        /** Starts the score asked for: the save question, if there was one, is answered. */
+        internal fun start() {
+            val new = wanted
+            val score = NewScores.create(new)
+            val status = "${newStatus(new)} Press Control E for Add mode to enter notes."
+            show(OpenResult.Opened(UNTITLED, score, layouter.layout(score), emptyList()), status)
         }
     }
 
@@ -955,6 +976,28 @@ class EditorViewModel : ViewModel() {
             val base = state.fileName?.takeIf { it != UNTITLED }?.substringBeforeLast('.')
                 ?: state.score.metadata.title.ifBlank { UNTITLED }
             return base + if (compressed) ".mxl" else ".musicxml"
+        }
+
+        /**
+         * What's said when [new] starts: "New piano score, 16 empty measures." or "New score, Sonata, for violin and
+         * piano, 32 empty measures."
+         */
+        internal fun newStatus(new: NewScore): String {
+            val names = new.instruments.map { it.name.lowercase() }.distinct()
+            val instruments = if (names.size ==
+                1
+            ) {
+                names.single()
+            } else {
+                names.dropLast(1).joinToString() + " and " + names.last()
+            }
+            val measures = if (new.measures == 1) "1 empty measure" else "${new.measures} empty measures"
+            val title = new.title.trim()
+            return if (title.isEmpty()) {
+                "New $instruments score, $measures."
+            } else {
+                "New score, $title, for $instruments, $measures."
+            }
         }
 
         /** The name of a new score, until it's saved with one. */

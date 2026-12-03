@@ -68,6 +68,7 @@ class DocumentFlowTest {
     private fun newScoreWithANote() {
         compose.onNodeWithText("File").performClick()
         compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
         status("New piano score")
         compose.onNodeWithText("Add").performClick()
         keys { pressKey(Key.C) }
@@ -82,6 +83,7 @@ class DocumentFlowTest {
         newScoreWithANote()
         compose.onNodeWithText("File").performClick()
         compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
         compose.onNodeWithText("Save changes to Untitled score?").assertExists()
         compose.onNodeWithText("Don't save").performClick()
         status("New piano score")
@@ -94,6 +96,7 @@ class DocumentFlowTest {
         newScoreWithANote()
         compose.onNodeWithText("File").performClick()
         compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
         compose.onNodeWithText("Save").performClick()
         waitFor { viewModel.state.value.saveAs != null }
         val file = Kept("Piece.musicxml")

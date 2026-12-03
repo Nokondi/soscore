@@ -27,6 +27,12 @@ class ScoreViewState {
 
     internal var viewSize by mutableStateOf(IntSize.Zero)
 
+    /**
+     * The largest size, in pixels a staff space, the continuous view is fitted to, or null for the page view: set by
+     * the app, so that [fit], double-tap and `Ctrl+0` fit what's shown.
+     */
+    var lineScale: Float? by mutableStateOf(null)
+
     fun fitWidth(layout: ScoreLayout) {
         val pageWidth = layout.pages.firstOrNull()?.width ?: return
         if (viewSize.width == 0) return
@@ -139,6 +145,27 @@ class ScoreViewState {
 /** Where [ref] is drawn on the view, in pixels, or null if it isn't drawn: for showing a menu by it. */
 fun ScoreViewState.screenBounds(layout: ScoreLayout, ref: ElementRef): Rect? =
     layout.locate(ref)?.let { (page, bounds) -> toScreen(layout, page, bounds) }
+
+/** Fits what's shown to the view: a page's width, or, in the continuous view, the line's height. */
+fun ScoreViewState.fit(layout: ScoreLayout) {
+    val line = lineScale
+    if (line == null) fitWidth(layout) else fitHeight(layout, line)
+}
+
+/**
+ * Fits the first page's height to the view, at no more than [maxScale] pixels a staff space, and shows its left
+ * end: for the continuous view, whose one page is a single long line of music scrolled sideways.
+ */
+fun ScoreViewState.fitHeight(layout: ScoreLayout, maxScale: Float) {
+    val page = layout.pages.firstOrNull() ?: return
+    if (viewSize.height == 0) return
+    scale =
+        minOf(
+            viewSize.height * ScoreViewState.FIT_WIDTH_FRACTION / page.height,
+            maxScale,
+        ).coerceIn(ScoreViewState.MIN_SCALE, ScoreViewState.MAX_SCALE)
+    offset = Offset(0f, maxOf(0f, (viewSize.height - page.height * scale) / 2f))
+}
 
 @Composable
 fun rememberScoreViewState(): ScoreViewState = remember { ScoreViewState() }

@@ -17,6 +17,9 @@ dependencies {
     api(project(":core:layout"))
 
     testImplementation(testFixtures(project(":core:model")))
+    // Saving and reading back what edits make.
+    testImplementation(project(":core:musicxml"))
+    testImplementation(libs.kxml2)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(kotlin("test"))

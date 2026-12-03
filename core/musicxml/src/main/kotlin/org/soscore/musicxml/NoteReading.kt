@@ -38,14 +38,21 @@ internal object NoteReading {
         val fullMeasure = rest != null && (rest.attr("measure") == "yes" || !n.has("type"))
         val duration = if (fullMeasure) Duration.WHOLE else duration(n, length)
         if (duration == null) {
-            m.part.warn("Notes with lengths soscore can't show yet were replaced by rests")
+            m.part.warn("Notes with lengths SOScore can't show yet were replaced by rests")
             return null
         }
         warnAboutMarkings(m, n)
         val pitch = n.child("pitch")?.let { pitch(m, it) }
         return when {
             rest != null -> RestEvent(m.part.newId(), duration, fullMeasure)
-            pitch != null -> NoteEvent(m.part.newId(), listOf(Note(pitch, tiedToNext = tieStarts(n))), duration)
+
+            pitch != null -> NoteEvent(
+                m.part.newId(),
+                listOf(Note(pitch, tiedToNext = tieStarts(n))),
+                duration,
+                StemReading.direction(n.childText("stem")),
+            )
+
             else -> null
         }
     }

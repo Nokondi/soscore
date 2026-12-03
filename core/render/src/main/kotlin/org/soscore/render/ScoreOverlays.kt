@@ -1,6 +1,5 @@
 package org.soscore.render
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -9,7 +8,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import org.soscore.layout.ElementRef
-import org.soscore.layout.HitTarget
 import org.soscore.layout.RangeRect
 import org.soscore.layout.ScoreLayout
 
@@ -61,24 +59,4 @@ private const val PAD = 0.6f
 private const val CORNER = 0.4f
 private const val OUTLINE = 0.18f
 private const val DASH = 0.5f
-private const val RANGE_ALPHA = 0.12f
-
-/**
- * The selected range's node, over its focus measure, so screen-reader and switch users can hear what it holds, open
- * its menu with a long click, and change everything in it with its actions. It's read first, as the cursor is.
- */
-@Composable
-internal fun RangeNode(layout: ScoreLayout, state: ScoreViewState, range: ElementRef.RangeRef, text: SymbolText) {
-    val (page, bounds) = layout.rangeRects(range).firstOrNull { it.focus }?.let { it.page to it.bounds } ?: return
-    val tap = ScoreTap(page, bounds.left, bounds.top, HitTarget(range, bounds))
-    SymbolNode(
-        bounds = { state.toScreen(layout, page, bounds) },
-        description = { "Range, ${text.describe(range)}" },
-        actions = { text.actions(range) },
-        selected = true,
-        order = -1,
-        heading = false,
-        onClick = {},
-        onLongClick = { text.menu(tap) },
-    )
-}
+internal const val RANGE_ALPHA = 0.12f

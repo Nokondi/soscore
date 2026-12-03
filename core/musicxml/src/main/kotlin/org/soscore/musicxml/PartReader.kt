@@ -111,7 +111,8 @@ internal class PartReader(
         measures += MeasureReader(this, node).read()
     }
 
-    fun build(): Part = Part(id, name, measures.toList(), abbreviation, staves)
+    /** The part read, with only the stems that point another way than soscore would draw them kept. */
+    fun build(): Part = StemReading.kept(Part(id, name, measures.toList(), abbreviation, staves))
 
     companion object {
         /**

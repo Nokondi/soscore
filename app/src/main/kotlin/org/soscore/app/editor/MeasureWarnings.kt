@@ -22,8 +22,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import org.soscore.app.files.ScoreFile
+import org.soscore.app.newscore.NewScoreDialog
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
+import org.soscore.editing.NewScore
 import org.soscore.layout.ElementRef
 import org.soscore.model.Score
 
@@ -114,7 +117,15 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
     if (state.measureList) {
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }
-    if (state.confirmNew) ConfirmNewDialog(notices.confirmNew, notices.cancelNew)
+    if (state.choosingNew) NewScoreDialog(notices.createScore, notices.cancelNew)
+    state.askSave?.let { leaving ->
+        val name = state.fileName ?: EditorViewModel.UNTITLED
+        SaveChangesDialog(name, leaving, notices.saveThenLeave, notices.leaveWithoutSaving, notices.stay)
+    }
+    SaveAsPicker(state.saveAs, notices.saveTo, notices.cancelSave)
+    if (state.confirmOverwrite) {
+        ConfirmOverwriteDialog(state.fileName ?: "the file", notices.saveCopy, notices.saveOver, notices.cancelSave)
+    }
 }
 
 /** What the notices and dialogs do, as plain functions, so composables don't hold the view model's inner classes. */
@@ -128,7 +139,14 @@ internal class NoticeActions(
     val hideMeasures: () -> Unit,
     val hideMeasureNotice: () -> Unit,
     val selectProblem: (MeasureProblem) -> Unit,
-    val confirmNew: () -> Unit = {},
+    val saveThenLeave: () -> Unit = {},
+    val leaveWithoutSaving: () -> Unit = {},
+    val stay: () -> Unit = {},
+    val saveCopy: () -> Unit = {},
+    val saveOver: () -> Unit = {},
+    val cancelSave: () -> Unit = {},
+    val saveTo: (ScoreFile) -> Unit = {},
+    val createScore: (NewScore) -> Unit = {},
     val cancelNew: () -> Unit = {},
 ) {
     companion object {
@@ -142,8 +160,15 @@ internal class NoticeActions(
             n::hideMeasures,
             n::hideMeasureNotice,
             n::selectProblem,
-            { viewModel.documents.newScore(confirmed = true) },
-            viewModel.documents::cancelNew,
+            viewModel.documents::saveThenLeave,
+            viewModel.documents::leaveWithoutSaving,
+            viewModel.documents::stay,
+            { viewModel.saving.saveAs() },
+            viewModel.saving::saveOver,
+            viewModel.saving::cancelSaveAs,
+            viewModel.saving::saveTo,
+            viewModel.starting::create,
+            viewModel.starting::cancel,
         )
     }
 }

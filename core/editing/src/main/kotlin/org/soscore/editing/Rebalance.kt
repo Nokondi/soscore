@@ -30,7 +30,7 @@ internal class Gap(override val ticks: Int, val id: ElementId? = null) : Piece
 internal val Piece.isRest: Boolean get() = this is Gap || (this as Fixed).event is RestEvent
 
 /** A length that can't be written with soscore's note values: only imported double dots leave one. */
-internal class UnwritableLength : Exception("That length can't be written with the note values soscore has.")
+internal class UnwritableLength : Exception("That length can't be written with the note values SOScore has.")
 
 /** What [rebalanced] did: the new score, how far later music moved along, the measures added, events split. */
 internal class Rebalanced(val score: Score, val moved: Int, val added: Int, val split: Set<ElementId>)

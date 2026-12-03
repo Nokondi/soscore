@@ -75,7 +75,7 @@ object SampleScore {
             ScoreMetadata(
                 title = "Rendering Trial",
                 subtitle = "Phase 2",
-                composer = "soscore",
+                composer = "SOScore",
                 copyright = "Sample score for testing. Free to use.",
             ),
             listOf(

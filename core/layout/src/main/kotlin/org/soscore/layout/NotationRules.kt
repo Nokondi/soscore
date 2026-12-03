@@ -6,6 +6,7 @@ import org.soscore.model.Duration
 import org.soscore.model.KeySignature
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
+import org.soscore.model.Stems
 import org.soscore.model.Step
 
 /** Engraving conventions that don't depend on the font. */
@@ -99,7 +100,7 @@ internal object NotationRules {
     fun timeSigDigit(digit: Int): Glyph = Glyph.entries.first { it.name == "TimeSig$digit" }
 
     /** Stems point down when the notes sit mostly on or above the middle line. */
-    fun stemUp(staffSteps: List<Int>): Boolean = staffSteps.min() + staffSteps.max() < 2 * Staff.MIDDLE_LINE
+    fun stemUp(staffSteps: List<Int>): Boolean = Stems.upByRule(staffSteps)
 
     /**
      * Horizontal space allotted to [ticks] of time, in staff spaces, before justification.

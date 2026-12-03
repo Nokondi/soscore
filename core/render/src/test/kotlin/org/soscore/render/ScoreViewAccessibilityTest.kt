@@ -1,14 +1,16 @@
 package org.soscore.render
 
 import android.content.Context
+import android.view.View
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,12 +29,13 @@ import org.soscore.model.Note
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
 import org.soscore.model.Pitch
+import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 
-/** What assistive technology finds on the score: a node per symbol, with its description and actions. */
+/** What assistive technology finds on the score: a node per symbol, in reading order, with its actions. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [ROBOLECTRIC_SDK])
 class ScoreViewAccessibilityTest {
@@ -51,43 +54,91 @@ class ScoreViewAccessibilityTest {
         ),
     )
 
-    @Test
-    fun `a symbol's node offers its custom actions, and performing one runs it`() {
-        // The nodes are there while an accessibility service, such as TalkBack, is on.
+    private lateinit var root: View
+
+    private fun show(
+        shown: Score = score,
+        cursor: ScoreCursor? = null,
+        onTap: (ScoreTap) -> Unit = {},
+        actions: (ElementRef) -> List<ScoreAction> = { emptyList() },
+    ) {
+        // As while an accessibility service, such as TalkBack, is on.
         val manager = RuntimeEnvironment.getApplication().getSystemService(Context.ACCESSIBILITY_SERVICE)
         shadowOf(manager as AccessibilityManager).setEnabled(true)
-        val performed = mutableListOf<ElementRef>()
-        val describer = ScoreDescriber(score)
         compose.setContent {
+            root = LocalView.current
             ScoreView(
-                layout = ScoreLayouter().layout(score),
-                describe = describer::describe,
+                layout = ScoreLayouter().layout(shown),
+                describe = ScoreDescriber(shown)::describe,
                 modifier = Modifier.size(600.dp, 800.dp),
-                actions = { ref ->
-                    if (ref is ElementRef.NoteRef) {
-                        listOf(
-                            ScoreAction("Move up a step") {
-                                performed += ref
-                            },
-                        )
-                    } else {
-                        emptyList()
-                    }
-                },
+                cursor = cursor,
+                onTap = onTap,
+                actions = actions,
             )
         }
-        val node = compose.onNode(hasContentDescription("C 5, whole note, measure 1"), useUnmergedTree = true)
-        val actions = node.fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Move up a step"), actions.map { it.label })
-
-        compose.runOnIdle { actions.single().action() }
-        assertEquals<List<ElementRef>>(listOf(ElementRef.NoteRef(note.id, 0)), performed)
+        compose.waitForIdle()
     }
 
     @Test
-    fun `the input cursor is a node of its own, offering its actions, and activating it places a note`() {
-        val manager = RuntimeEnvironment.getApplication().getSystemService(Context.ACCESSIBILITY_SERVICE)
-        shadowOf(manager as AccessibilityManager).setEnabled(true)
+    fun `every symbol is a node, read in reading order`() {
+        show()
+        val describe = ScoreDescriber(score)::describe
+        val probe = ScoreNodesProbe(root)
+        assertEquals(ScoreLayouter().layout(score).navigationOrder.map(describe), probe.descriptions())
+        // Each node also names the one before it, so TalkBack keeps this order rather than going by position.
+        val ids = probe.all().map { it.first }
+        assertEquals(listOf(null) + ids.dropLast(1), probe.links().map { it.second })
+    }
+
+    @Test
+    fun `a later line is read from its staff's name, then its reminder clef, then its music`() {
+        val rests = (1..40).map { RestEvent(ElementId("r$it"), Duration.WHOLE, fullMeasure = true) }
+        val long = Score(
+            ScoreMetadata(),
+            listOf(
+                Part(
+                    ElementId("p"),
+                    "Flute",
+                    rests.mapIndexed { i, r ->
+                        val first = i == 0
+                        Measure.singleStaff(
+                            ElementId("m$i"),
+                            listOf(r),
+                            Clef.TREBLE.takeIf { first },
+                            time = TimeSignature(4, 4).takeIf { first },
+                        )
+                    },
+                ),
+            ),
+        )
+        show(long)
+        val read = ScoreNodesProbe(root).descriptions()
+        val lines = read.withIndex().filter { it.value.startsWith("Flute") }.map { it.index }
+        assertTrue(lines.size > 1, "more than one line in view: $read")
+        assertEquals("reminder, treble clef, measure 1", read[lines[1] + 1])
+        assertTrue(read[lines[1] + 2].startsWith("measure rest"), read[lines[1] + 2])
+    }
+
+    @Test
+    fun `a symbol's node selects it, and offers its custom actions, and performing one runs it`() {
+        val performed = mutableListOf<ElementRef>()
+        val tapped = mutableListOf<ElementRef?>()
+        show(onTap = { tapped += it.hit?.ref }) { ref ->
+            if (ref is ElementRef.NoteRef) listOf(ScoreAction("Move up a step") { performed += ref }) else emptyList()
+        }
+        val probe = ScoreNodesProbe(root)
+        val (id, node) = probe.node("C 5, whole note, beat 1, measure 1")
+        assertEquals(listOf("Move up a step"), probe.customActions(node))
+        assertTrue(node.isClickable && node.isLongClickable)
+
+        compose.runOnIdle { probe.perform(id, "Move up a step") }
+        assertEquals<List<ElementRef>>(listOf(ElementRef.NoteRef(note.id, 0)), performed)
+        compose.runOnIdle { probe.perform(id, AccessibilityNodeInfoCompat.ACTION_CLICK) }
+        assertEquals<List<ElementRef?>>(listOf(ElementRef.NoteRef(note.id, 0)), tapped)
+    }
+
+    @Test
+    fun `the input cursor is read first, offering its actions, and activating it places a note`() {
         val done = mutableListOf<String>()
         val cursor = ScoreCursor(
             measureId = ElementId("m"),
@@ -99,23 +150,14 @@ class ScoreViewAccessibilityTest {
             actions = listOf(ScoreAction("Next position") { done += "next" }),
             place = { done += "placed" },
         )
-        compose.setContent {
-            ScoreView(
-                layout = ScoreLayouter().layout(score),
-                describe = ScoreDescriber(score)::describe,
-                modifier = Modifier.size(600.dp, 800.dp),
-                cursor = cursor,
-            )
-        }
-        val node = compose.onNode(
-            hasContentDescription("Input cursor: B 4, beat 1, measure 1, on C 5, whole note"),
-            useUnmergedTree = true,
-        )
-        val config = node.fetchSemanticsNode().config
-        assertEquals(listOf("Next position"), config[SemanticsActions.CustomActions].map { it.label })
+        show(cursor = cursor)
+        val probe = ScoreNodesProbe(root)
+        val (id, node) = probe.all().first()
+        assertEquals("Input cursor: B 4, beat 1, measure 1, on C 5, whole note", node.contentDescription.toString())
+        assertEquals(listOf("Next position"), probe.customActions(node))
         compose.runOnIdle {
-            config[SemanticsActions.CustomActions].single().action()
-            config[SemanticsActions.OnClick].action?.invoke()
+            probe.perform(id, "Next position")
+            probe.perform(id, AccessibilityNodeInfoCompat.ACTION_CLICK)
         }
         assertEquals(listOf("next", "placed"), done)
     }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <package android:name="org.soscore.app" />
+    </queries>
+
+    <application>
+        <!-- Gives soscore the test scores to open, as another app's files would be. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="org.soscore.benchmark.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/files" />
+        </provider>
+    </application>
+</manifest>

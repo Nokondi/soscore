@@ -3,17 +3,51 @@
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- MusicXML files, from Files, email, Drive and other apps, by their type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.recordare.musicxml+xml" />
+                <data android:mimeType="application/vnd.recordare.musicxml" />
+            </intent-filter>
+            <!--
+                MusicXML files by their name, for apps that don't know the type: Android itself calls .musicxml and
+                .mxl files application/octet-stream. Each pattern allows a few more dots in the path before the name,
+                as a pattern's ".*" stops at the first dot it could.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/xml" />
+                <data android:pathPattern=".*\\.musicxml" />
+                <data android:pathPattern=".*\\..*\\.musicxml" />
+                <data android:pathPattern=".*\\..*\\..*\\.musicxml" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.musicxml" />
+                <data android:pathPattern=".*\\.mxl" />
+                <data android:pathPattern=".*\\..*\\.mxl" />
+                <data android:pathPattern=".*\\..*\\..*\\.mxl" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.mxl" />
             </intent-filter>
         </activity>
     </application>

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,11 +27,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +48,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -114,6 +121,8 @@ internal class PaletteActions(
     val openPanel: (SignKind) -> Unit = {},
     val closePanel: () -> Unit = {},
     val choose: (SignKind, SignChoice) -> Unit = { _, _ -> },
+    /** Switches to Add or Edit mode: from the palette in narrow windows, where the top bar has no room for it. */
+    val setMode: (EditMode) -> Unit = {},
 )
 
 /**
@@ -144,10 +153,7 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
             Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
         }
         if (across) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) { groups() }
+            Across(state.adding, actions.setMode, groups)
         } else {
             // Two buttons to a row, so the whole palette fits beside the score on a tablet without scrolling.
             Column(Modifier.width(COLUMN_WIDTH).verticalScroll(rememberScrollState()).padding(4.dp)) { groups() }
@@ -246,7 +252,8 @@ internal fun PaletteButton(
 
 @Composable
 private fun Divider(across: Boolean) = if (across) {
-    VerticalDivider(Modifier.padding(horizontal = 4.dp))
+    // As tall as a button: filling the height it's offered, it would take the whole window.
+    VerticalDivider(Modifier.height(SIZE).padding(horizontal = 4.dp))
 } else {
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
 }
@@ -323,34 +330,6 @@ private const val NATURAL = ""
 private const val SHARP = ""
 
 /**
- * The palette beside the [score]: down the left on tablets, across the bottom in narrow windows, such as a phone held
- * upright. It shows what Add mode enters, or what's selected in Edit mode.
- */
-@Composable
-internal fun WithPalette(
-    state: EditorUiState,
-    actions: PaletteActions,
-    modifier: Modifier = Modifier,
-    inspector: @Composable (wide: Boolean) -> Unit = {},
-    score: @Composable () -> Unit,
-) {
-    val selected = remember(state.score, state.selection) { Edits.summary(state.score, state.selection) }
-    val palette = PaletteState.of(state, selected)
-    val across = LocalConfiguration.current.screenWidthDp < WIDE_DP
-    Column(modifier) {
-        Row(Modifier.weight(1f)) {
-            if (!across) Palette(palette, actions, across = false)
-            Box(Modifier.weight(1f)) { score() }
-            inspector(!across)
-        }
-        if (across) Palette(palette, actions, across = true)
-    }
-}
-
-/** Window widths, in dp, from which the palette goes down the left rather than across the bottom. */
-internal const val WIDE_DP = 600
-
-/**
  * The palette's buttons: in Add mode they set what's entered; in Edit mode they change the selected notes and rests,
  * as the keys do.
  */
@@ -373,5 +352,6 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         openPanel = viewModel.signs::open,
         closePanel = viewModel.signs::close,
         choose = viewModel.signs::choose,
+        setMode = viewModel::setMode,
     )
 }

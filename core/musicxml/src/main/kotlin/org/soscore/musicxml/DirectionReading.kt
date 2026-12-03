@@ -128,5 +128,5 @@ internal object BarlineReading {
     /** Left-hand styles that are the plain default, or only go with a start repeat. */
     private val PLAIN_LEFT_STYLES = setOf("regular", "heavy-light")
     private const val STYLE_WARNING =
-        "Barlines soscore doesn't support yet, such as dashed barlines, were shown as plain barlines"
+        "Barlines SOScore doesn't support yet, such as dashed barlines, were shown as plain barlines"
 }

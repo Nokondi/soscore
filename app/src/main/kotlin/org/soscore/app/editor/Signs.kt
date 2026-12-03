@@ -45,14 +45,12 @@ object Signs {
 
         SignKind.KEY -> (-KeySignature.MAX_ACCIDENTALS..KeySignature.MAX_ACCIDENTALS).map { fifths ->
             val key = KeySignature(fifths)
-            val count = Descriptions.key(key).removePrefix("key signature, ")
-            val name = "${KeyNames.of(key)}: $count"
+            val name = keyLabel(key)
             SignChoice(name, Descriptions.spoken(name)) { at -> MarkEdits.key(key, at) }
         }
 
         SignKind.TIME -> TIMES.map { time ->
-            val spoken = Descriptions.time(time).removePrefix("time signature, ")
-            SignChoice(timeLabel(time), spoken) { at -> MarkEdits.time(time, at) }
+            SignChoice(timeLabel(time), timeSpoken(time)) { at -> MarkEdits.time(time, at) }
         } + SignChoice(OTHER_TIME, make = null)
 
         SignKind.BARLINE -> barlines()
@@ -84,7 +82,18 @@ object Signs {
         SignChoice("Plain barline") { at -> MarkEdits.barline(Barline.REGULAR, at) },
     )
 
-    private fun timeLabel(time: TimeSignature) = when (time) {
+    /** Every key signature, seven flats to seven sharps. */
+    val KEYS = (-KeySignature.MAX_ACCIDENTALS..KeySignature.MAX_ACCIDENTALS).map { KeySignature(it) }
+
+    /** [key] by name and count: "D major or B minor: 2 sharps". */
+    fun keyLabel(key: KeySignature): String =
+        "${KeyNames.of(key)}: ${Descriptions.key(key).removePrefix("key signature, ")}"
+
+    /** [time] as screen readers say it: "6 over 8", "common time". */
+    fun timeSpoken(time: TimeSignature): String = Descriptions.time(time).removePrefix("time signature, ")
+
+    /** [time] as shown: "6/8", "Common time (4/4)". */
+    fun timeLabel(time: TimeSignature) = when (time) {
         TimeSignature.COMMON -> "Common time (4/4)"
         TimeSignature.CUT -> "Cut time (2/2)"
         else -> "${time.beats}/${time.beatType}"
@@ -94,7 +103,8 @@ object Signs {
     const val OTHER_TEXT = "Other text…"
     const val OTHER_TEMPO = "Other tempo…"
 
-    private val TIMES = listOf(
+    /** The time signatures the panel lists. */
+    val TIMES = listOf(
         TimeSignature(2, 4),
         TimeSignature(3, 4),
         TimeSignature(4, 4),

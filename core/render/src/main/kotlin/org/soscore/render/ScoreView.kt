@@ -1,6 +1,5 @@
 package org.soscore.render
 
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -11,11 +10,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
@@ -27,43 +26,34 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
 import androidx.compose.ui.semantics.isTraversalGroup
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.verticalScrollAxisRange
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.res.ResourcesCompat
-import kotlin.math.roundToInt
-import org.soscore.layout.Descriptions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import org.soscore.layout.ElementRef
-import org.soscore.layout.HitTarget
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
 /**
  * Draws a [ScoreLayout] as a vertical stack of pages.
  *
- * Touch: pinch to zoom, drag to scroll, double-tap to fit the page width, tap to report a [ScoreTap].
- * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits the width. Callers add their own key
- * handling (such as moving the selection) through [modifier].
+ * Touch: pinch to zoom, drag to scroll, double-tap to fit (see [ScoreViewState.fit]), tap to report a [ScoreTap].
+ * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits. Callers add their own key handling (such as moving
+ * the selection) through [modifier].
  * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
  * order, with its selected state, a click action, and the custom [actions] for it, and the view supports
  * accessibility scroll actions.
@@ -116,7 +106,7 @@ fun ScoreView(
             .onSizeChanged { size ->
                 val first = state.viewSize == IntSize.Zero
                 state.viewSize = size
-                if (first || state.scale == 0f) state.fitWidth(currentLayout)
+                if (first || state.scale == 0f) state.fit(currentLayout)
             }
             .onKeyEvent { event -> event.type == KeyEventType.KeyDown && handleZoomKey(event, state, currentLayout) }
             .onFocusChanged { focused = it.isFocused }
@@ -176,23 +166,6 @@ private fun KeepInView(layout: ScoreLayout, state: ScoreViewState, selection: Se
     }
 }
 
-/**
- * Whether any accessibility service is on, such as TalkBack, Switch Access or Voice Access, updated as they're
- * turned on and off.
- */
-@Composable
-private fun rememberAccessibilityServiceOn(): Boolean {
-    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java) ?: return true
-    var on by remember { mutableStateOf(manager.isEnabled) }
-    DisposableEffect(manager) {
-        val listener = AccessibilityManager.AccessibilityStateChangeListener { on = it }
-        manager.addAccessibilityStateChangeListener(listener)
-        on = manager.isEnabled
-        onDispose { manager.removeAccessibilityStateChangeListener(listener) }
-    }
-    return on
-}
-
 /** The platform's minimum touch target (48dp), in pixels on this screen. */
 @Composable
 internal fun minTouchTargetPx(): Float {
@@ -209,7 +182,7 @@ private fun handleZoomKey(
     when (event.key) {
         Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomIn()
         Key.Minus, Key.NumPadSubtract -> state.zoomOut()
-        Key.Zero, Key.NumPad0 -> state.fitWidth(layout)
+        Key.Zero, Key.NumPad0 -> state.fit(layout)
         else -> return false
     }
     return true
@@ -234,9 +207,8 @@ private fun Modifier.scoreSemantics(state: ScoreViewState, layout: ScoreLayout):
 }
 
 /**
- * One invisible accessibility node per symbol on the visible pages, placed over the symbol, so TalkBack
- * can explore the score by touch or swipe through it in reading order. They carry no pointer input,
- * so touches still reach the view's own gesture handling.
+ * The score's accessibility nodes (see [ScoreNodes]): the symbols within [Reach] of the view, the input [cursor], and
+ * a selected range, in a view over the whole score.
  */
 @Composable
 private fun AccessibilityNodes(
@@ -247,103 +219,26 @@ private fun AccessibilityNodes(
     onTap: (ScoreTap) -> Unit,
     cursor: ScoreCursor?,
 ) {
-    // The nodes are only for assistive technology, and keeping hundreds of them in place costs scrolling
-    // smoothness, so they're there while an accessibility service is on. They appear as soon as one starts.
-    if (!rememberAccessibilityServiceOn()) return
-    val visiblePages by remember(layout) {
-        derivedStateOf {
-            if (state.scale == 0f) return@derivedStateOf emptyList()
-            layout.pages.indices.filter { i ->
-                val top = state.offset.y + pageTop(layout, i) * state.scale
-                top < state.viewSize.height && top + layout.pages[i].height * state.scale > 0f
-            }
-        }
-    }
-    val order = remember(layout) { layout.navigationOrder.withIndex().associate { (i, ref) -> ref to i } }
-
-    for (pageIndex in visiblePages) {
-        val page = layout.pages[pageIndex]
-        // Each page's symbols sit in one node that moves as the view scrolls, placed within it in page
-        // coordinates: scrolling moves one node per page rather than every symbol, which keeps it smooth.
-        key(pageIndex) {
-            Box(Modifier.placeAt { state.toScreen(layout, pageIndex, Rect(0f, 0f, page.width, page.height)) }) {
-                PageNodes(page.hitTargets, pageIndex, state, selection, text, order, onTap)
-            }
-        }
-    }
-    // After the pages, so it's on top of them: assistive technology leaves out what later nodes cover, and each
-    // page's node covers the whole page. Its traversal index still puts it first in the reading order.
-    cursor?.let { CursorNode(layout, state, it) }
-    (selection.firstOrNull() as? ElementRef.RangeRef)?.let { RangeNode(layout, state, it, text) }
-}
-
-/** The accessibility nodes of one page's symbols, placed relative to the page. */
-@Composable
-private fun PageNodes(
-    targets: List<HitTarget>,
-    pageIndex: Int,
-    state: ScoreViewState,
-    selection: Set<ElementRef>,
-    text: SymbolText,
-    order: Map<ElementRef, Int>,
-    onTap: (ScoreTap) -> Unit,
-) {
-    targets.forEachIndexed { i, target ->
-        key(i) {
-            val tap = ScoreTap(pageIndex, target.bounds.centerX, target.bounds.centerY, target)
-            SymbolNode(
-                bounds = { target.bounds.scaled(state.scale) },
-                description = { text.describe(target.ref) },
-                actions = { text.actions(target.ref) },
-                selected = target.ref in selection,
-                order = order[target.ref] ?: Int.MAX_VALUE,
-                // Each staff's run starts with its label, so screen-reader users can jump staff by staff.
-                heading = target.ref is ElementRef.StaffRef,
-                onClick = { onTap(tap) },
-                onLongClick = { text.menu(tap) },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SymbolNode(
-    bounds: () -> Rect,
-    description: () -> String,
-    actions: () -> List<ScoreAction>,
-    selected: Boolean,
-    order: Int,
-    heading: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .placeAt(bounds)
-            .semantics {
-                // Worked out when assistive technology asks, not for every symbol that scrolls into view.
-                contentDescription = Descriptions.spoken(description())
-                if (heading) heading()
-                // Not `selected`: without a role, Compose reports that as "checked" / "not checked".
-                if (selected) stateDescription = "selected"
-                traversalIndex = order.toFloat()
-                onClick(label = "select") {
-                    onClick()
-                    true
-                }
-                onLongClick(label = "open menu") {
-                    onLongClick()
-                    true
-                }
-                customActions = actions().map {
-                    CustomAccessibilityAction(it.label) {
-                        it.perform()
-                        true
-                    }
-                }
-            },
+    // Changes only when the view has moved by half a screen or so, not as it scrolls.
+    val reach by remember(layout) { derivedStateOf { Reach.of(layout, state) } }
+    val minTargetPx = minTouchTargetPx()
+    var view by remember { mutableStateOf<ScoreNodesView?>(null) }
+    AndroidView(
+        factory = { context -> ScoreNodesView(context).also { view = it } },
+        modifier = Modifier.fillMaxSize(),
+        update = { it.nodes.content = NodeContent(layout, state, selection, text, onTap, cursor, reach, minTargetPx) },
     )
+    // As the score scrolls or zooms, the focused node's outline follows it, told at most every 100ms.
+    LaunchedEffect(view) {
+        val nodes = view?.nodes ?: return@LaunchedEffect
+        snapshotFlow { state.offset to state.scale }.drop(1).collect {
+            nodes.moved()
+            delay(MOVED_INTERVAL_MS)
+        }
+    }
 }
+
+private const val MOVED_INTERVAL_MS = 100L
 
 /** What a symbol's accessibility node says ([describe]) and offers ([actions]), by its reference. */
 internal class SymbolText(
@@ -351,17 +246,6 @@ internal class SymbolText(
     val actions: (ElementRef) -> List<ScoreAction>,
     val menu: (ScoreTap) -> Unit,
 )
-
-/** Sizes and positions this node to [bounds] (in pixels) on every layout pass, without recomposing. */
-internal fun Modifier.placeAt(bounds: () -> Rect): Modifier = layout { measurable, _ ->
-    val r = bounds()
-    val placeable = measurable.measure(
-        Constraints.fixed(r.width.roundToInt().coerceAtLeast(1), r.height.roundToInt().coerceAtLeast(1)),
-    )
-    layout(0, 0) { placeable.place(r.left.roundToInt(), r.top.roundToInt()) }
-}
-
-private fun Rect.scaled(by: Float): Rect = Rect(left * by, top * by, right * by, bottom * by)
 
 private val Rect.centerX: Float get() = (left + right) / 2
 private val Rect.centerY: Float get() = (top + bottom) / 2

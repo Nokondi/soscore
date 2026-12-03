@@ -47,19 +47,16 @@ fun rememberOpenFile(onOpen: (PickedFile) -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         // Null when the user backs out of the picker: nothing to do.
         uri ?: return@rememberLauncherForActivityResult
-        onOpen(
-            object : PickedFile {
-                override fun name() = displayName(resolver, uri)
-
-                override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
-            },
-        )
+        // Kept, so the file can be saved back to, and reopened after the app is closed. A provider that gives no
+        // lasting write permission may still take a save now; if not, saving offers to save a copy instead.
+        val kept = DocumentFile.keepPermission(resolver, uri)
+        onOpen(DocumentPick(resolver, uri, lasting = kept.read))
     }
     return remember(launcher) { { launcher.launch(arrayOf("*/*")) } }
 }
 
 /** The file's name as the user knows it, such as "Sonata.musicxml". */
-private fun displayName(resolver: ContentResolver, uri: Uri): String =
+internal fun displayName(resolver: ContentResolver, uri: Uri): String =
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
         cursor.takeIf { it.moveToFirst() }?.getString(0)
     } ?: uri.lastPathSegment ?: "the file"
@@ -74,7 +71,7 @@ fun WarningsNotice(kinds: Int, onDetails: () -> Unit, onDismiss: () -> Unit, mod
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp)) {
             val what = if (kinds == 1) "1 kind of content" else "$kinds kinds of content"
             Text(
-                "This file has $what that soscore can't show yet, so the score may look incomplete.",
+                "This file has $what that SOScore can't show yet, so the score may look incomplete.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -113,22 +110,23 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
     )
 }
 
-/** `Ctrl+N` starts a new score with [newScore]. Returns whether the key was used. */
-internal fun newScoreKey(event: KeyEvent, newScore: () -> Unit): Boolean {
-    val used = event.type == KeyEventType.KeyDown && event.isCtrlPressed && !event.isShiftPressed &&
-        event.key == Key.N
-    if (used) newScore()
-    return used
-}
+/**
+ * The document [uri], picked to open: read, and saved back to, through its provider, if [canSave]. One another app
+ * sent can't always be saved back to: an email's attachment, say; saving it asks where. Nor can it always be found
+ * again once soscore closes ([lasting]); if not, it isn't reopened or listed as recent. Whether it can be found again
+ * doesn't depend on whether it can be saved back to: one kept to read only is still reopened and listed.
+ */
+internal class DocumentPick(
+    private val resolver: ContentResolver,
+    private val uri: Uri,
+    private val canSave: Boolean = true,
+    private val lasting: Boolean = true,
+) : PickedFile {
+    override fun name() = displayName(resolver, uri)
 
-/** Asks before starting a new score, as the edits to this one would be lost: they can't be saved yet. */
-@Composable
-internal fun ConfirmNewDialog(onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("Start a new score?") },
-        text = { Text("The changes to this score will be lost, as saving isn't available yet.") },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Start a new score") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Keep this score") } },
-    )
+    override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+
+    override fun writable() = if (canSave) DocumentFile.opened(resolver, uri, lasting) else null
+
+    override fun uri(): String? = uri.toString().takeIf { lasting }
 }

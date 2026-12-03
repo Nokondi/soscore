@@ -7,6 +7,7 @@ import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.KeySignature
+import org.soscore.model.LongScore
 import org.soscore.model.Measure
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
@@ -114,15 +115,15 @@ class ScoreDescriberTest {
     @Test
     fun `chord notes say where they are in the chord`() {
         assertEquals(
-            "F sharp 4, quarter note, note 2 of 3 in chord, measure 1",
+            "F sharp 4, quarter note, note 2 of 3 in chord, beat 1, measure 1",
             describer.describe(ElementRef.NoteRef(chord.id, 1)),
         )
     }
 
     @Test
     fun `single notes and rests`() {
-        assertEquals("B flat 4, eighth note, measure 2", describer.describe(ElementRef.NoteRef(single.id, 0)))
-        assertEquals("dotted half rest, measure 1", describer.describe(ElementRef.EventRef(rest.id)))
+        assertEquals("B flat 4, eighth note, beat 1, measure 2", describer.describe(ElementRef.NoteRef(single.id, 0)))
+        assertEquals("dotted half rest, beat 2, measure 1", describer.describe(ElementRef.EventRef(rest.id)))
         val measureRest = RestEvent(ElementId("mr"), Duration.WHOLE, fullMeasure = true)
         val s =
             Score(
@@ -209,20 +210,20 @@ class ScoreDescriberTest {
                 "treble clef, measure 1",
                 "key signature, 1 flat, measure 1",
                 "time signature, 2 over 4, measure 1",
-                "E 5, quarter note, measure 1",
-                "F 5, quarter note, measure 1",
+                "E 5, quarter note, beat 1, measure 1",
+                "F 5, quarter note, beat 2, measure 1",
                 "final barline, end of measure 1",
                 "Piano, lower staff, measure 1",
                 "bass clef, measure 1",
                 "key signature, 1 flat, measure 1",
                 "time signature, 2 over 4, measure 1",
-                "C 3, half note, measure 1",
+                "C 3, half note, beat 1, measure 1",
                 "final barline, end of measure 1",
                 "Flute, measure 1",
                 "treble clef, measure 1",
                 "key signature, 1 flat, measure 1",
                 "time signature, 2 over 4, measure 1",
-                "A 5, half note, measure 1",
+                "A 5, half note, beat 1, measure 1",
                 "final barline, end of measure 1",
             ),
             order.map(describe),
@@ -236,8 +237,8 @@ class ScoreDescriberTest {
         val pickup = Measure.singleStaff(ElementId("pickup"), listOf(single), Clef.TREBLE).copy(pickup = true)
         val s = Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Oboe", listOf(pickup, m1))))
         val describe = ScoreDescriber(s)::describe
-        assertEquals("B flat 4, eighth note, measure 0", describe(ElementRef.NoteRef(single.id, 0)))
-        assertEquals("dotted half rest, measure 1", describe(ElementRef.EventRef(rest.id)))
+        assertEquals("B flat 4, eighth note, after beat 4, measure 0", describe(ElementRef.NoteRef(single.id, 0)))
+        assertEquals("dotted half rest, beat 2, measure 1", describe(ElementRef.EventRef(rest.id)))
         assertEquals("Oboe, measures 0 to 1", describe(ElementRef.StaffRef(ElementId("p"), 0, pickup.id, m1.id)))
     }
 
@@ -251,5 +252,76 @@ class ScoreDescriberTest {
         val layout = ScoreLayouter().layout(s)
         assertTrue(layout.pages.sumOf { it.systems.size } > 1)
         assertEquals(1, layout.navigationOrder.count { it is ElementRef.AttributeRef && it.kind == AttributeKind.CLEF })
+        // Each later line's clef is a reminder; the first is not.
+        val clefs = layout.pages.flatMapIndexed { p, page ->
+            page.hitTargets.withIndex().filter { (_, t) ->
+                (t.ref as? ElementRef.AttributeRef)?.kind ==
+                    AttributeKind.CLEF
+            }
+                .map { (i, _) -> layout.isReminder(p, i) }
+        }
+        assertEquals(listOf(false) + List(clefs.size - 1) { true }, clefs)
+    }
+
+    @Test
+    fun `two alike in a measure are told apart by their beat`() {
+        val rests = listOf("r1", "r2").map { RestEvent(ElementId(it), Duration.QUARTER) }
+        val notes = listOf(note("n1", Step.G, 4), note("n2", Step.G, 4))
+        val m = Measure.singleStaff(ElementId("m"), rests + notes, Clef.TREBLE).copy(time = TimeSignature.FOUR_FOUR)
+        val describe = ScoreDescriber(Score(ScoreMetadata(), listOf(Part(ElementId("p"), "Oboe", listOf(m)))))
+        assertEquals(
+            listOf("quarter rest, beat 1, measure 1", "quarter rest, beat 2, measure 1"),
+            rests.map { describe.describe(ElementRef.EventRef(it.id)) },
+        )
+        assertEquals(
+            listOf("G 4, quarter note, beat 3, measure 1", "G 4, quarter note, beat 4, measure 1"),
+            notes.map { describe.describe(ElementRef.NoteRef(it.id, 0)) },
+        )
+    }
+
+    @Test
+    fun `a grand staff's name, drawn between its staves, is inside its upper staff's label`() {
+        val piano = Part(
+            ElementId("piano"),
+            "Piano",
+            listOf(
+                Measure(
+                    ElementId("pm1"),
+                    listOf(
+                        StaffMeasure(listOf(note("rh", Step.E, 5, Duration.WHOLE)), Clef.TREBLE),
+                        StaffMeasure(listOf(note("lh", Step.C, 3, Duration.WHOLE)), Clef.BASS),
+                    ),
+                ),
+            ),
+            staves = 2,
+        )
+        val page = ScoreLayouter().layout(Score(ScoreMetadata(), listOf(piano))).pages.first()
+        val name = page.items.filterIsInstance<LayoutItem.TextItem>().single { it.text == "Piano" }
+        val labels = page.hitTargets.filter { it.ref is ElementRef.StaffRef }.map { it.bounds }
+        assertEquals(2, labels.size)
+        val upper = labels.minBy { it.top }
+        val lower = labels.maxBy { it.top }
+        // The name's baseline, and the top of its letters, are within the upper staff's label.
+        assertTrue(name.y in upper.top..upper.bottom && name.y - name.size * 0.7f in upper.top..upper.bottom)
+        assertTrue(name.x in upper.left..upper.right)
+        // The labels don't overlap, so a touch on either staff finds its own.
+        assertTrue(upper.bottom <= lower.top)
+    }
+
+    @Test
+    fun `every target is numbered through the score, page after page, and found again by its number`() {
+        val layout = ScoreLayouter().layout(LongScore.create(MANY_MEASURES))
+        assertTrue(layout.pages.size > 1)
+        val numbers = layout.pages.flatMapIndexed { p, page ->
+            page.hitTargets.indices.map { i ->
+                layout.targetNumber(p, i).also { assertEquals(p to i, layout.targetAt(it)) }
+            }
+        }
+        assertEquals(numbers.indices.toList(), numbers)
+        assertEquals(null, layout.targetAt(-1))
+        assertEquals(null, layout.targetAt(numbers.size))
     }
 }
+
+/** Enough measures for several pages. */
+private const val MANY_MEASURES = 60

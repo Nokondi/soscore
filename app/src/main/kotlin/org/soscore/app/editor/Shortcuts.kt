@@ -34,6 +34,8 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Y or Ctrl+Shift+Z", "Control Y, or Control Shift Z", "Redo"),
             Shortcut("Ctrl+N", "Control N", "Start a new piano score"),
             Shortcut("Ctrl+O", "Control O", "Open a file"),
+            Shortcut("Ctrl+S", "Control S", "Save"),
+            Shortcut("Ctrl+Shift+S", "Control Shift S", "Save as a new file"),
             Shortcut("Ctrl+Shift+C", "Control Shift C", "Add a clef"),
             Shortcut("Ctrl+Shift+K", "Control Shift K", "Add a key signature"),
             Shortcut("Ctrl+Shift+T", "Control Shift T", "Add a time signature"),
@@ -56,7 +58,8 @@ internal val SHORTCUTS = listOf(
         "Score view",
         listOf(
             Shortcut("Ctrl+= and Ctrl+−", "Control equals, and Control minus", "Zoom in and out"),
-            Shortcut("Ctrl+0", "Control zero", "Fit the page width"),
+            Shortcut("Ctrl+0", "Control zero", "Fit the page width, or in the continuous view the line's height"),
+            Shortcut("Ctrl+Shift+V", "Control Shift V", "Switch between the page view and the continuous view"),
         ),
     ),
     ShortcutGroup(

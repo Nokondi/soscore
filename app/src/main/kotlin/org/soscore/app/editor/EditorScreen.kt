@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,6 +43,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -57,44 +61,41 @@ import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreView
 import org.soscore.render.ScoreViewState
+import org.soscore.render.fit
 import org.soscore.render.rememberScoreViewState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewModel()) {
+fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewModel(), onClose: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
-    val openFile = rememberOpenFile(viewModel::open)
+    val compact = LocalConfiguration.current.screenWidthDp < WIDE_DP
     // Shown in wide windows until it's hidden, and hidden in narrow ones until it's shown.
-    val inspectorShown = state.inspector ?: (LocalConfiguration.current.screenWidthDp >= WIDE_DP)
+    val inspectorShown = state.inspector ?: !compact
     val notices = remember(viewModel) { NoticeActions.of(viewModel) }
-
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
     val layout by rememberUpdatedState(state.layout)
-    val topBarActions = remember(viewModel, viewState, openFile) {
-        TopBarActions.of(viewModel, viewState, openFile) { layout }
+    val topBarActions = remember(viewModel, viewState) {
+        TopBarActions.of(viewModel, viewState) { layout }
     }
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
     FocusScoreAfterSigns(state.signPanel != null || state.signDialog != null, scoreFocus)
-    // A newly opened score starts fitted to the screen, at its first page.
-    LaunchedEffect(state.document) { if (state.document > 0) viewState.fitWidth(state.layout) }
+    FitTheView(compact, state, viewState, viewModel.views::follow)
 
     Scaffold(
         modifier = modifier
             .onPreviewKeyEvent { event ->
                 inspectorKey(event, inspectorShown, viewModel.notices::toggleInspector) ||
-                    newScoreKey(event) { viewModel.documents.newScore() } ||
-                    handleScreenKey(event, state, viewModel, openFile)
+                    fileKey(event, topBarActions.file) ||
+                    handleScreenKey(event, state, viewModel)
             }
             // After the focused control: a text field keeps its own undo and clipboard keys.
             .onKeyEvent { event -> handleEditingKey(event, viewModel) },
         topBar = { EditorTopBar(TopBarState.of(state), topBarActions, inspectorShown) },
-        bottomBar = {
-            StatusLine(state.status.ifEmpty { defaultStatus(state.mode) })
-        },
+        bottomBar = { StatusLine(state.status.ifEmpty { defaultStatus(state.mode) }) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             if (state.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -128,7 +129,29 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         }
     }
     EditorDialogs(state, notices, viewModel.signs)
+    DocumentEffects(state.proceed, viewModel::open) { pick -> documentActions(viewModel, pick, onClose) }
 }
+
+/**
+ * Shows the continuous view in a [compact] window and pages in a wider one, through [follow], until a view is chosen;
+ * and fits a newly opened score, or one shown in the other view, to the screen, from its start.
+ */
+@Composable
+private fun FitTheView(compact: Boolean, state: EditorUiState, viewState: ScoreViewState, follow: (Boolean) -> Unit) {
+    val following by rememberUpdatedState(follow)
+    LaunchedEffect(compact) { following(compact) }
+    val lineScale = with(LocalDensity.current) { LINE_SCALE.toPx() }
+    LaunchedEffect(state.document, state.continuous) {
+        viewState.lineScale = lineScale.takeIf { state.continuous }
+        if (state.document > 0 || state.continuous) viewState.fit(state.layout)
+    }
+}
+
+/** How much of the window's height the status line may take. */
+private const val STATUS_HEIGHT = 0.2f
+
+/** The largest the continuous view's line is fitted to: a staff space of 9dp, a staff 36dp tall. */
+private val LINE_SCALE = 9.dp
 
 private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."
 
@@ -138,102 +161,24 @@ private fun defaultStatus(mode: EditMode): String = when (mode) {
     EditMode.ADD -> "Add mode: tap a staff, or type A to G, to enter notes. $SHORTCUTS_HINT"
 }
 
-/** What the top bar's buttons do. */
-private class TopBarActions(
-    val open: () -> Unit,
-    val undo: () -> Unit,
-    val redo: () -> Unit,
-    val setMode: (EditMode) -> Unit,
-    val shortcuts: () -> Unit,
-    val zoomIn: () -> Unit,
-    val zoomOut: () -> Unit,
-    val fitWidth: () -> Unit,
-    val inspector: (shown: Boolean) -> Unit,
-    val newScore: () -> Unit,
-) {
-    companion object {
-        /** The actions on [viewModel] and [viewState], fitting the width of the [layout] shown at the time. */
-        fun of(viewModel: EditorViewModel, viewState: ScoreViewState, open: () -> Unit, layout: () -> ScoreLayout) =
-            TopBarActions(
-                open = open,
-                undo = viewModel.editing::undo,
-                redo = viewModel.editing::redo,
-                setMode = viewModel::setMode,
-                shortcuts = viewModel.notices::showShortcuts,
-                zoomIn = viewState::zoomIn,
-                zoomOut = viewState::zoomOut,
-                fitWidth = { viewState.fitWidth(layout()) },
-                inspector = viewModel.notices::toggleInspector,
-                newScore = { viewModel.documents.newScore() },
-            )
-    }
-}
-
-/** What the top bar shows, so it's redrawn only when that changes, not on every selection or status change. */
-private data class TopBarState(
-    val title: String,
-    val opening: Boolean,
-    val undoName: String?,
-    val redoName: String?,
-    val mode: EditMode,
-    /** "Quarter notes": how long the notes Add mode enters are. */
-    val entryLength: String,
-) {
-    companion object {
-        fun of(state: EditorUiState) = TopBarState(
-            state.title,
-            state.opening,
-            state.undoName,
-            state.redoName,
-            state.mode,
-            lengthName(state.inputDuration).replaceFirstChar(Char::uppercase) + " notes",
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: Boolean) {
-    TopAppBar(
-        title = { Text(state.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        actions = {
-            TextButton(onClick = actions.newScore, enabled = !state.opening) { Text("New") }
-            TextButton(onClick = actions.open, enabled = !state.opening) { Text("Open") }
-            // Named with the edit they'd undo or redo, so screen-reader users know what will change.
-            val undo = state.undoName?.let { "Undo ${it.lowercase()}" } ?: "Undo"
-            TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)
-            val redo = state.redoName?.let { "Redo ${it.lowercase()}" } ?: "Redo"
-            TextSymbolButton("↷", redo, actions.redo, enabled = state.redoName != null)
-            // The length Add mode enters, shown in words while it's in use.
-            if (state.mode == EditMode.ADD) Text(state.entryLength, Modifier.padding(horizontal = 8.dp))
-            ModeToggle(state.mode, actions.setMode)
-            TextSymbolButton("−", "Zoom out", actions.zoomOut)
-            TextSymbolButton("+", "Zoom in", actions.zoomIn)
-            TextButton(onClick = actions.fitWidth) { Text("Fit width") }
-            TextButton(onClick = { actions.inspector(inspector) }) {
-                Text(if (inspector) "Hide inspector" else "Show inspector")
-            }
-            TextButton(onClick = actions.shortcuts) { Text("Shortcuts") }
-        },
-    )
-}
-
 /**
  * Screen-wide shortcuts, wherever focus is: Control E switches mode, Control Z and Y undo and redo, Control O
- * opens a file, and Control slash lists the shortcuts.
+ * opens a file, Control slash lists the shortcuts, and Control Shift V switches between the page and continuous
+ * views.
  */
-private fun handleScreenKey(
-    event: KeyEvent,
-    state: EditorUiState,
-    viewModel: EditorViewModel,
-    openFile: () -> Unit,
-): Boolean {
+private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
     if (openSignPanel(event, viewModel)) return true
     when {
         event.key == Key.E -> viewModel.toggleMode()
-        event.key == Key.O && !state.opening -> openFile()
+
+        // Opening asks first whether to save unsaved changes; the picker shows once they're saved or let go.
+        event.key == Key.O && !state.opening -> viewModel.documents.leave(Leaving.OPEN)
+
         event.key == Key.Slash -> viewModel.notices.showShortcuts()
+
+        event.key == Key.V && event.isShiftPressed -> viewModel.views.toggle()
+
         else -> return false
     }
     return true
@@ -242,12 +187,17 @@ private fun handleScreenKey(
 /** One line describing the last action. Screen readers announce each new status, such as what was just selected. */
 @Composable
 private fun StatusLine(status: String) {
+    // At most a fifth of the window's height, as at the largest font sizes a long status would crowd out the score:
+    // beyond that it scrolls. Screen readers hear it all.
+    val most = (LocalConfiguration.current.screenHeightDp * STATUS_HEIGHT).dp
     Surface(tonalElevation = 2.dp) {
         Text(
             text = status,
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .heightIn(max = most)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .semantics {
                     liveRegion = LiveRegionMode.Polite
@@ -309,27 +259,4 @@ private fun handleEditKey(event: KeyEvent, state: EditorUiState, viewModel: Edit
         viewModel.explainNeedsEditMode("Changing notes")
     }
     return true
-}
-
-/** A compact button showing a symbol, with a spoken name for screen readers. */
-@Composable
-private fun TextSymbolButton(symbol: String, name: String, onClick: () -> Unit, enabled: Boolean = true) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = name }) {
-        Text(symbol, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clearAndSetSemantics {})
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ModeToggle(mode: EditMode, onChange: (EditMode) -> Unit) {
-    val modes = EditMode.entries
-    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 8.dp)) {
-        modes.forEachIndexed { i, m ->
-            SegmentedButton(
-                selected = mode == m,
-                onClick = { onChange(m) },
-                shape = SegmentedButtonDefaults.itemShape(i, modes.size),
-            ) { Text(m.label) }
-        }
-    }
 }

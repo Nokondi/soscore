@@ -40,7 +40,7 @@ private val DEFAULT_PAGE_SHADOW = Color(0x33000000)
 private val DEFAULT_CURSOR = Color(0xFFC2410C)
 
 /** Opacity of the box drawn behind selected symbols, so selection doesn't depend on color alone. */
-private const val SELECTION_BOX_ALPHA = 0.16f
+internal const val SELECTION_BOX_ALPHA = 0.16f
 private const val SELECTION_BOX_CORNER = 0.3f
 
 /** Offset of the page drop shadow, in pixels. */

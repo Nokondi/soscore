@@ -38,16 +38,16 @@ class EditSessionTest {
     fun `undo and redo go back and forth through edits, with the selection`() {
         val session = EditSession(score)
         session.select(selected)
-        assertEquals("Moved up a step. G 4, whole note, measure 1", session.perform(NoteEdits.stepUp))
+        assertEquals("Moved up a step. G 4, whole note, beat 1, measure 1", session.perform(NoteEdits.stepUp))
         assertEquals("Move up a step", session.undoName)
 
         session.select(emptySet())
-        assertEquals("Undid move up a step. F 4, whole note, measure 1", session.undo())
+        assertEquals("Undid move up a step. F 4, whole note, beat 1, measure 1", session.undo())
         assertSame(score, session.score, "undo puts back the very same score")
         assertEquals(selected, session.selection, "and what was selected when the edit was made")
         assertEquals("Move up a step", session.redoName)
 
-        assertEquals("Redid move up a step. G 4, whole note, measure 1", session.redo())
+        assertEquals("Redid move up a step. G 4, whole note, beat 1, measure 1", session.redo())
         assertEquals(Pitch(Step.G, 4), session.pitch())
         assertEquals("Nothing to redo.", session.redo())
     }
@@ -73,5 +73,20 @@ class EditSessionTest {
         repeat(EditSession.HISTORY) { session.undo() }
         assertEquals("Nothing to undo.", session.undo())
         assertEquals(Pitch(Step.G, 4), session.pitch(), "back to the score before the hundredth edit from the end")
+    }
+
+    @Test
+    fun `changes since the last save are unsaved, and undoing back to the saved score leaves none`() {
+        val session = EditSession(score)
+        assertEquals(false, session.unsaved)
+        session.select(selected)
+        session.perform(NoteEdits.stepUp)
+        assertEquals(true, session.unsaved)
+        session.markSaved(session.score)
+        assertEquals(false, session.unsaved)
+        session.undo()
+        assertEquals(true, session.unsaved, "the saved score was the edited one")
+        session.redo()
+        assertEquals(false, session.unsaved)
     }
 }

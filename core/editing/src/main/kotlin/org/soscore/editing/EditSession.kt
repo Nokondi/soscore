@@ -21,11 +21,30 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
     private class Step(val name: String, val before: Snapshot, val after: Snapshot)
 
     private var current = Snapshot(score, emptySet(), InputCursor.START)
+
+    /** The score as it was last saved, or opened, or started; or null if it hasn't been saved as it is. */
+    private var saved: Score? = score
     private var described: ScoreDescriber? = null
     private val undos = ArrayDeque<Step>()
     private val redos = ArrayDeque<Step>()
 
     val score: Score get() = current.score
+
+    /**
+     * Whether the score has changes since it was last saved (or opened or started): undoing back to the saved
+     * score, or redoing to it, leaves none.
+     */
+    val unsaved: Boolean get() = current.score !== saved
+
+    /** Notes that [score], one this session has shown, has been saved. */
+    fun markSaved(score: Score) {
+        saved = score
+    }
+
+    /** Notes that the score as it is hasn't been saved: it was recovered from a draft, say. */
+    fun markUnsaved() {
+        saved = null
+    }
     val selection: Set<ElementRef> get() = current.selection
     val cursor: InputCursor get() = current.cursor
 
@@ -84,7 +103,7 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
         current = snapshot
     }
 
-    /** "[what]. F sharp 4, quarter note, measure 3": what happened, then what's selected now. */
+    /** "[what]. F sharp 4, quarter note, beat 2, measure 3": what happened, then what's selected now. */
     private fun sentence(what: String): String =
         current.selection.firstOrNull()?.let { "$what. ${describe(it)}" } ?: "$what."
 

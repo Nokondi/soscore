@@ -45,7 +45,9 @@ class EditorFlowTest {
     @Before
     fun start() {
         compose.setContent { EditorScreen(viewModel = viewModel) }
-        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithText("File").performClick()
+        compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
         status("New piano score")
     }
 
@@ -162,7 +164,13 @@ class EditorFlowTest {
         status("Added. forte, beat 3")
         // The cursor moves back to beat 2; the forte stays selected, and the inspector shows it.
         keys { pressKey(Key.DirectionLeft) }
+        // The inspector shows the forte once the selection has settled.
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Dynamic, Forte").performClick()
+        // The menu opens in a window of its own, a moment later.
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodes(hasContentDescription("piano")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithContentDescription("piano").performClick()
         status("Replaced")
         val directions = viewModel.state.value.score.parts[0].measures[0].directions

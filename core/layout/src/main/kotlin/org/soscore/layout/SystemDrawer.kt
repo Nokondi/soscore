@@ -52,8 +52,13 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val left = options.margin + indent
         val first = sys.measureIndices.first
         val start = AttributeColumns.atStart(left, plan.contexts(first))
-        val measures = spacing.measures(sys, start.end, available = options.pageWidth - options.margin - start.end)
+        // Room after the last barline to warn of the next line's key and time changes.
+        val last = sys.measureIndices.last
+        val warning = plan.warningWidth(last)
+        val available = options.pageWidth - options.margin - start.end - warning
+        val measures = spacing.measures(sys, start.end, available)
         val right = measures.last().right
+        val ahead = AttributeColumns.changes(right + Engraving.ATTRIBUTE_GAP, plan.contexts(last + 1))
 
         // Each staff is drawn with its top line at 0, then moved down into place.
         val drawn = plan.staves.mapIndexed { s, _ ->
@@ -68,7 +73,8 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 lineEnd =
                     right - 1f,
             )
-            d.staffLines(left, right)
+            if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
+            d.staffLines(left, right + warning)
             d
         }
         // Each staff goes its usual gap below the one above, or further if anything above would meet it.
@@ -85,7 +91,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val hits = mutableListOf<HitTarget>()
         drawn.forEachIndexed { s, d ->
             d.items.mapTo(items) { it.movedDown(tops[s]) }
-            d.hits.mapTo(hits) { it.movedDown(tops[s]) }
+            d.hits.mapTo(hits) { labelToNextStaff(it, s, tops).movedDown(tops[s]) }
         }
         val lines = StaffDrawer(0f)
         connect(lines, tops, left, measures, sys.firstLine)
@@ -99,6 +105,16 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             }
         }
         return DrawnSystem(items, hits, SystemLayout(slots, left, right, measureSlots), outline)
+    }
+
+    /**
+     * A part's name is drawn between its staves, so the label of each of its staves but the last reaches down to
+     * the next one: the name, as shown, is inside a label, which reads it in full ("Piano, upper staff").
+     */
+    private fun labelToNextStaff(hit: HitTarget, s: Int, tops: List<Float>): HitTarget {
+        val samePart = plan.staves.getOrNull(s + 1)?.partIndex == plan.staves[s].partIndex
+        if (hit.ref !is ElementRef.StaffRef || !samePart) return hit
+        return hit.copy(bounds = hit.bounds.copy(bottom = tops[s + 1] - tops[s]))
     }
 
     /** The label starting staff [s]'s run on this line: a tap target over its part name, read as a heading. */

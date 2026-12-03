@@ -13,6 +13,11 @@ data class LayoutOptions(
     val partGap: Float = 7f,
     /** Space between lines of music: the bottom line of one line's last staff to the top of the next line. */
     val systemGap: Float = 8f,
+    /**
+     * Lays the whole score out as one line of music at its natural spacing, on one page as wide as the line and as
+     * tall as it needs, with no title: the continuous view, scrolled sideways, for narrow screens such as phones.
+     */
+    val continuous: Boolean = false,
 ) {
     val pageWidth: Float get() = page.width
     val pageHeight: Float get() = page.height
@@ -71,6 +76,11 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         val plan = LayoutPlan(score, options, plans)
         plans.finish()
         val empty = plan.measureCount == 0 || plan.staves.isEmpty()
+        if (options.continuous && !empty) {
+            val page = continuous(plan)
+            systems.finish()
+            return ScoreLayout(listOf(page))
+        }
         val drawn = if (empty) {
             emptyList()
         } else {
@@ -101,6 +111,32 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
         val size = maxOf(MIN_STAFF_SPACE_MM, floor(exact / STAFF_SPACE_STEP) * STAFF_SPACE_STEP)
         return smaller?.takeIf { it.options.page.staffSpaceMm == size }
             ?: ScoreLayouter(options.copy(page = page.withStaffSpace(size)))
+    }
+
+    /**
+     * The continuous view's one page: every measure on one line at its natural width, the page as wide as the line
+     * and as tall as it and the marks above and below it, with the usual margin all round.
+     */
+    private fun continuous(plan: LayoutPlan): PageLayout {
+        val all = 0 until plan.measureCount
+        val line = plan.indent(firstLine = true) + plan.prefixWidth(0) +
+            all.sumOf { plan.naturalWidth(it, it == 0).toDouble() }.toFloat()
+        val width = line + 2 * options.margin
+        val wide = options.copy(page = options.page.copy(width = width))
+        val sys = SystemPlan(all, firstLine = true, lastLine = true)
+        val drawn = systems.draw(listOf(plan.systemKey(sys), width)) { SystemDrawer(plan, wide).draw(sys) }
+        val above = -minOf(0f, drawn.skyline.highest ?: 0f)
+        val below = maxOf(drawn.stavesHeight, drawn.skyline.lowest ?: 0f)
+        val height = options.margin + above + below + options.margin
+        placed.start()
+        reusedPages.start()
+        val page = reusedPages.page(
+            wide.copy(page = wide.page.copy(height = height)),
+            listOf(placed.place(drawn, options.margin + above)),
+        )
+        placed.finish()
+        reusedPages.finish()
+        return page
     }
 
     /** Fills each line with as many measures as fit at their natural width. */

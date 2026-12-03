@@ -61,9 +61,9 @@ import org.soscore.layout.ScoreLayout
 /**
  * Draws a [ScoreLayout] as a vertical stack of pages.
  *
- * Touch: pinch to zoom, drag to scroll, double-tap to fit the page width, tap to report a [ScoreTap].
- * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits the width. Callers add their own key
- * handling (such as moving the selection) through [modifier].
+ * Touch: pinch to zoom, drag to scroll, double-tap to fit (see [ScoreViewState.fit]), tap to report a [ScoreTap].
+ * Keyboard (while focused): `Ctrl` + `=`/`-` zoom, `Ctrl+0` fits. Callers add their own key handling (such as moving
+ * the selection) through [modifier].
  * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
  * order, with its selected state, a click action, and the custom [actions] for it, and the view supports
  * accessibility scroll actions.
@@ -116,7 +116,7 @@ fun ScoreView(
             .onSizeChanged { size ->
                 val first = state.viewSize == IntSize.Zero
                 state.viewSize = size
-                if (first || state.scale == 0f) state.fitWidth(currentLayout)
+                if (first || state.scale == 0f) state.fit(currentLayout)
             }
             .onKeyEvent { event -> event.type == KeyEventType.KeyDown && handleZoomKey(event, state, currentLayout) }
             .onFocusChanged { focused = it.isFocused }
@@ -209,7 +209,7 @@ private fun handleZoomKey(
     when (event.key) {
         Key.Equals, Key.Plus, Key.NumPadAdd -> state.zoomIn()
         Key.Minus, Key.NumPadSubtract -> state.zoomOut()
-        Key.Zero, Key.NumPad0 -> state.fitWidth(layout)
+        Key.Zero, Key.NumPad0 -> state.fit(layout)
         else -> return false
     }
     return true

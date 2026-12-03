@@ -1,10 +1,13 @@
 package org.soscore.app.newscore
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,32 +54,43 @@ fun NewScoreDialog(onCreate: (NewScore) -> Unit, onCancel: () -> Unit) {
         Unit
     }
     LaunchedEffect(Unit) { focus.title.requestFocus() }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            modifier = Modifier
-                .padding(24.dp)
-                .widthIn(max = 720.dp)
-                .semantics { paneTitle = TITLE },
-        ) {
-            Column(Modifier.padding(24.dp)) {
-                Text(TITLE, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                Column(
-                    Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 16.dp),
-                    verticalArrangement = FIELD_SPACING,
-                ) {
-                    AboutFields(form, focus)
-                    InstrumentList(form, focus)
-                    SignFields(form)
-                    TempoFields(form, focus, create)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onCancel) { Text("Cancel") }
-                    Button(onClick = create, modifier = Modifier.padding(start = 8.dp)) { Text(CREATE) }
-                }
+    // The window draws behind the system bars and the on-screen keyboard, and the form keeps clear of them, so the
+    // keyboard never hides its buttons: the fields scroll instead.
+    val window = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    Dialog(onDismissRequest = onCancel, properties = window) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+            Form(form, focus, create, onCancel)
+        }
+    }
+}
+
+/** The form itself: its title, the fields, which scroll, and Cancel and Create score below them. */
+@Composable
+private fun Form(form: NewScoreForm, focus: FormFocus, create: () -> Unit, onCancel: () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier
+            .padding(24.dp)
+            .widthIn(max = 720.dp)
+            .semantics { paneTitle = TITLE },
+    ) {
+        Column(Modifier.padding(24.dp)) {
+            Text(TITLE, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(vertical = 16.dp),
+                verticalArrangement = FIELD_SPACING,
+            ) {
+                AboutFields(form, focus)
+                InstrumentList(form, focus)
+                SignFields(form)
+                TempoFields(form, focus, create)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                Button(onClick = create, modifier = Modifier.padding(start = 8.dp)) { Text(CREATE) }
             }
         }
     }

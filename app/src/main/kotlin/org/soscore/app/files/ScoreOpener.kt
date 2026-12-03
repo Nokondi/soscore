@@ -47,7 +47,7 @@ interface PickedFile {
  * Opens a MusicXML file (plain or compressed; the reader works out which) and lays it out. Runs on whichever
  * thread calls it, so callers keep it off the main thread.
  */
-class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
+class ScoreOpener(private val layouter: () -> ScoreLayouter = ScoreLayouter().let { one -> { one } }) {
 
     /**
      * Gets [file]'s name, then reads it. A name the provider can't give doesn't stop the file opening: it is called
@@ -71,7 +71,7 @@ class ScoreOpener(private val layouter: ScoreLayouter = ScoreLayouter()) {
         OpenResult.Opened(
             name,
             result.score,
-            layouter.layout(result.score),
+            layouter().layout(result.score),
             result.warnings.map { it.message },
             MeasureCheck.problems(result.score),
         )

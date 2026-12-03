@@ -58,7 +58,8 @@ internal val SHORTCUTS = listOf(
         "Score view",
         listOf(
             Shortcut("Ctrl+= and Ctrl+−", "Control equals, and Control minus", "Zoom in and out"),
-            Shortcut("Ctrl+0", "Control zero", "Fit the page width"),
+            Shortcut("Ctrl+0", "Control zero", "Fit the page width, or in the continuous view the line's height"),
+            Shortcut("Ctrl+Shift+V", "Control Shift V", "Switch between the page view and the continuous view"),
         ),
     ),
     ShortcutGroup(

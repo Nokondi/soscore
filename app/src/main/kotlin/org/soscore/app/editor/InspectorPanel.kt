@@ -3,6 +3,8 @@ package org.soscore.app.editor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -69,8 +72,20 @@ internal class InspectorActions(
  * keyboard focus. Every change is an edit, so it can be undone, and the status line says what was done.
  */
 @Composable
-internal fun InspectorPanel(model: InspectorModel, actions: InspectorActions, modifier: Modifier = Modifier) {
-    Surface(modifier.width(WIDTH.dp).fillMaxHeight(), tonalElevation = 2.dp) {
+internal fun InspectorPanel(
+    model: InspectorModel,
+    actions: InspectorActions,
+    modifier: Modifier = Modifier,
+    beside: Boolean = true,
+) {
+    // Beside the score in wide windows; below it, as wide as the window, in narrow ones, where it may take part of
+    // the height and scrolls beyond that.
+    val size = if (beside) {
+        Modifier.width(WIDTH.dp).fillMaxHeight()
+    } else {
+        Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * BELOW_HEIGHT).dp)
+    }
+    Surface(modifier.then(size), tonalElevation = 2.dp) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -154,7 +169,10 @@ internal fun inspectorSlot(
     shown: Boolean,
     model: InspectorModel,
     actions: InspectorActions,
-): @Composable (Boolean) -> Unit = { if (shown) InspectorPanel(model, actions) }
+): @Composable (Boolean) -> Unit = { beside -> if (shown) InspectorPanel(model, actions, beside = beside) }
+
+/** How much of a narrow window's height the inspector below the score may take; beyond that it scrolls. */
+private const val BELOW_HEIGHT = 0.4f
 
 /** One option of a [ChoiceField]: [label] as shown, [spoken] as screen readers say it. */
 internal class Option(val label: String, val spoken: String = label)

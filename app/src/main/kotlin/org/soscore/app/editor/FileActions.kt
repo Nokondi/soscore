@@ -1,6 +1,7 @@
 package org.soscore.app.editor
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,29 +43,38 @@ internal fun FileMenu(actions: FileActions, busy: Boolean, modifier: Modifier = 
     Box(modifier) {
         TextButton(onClick = { open = true }) { Text("File") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            val items = listOf(
-                Triple("New score", "Ctrl+N" to "Control N", actions.newScore),
-                Triple("Open…", "Ctrl+O" to "Control O", actions.open),
-                Triple("Save", "Ctrl+S" to "Control S", actions.save),
-                Triple("Save as…", "Ctrl+Shift+S" to "Control Shift S", actions.saveAs),
-                Triple("Export as compressed MusicXML (.mxl)…", null, actions.export),
-            )
-            for ((label, keys, action) in items) {
-                DropdownMenuItem(
-                    text = { Text(label) },
-                    trailingIcon = keys?.let { { Text(it.first, style = MaterialTheme.typography.labelMedium) } },
-                    enabled = !busy,
-                    modifier = Modifier.semantics {
-                        contentDescription =
-                            if (keys == null) label.trimEnd('…') else "${label.trimEnd('…')}, ${keys.second}"
-                    },
-                    onClick = {
-                        open = false
-                        action()
-                    },
-                )
-            }
+            FileItems(actions, busy) { open = false }
         }
+    }
+}
+
+/**
+ * The File menu's items, in the File menu or, in a narrow window, the "More options" menu, which [onChoose] closes
+ * before the chosen action is done.
+ */
+@Composable
+internal fun ColumnScope.FileItems(actions: FileActions, busy: Boolean, onChoose: () -> Unit) {
+    val items = listOf(
+        Triple("New score", "Ctrl+N" to "Control N", actions.newScore),
+        Triple("Open…", "Ctrl+O" to "Control O", actions.open),
+        Triple("Save", "Ctrl+S" to "Control S", actions.save),
+        Triple("Save as…", "Ctrl+Shift+S" to "Control Shift S", actions.saveAs),
+        Triple("Export as compressed MusicXML (.mxl)…", null, actions.export),
+    )
+    for ((label, keys, action) in items) {
+        DropdownMenuItem(
+            text = { Text(label) },
+            trailingIcon = keys?.let { { Text(it.first, style = MaterialTheme.typography.labelMedium) } },
+            enabled = !busy,
+            modifier = Modifier.semantics {
+                contentDescription =
+                    if (keys == null) label.trimEnd('…') else "${label.trimEnd('…')}, ${keys.second}"
+            },
+            onClick = {
+                onChoose()
+                action()
+            },
+        )
     }
 }
 

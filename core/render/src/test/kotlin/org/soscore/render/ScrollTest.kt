@@ -33,6 +33,22 @@ class ScrollTest {
     }
 
     @Test
+    fun `fitting the continuous view's long line to the height starts at its left end, and scrolls sideways`() {
+        val line = ScoreLayout(listOf(PageLayout(width = 2000f, height = 40f, emptyList(), emptyList(), emptyList())))
+        val state = ScoreViewState().apply { viewSize = IntSize(1000, 800) }
+        // Fitted to the height, it would be 18.8 px a staff space: held to the largest asked for.
+        state.fitHeight(line, maxScale = 12f)
+        assertEquals(12f, state.scale)
+        assertEquals(0f, state.offset.x)
+        assertEquals((800f - 40f * 12f) / 2f, state.offset.y, 0.01f)
+        assertEquals(0f, state.horizontalScroll(line).value)
+        assertEquals(2000f * 12f - 1000f, state.horizontalScroll(line).max, 0.01f)
+        // A short line, too, fits its height: here, at 18.8 px a staff space.
+        state.fitHeight(line, maxScale = 40f)
+        assertEquals(800f * ScoreViewState.FIT_WIDTH_FRACTION / 40f, state.scale, 0.01f)
+    }
+
+    @Test
     fun `scroll value counts from the content's leading edge, margin included`() {
         // Content 3000 px long, scrolled so its start is 1200 px above the view's start.
         assertEquals(

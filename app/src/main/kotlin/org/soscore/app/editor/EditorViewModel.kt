@@ -34,6 +34,7 @@ import org.soscore.editing.Ranges
 import org.soscore.editing.Snapping
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.LayoutOptions
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
@@ -99,6 +100,8 @@ data class EditorUiState(
     val measureList: Boolean = false,
     /** Whether the inspector is shown, or null until it's shown or hidden: then it's shown in wide windows. */
     val inspector: Boolean? = null,
+    /** Whether the score is shown as one long line, scrolled sideways, rather than in pages. */
+    val continuous: Boolean = false,
     /** Whether the New Score form is open. */
     val choosingNew: Boolean = false,
     /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
@@ -124,8 +127,15 @@ data class EditorUiState(
  * moved with the keyboard, accessibility actions, or by tapping a symbol. Every edit can be undone.
  */
 class EditorViewModel : ViewModel() {
-    private val layouter = ScoreLayouter()
-    private val opener = ScoreOpener(layouter)
+    /** Lays out the score in pages, or as one line for the continuous view, whichever is shown. */
+    private val pages = ScoreLayouter()
+    private val line = ScoreLayouter(LayoutOptions(continuous = true))
+
+    /** Whether the continuous view is shown: set only on [editor], and read by layouts made anywhere. */
+    @Volatile
+    private var continuous = false
+    private val layouter: ScoreLayouter get() = if (continuous) line else pages
+    private val opener = ScoreOpener { layouter }
 
     /**
      * The score being edited. It's used only on [editor], one task at a time and in the order they were asked for,
@@ -331,6 +341,45 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    /** The page view, or the continuous view of one long line, for narrow screens. */
+    val views = Views()
+
+    inner class Views {
+        /** Whether the user has chosen a view: until then, the view follows the window's width. */
+        private var chosen = false
+
+        /**
+         * Shows the continuous view in a [compact] window, such as a phone's, and pages otherwise, until a view is
+         * chosen.
+         */
+        fun follow(compact: Boolean) {
+            if (!chosen) show(compact, status = null)
+        }
+
+        /** Switches between the page view and the continuous view, and says which is shown. */
+        fun toggle() {
+            chosen = true
+            val on = !_state.value.continuous
+            show(on, if (on) CONTINUOUS_VIEW else PAGE_VIEW)
+        }
+
+        private fun show(on: Boolean, status: String?) {
+            if (on == _state.value.continuous && status == null) return
+            viewModelScope.launch {
+                val (score, layout) = withContext(editor) {
+                    continuous = on
+                    val score = session.score
+                    score to layouter.layout(score)
+                }
+                _state.update { s ->
+                    // An edit still being laid out will be laid out in the new view.
+                    val shown = if (s.score === score) s.copy(layout = layout) else s
+                    shown.copy(continuous = on, status = status ?: s.status)
+                }
+            }
+        }
+    }
+
     /** New scores. Opening files is [open]. */
     val documents = Documents()
 
@@ -438,7 +487,7 @@ class EditorViewModel : ViewModel() {
             if (becomesTheFile) {
                 drafts.changed()
                 drafts.remember(document())
-                drafts.recordRecent(document(), _state.value.score.metadata.title, _state.value.layout)
+                drafts.recordRecent(document(), _state.value.score, _state.value.layout)
                 documents.saved()
             }
         }
@@ -607,11 +656,26 @@ class EditorViewModel : ViewModel() {
             }
         }
 
-        /** Lists the score's file, if it has one, as just opened or saved, with a picture of [layout]. */
-        internal fun recordRecent(document: DocumentStore.Document, title: String, layout: ScoreLayout) {
+        /**
+         * Lists the score's file, if it has one, as just opened or saved, with a picture of [score]'s first line, from
+         * [layout], or, in the continuous view, from its pages.
+         */
+        internal fun recordRecent(document: DocumentStore.Document, score: Score, layout: ScoreLayout) {
             val recents = recents ?: return
             val uri = document.uri ?: return
-            viewModelScope.launch { runCatching { recents.record(uri, document.name, title, layout) } }
+            val inPages = !continuous
+            viewModelScope.launch {
+                runCatching {
+                    val pages = if (inPages) {
+                        layout
+                    } else {
+                        withContext(Dispatchers.Default) {
+                            ScoreLayouter().layout(score)
+                        }
+                    }
+                    recents.record(uri, document.name, score.metadata.title, pages)
+                }
+            }
         }
 
         /** After an edit: keeps a draft a few seconds later, if the score has unsaved changes, or forgets it. */
@@ -696,7 +760,7 @@ class EditorViewModel : ViewModel() {
         if (!keepDraft) drafts.clear()
         val document = saving.document(opened.name).takeIf { opened.file != null }
         drafts.remember(document)
-        document?.let { drafts.recordRecent(it, opened.score.metadata.title, opened.layout) }
+        document?.let { drafts.recordRecent(it, opened.score, opened.layout) }
         describer = session.describer
         update {
             it.copy(
@@ -1027,6 +1091,9 @@ class EditorViewModel : ViewModel() {
                 "New score, $title, for $instruments, $measures."
             }
         }
+
+        const val CONTINUOUS_VIEW = "Continuous view: the music on one line, scrolled sideways."
+        const val PAGE_VIEW = "Page view."
 
         /** The name of a new score, until it's saved with one. */
         const val UNTITLED = "Untitled score"

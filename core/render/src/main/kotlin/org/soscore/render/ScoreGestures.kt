@@ -91,9 +91,9 @@ internal fun Modifier.panAndZoom(state: ScoreViewState, drag: DragOwner, placing
     }
 
 /**
- * Taps report what they hit, double taps fit the page width, and long presses ask for the menu of what they hit; not
- * while [placing], when a tap places a symbol. Accessibility clicks don't come this way, so a screen reader's double
- * tap still reaches each symbol's node.
+ * Taps report what they hit, double taps fit the score to the view, and long presses ask for the menu of what they
+ * hit; not while [placing], when a tap places a symbol. Accessibility clicks don't come this way, so a screen
+ * reader's double tap still reaches each symbol's node.
  */
 internal fun Modifier.taps(
     state: ScoreViewState,
@@ -104,7 +104,7 @@ internal fun Modifier.taps(
     placing: () -> Boolean,
 ): Modifier = pointerInput(state) {
     detectTapGestures(
-        onDoubleTap = { if (!placing()) state.fitWidth(layout()) },
+        onDoubleTap = { if (!placing()) state.fit(layout()) },
         onLongPress = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onMenu) },
         onTap = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onTap) },
     )

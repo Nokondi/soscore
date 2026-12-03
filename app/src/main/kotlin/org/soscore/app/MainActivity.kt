@@ -77,7 +77,12 @@ class MainActivity : ComponentActivity() {
                 KeyboardShortcutInfo("Clear selection", KeyEvent.KEYCODE_ESCAPE, 0),
                 KeyboardShortcutInfo("Zoom in", KeyEvent.KEYCODE_EQUALS, ctrl),
                 KeyboardShortcutInfo("Zoom out", KeyEvent.KEYCODE_MINUS, ctrl),
-                KeyboardShortcutInfo("Fit page width", KeyEvent.KEYCODE_0, ctrl),
+                KeyboardShortcutInfo("Fit the score to the view", KeyEvent.KEYCODE_0, ctrl),
+                KeyboardShortcutInfo(
+                    "Switch between page and continuous view",
+                    KeyEvent.KEYCODE_V,
+                    ctrl or KeyEvent.META_SHIFT_ON,
+                ),
             ),
         )
     }

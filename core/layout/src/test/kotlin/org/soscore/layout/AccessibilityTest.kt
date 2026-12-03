@@ -251,6 +251,15 @@ class ScoreDescriberTest {
         val layout = ScoreLayouter().layout(s)
         assertTrue(layout.pages.sumOf { it.systems.size } > 1)
         assertEquals(1, layout.navigationOrder.count { it is ElementRef.AttributeRef && it.kind == AttributeKind.CLEF })
+        // Each later line's clef is a reminder; the first is not.
+        val clefs = layout.pages.flatMapIndexed { p, page ->
+            page.hitTargets.withIndex().filter { (_, t) ->
+                (t.ref as? ElementRef.AttributeRef)?.kind ==
+                    AttributeKind.CLEF
+            }
+                .map { (i, _) -> layout.isReminder(p, i) }
+        }
+        assertEquals(listOf(false) + List(clefs.size - 1) { true }, clefs)
     }
 
     @Test

@@ -117,6 +117,12 @@ object Descriptions {
         return if (offset % beat == 0) "beat ${offset / beat + 1}" else "after beat ${offset / beat + 1}"
     }
 
+    /**
+     * Said before a clef or key signature repeated at the start of a line, as a reminder, read where it's drawn:
+     * "reminder, treble clef, measure 1", the rest being the one it repeats, which names the measure that set it.
+     */
+    const val REMINDER = "reminder"
+
     /** Which staff of a part with [count] staves: "upper staff" or "lower staff" for a grand staff. */
     fun staff(staff: Int, count: Int): String = when {
         count == 2 && staff == 0 -> "upper staff"

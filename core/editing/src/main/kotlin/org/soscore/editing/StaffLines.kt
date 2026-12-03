@@ -18,20 +18,37 @@ internal class EventPlace(val part: Int, val staff: Int, val measure: Int)
  * before and after a note are found along these, across barlines.
  */
 internal class StaffLine(val events: List<Pair<EventPlace, Event>>) {
+    private val positions: Map<ElementId, Int> by lazy {
+        HashMap<ElementId, Int>(events.size * 2).apply { events.forEachIndexed { i, e -> putIfAbsent(e.second.id, i) } }
+    }
+
     /** The position of the event [id] in this line, or -1. */
-    fun indexOf(id: ElementId): Int = events.indexOfFirst { it.second.id == id }
+    fun indexOf(id: ElementId): Int = positions[id] ?: -1
 }
 
-/** Every staff of every part, as a [StaffLine]. */
-internal fun Score.staffLines(): List<StaffLine> = parts.flatMapIndexed { p, part ->
-    (0 until part.staves).map { s ->
-        StaffLine(
-            part.measures.flatMapIndexed { m, measure ->
-                measure.staves[s].events.map { EventPlace(p, s, m) to it }
-            },
-        )
+/**
+ * Every staff of every part, as a [StaffLine]. Worked out once per score: a score never changes, and the edits on
+ * offer are checked for each symbol in view as screen readers and switch devices ask for them, each check needing
+ * these lines, which run through the whole score.
+ */
+internal fun Score.staffLines(): List<StaffLine> {
+    lastLines?.let { (score, lines) -> if (score === this) return lines }
+    val lines = parts.flatMapIndexed { p, part ->
+        (0 until part.staves).map { s ->
+            StaffLine(
+                part.measures.flatMapIndexed { m, measure ->
+                    measure.staves[s].events.map { EventPlace(p, s, m) to it }
+                },
+            )
+        }
     }
+    lastLines = this to lines
+    return lines
 }
+
+/** The score [staffLines] last worked on, and its lines; read and written whole, so any thread sees a matching pair. */
+@Volatile
+private var lastLines: Pair<Score, List<StaffLine>>? = null
 
 /** A note within the score: note [index] of event [event], at [position] in [line]. */
 internal class NoteAt(val line: StaffLine, val position: Int, val index: Int) {

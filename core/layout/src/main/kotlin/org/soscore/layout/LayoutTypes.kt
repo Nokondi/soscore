@@ -302,6 +302,21 @@ data class ScoreLayout(val pages: List<PageLayout>) {
     }
 
     /**
+     * Whether hit target [index] on page [page] repeats an element drawn before it: a reminder clef or key at the
+     * start of a later line, which refers back to the measure that set it.
+     */
+    fun isReminder(page: Int, index: Int): Boolean = (page to index) in reminders
+
+    private val reminders: Set<Pair<Int, Int>> by lazy {
+        val seen = mutableSetOf<ElementRef>()
+        buildSet {
+            pages.forEachIndexed { p, page ->
+                page.hitTargets.forEachIndexed { i, target -> if (!seen.add(target.ref)) add(p to i) }
+            }
+        }
+    }
+
+    /**
      * Where [offset] ticks into measure [measureId] of the first part is drawn on staff [staff] of part [part], or null
      * if it isn't. Every part's measures line up with the first part's, so its measure IDs find any part's.
      */

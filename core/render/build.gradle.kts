@@ -50,9 +50,11 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.foundation)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.customview)
 
     testImplementation(project(":core:musicxml"))
     testImplementation(project(":core:editing"))
+    testImplementation(testFixtures(project(":core:model")))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(kotlin("test"))

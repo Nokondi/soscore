@@ -1,21 +1,11 @@
 package org.soscore.render
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.traversalIndex
-import org.soscore.layout.Descriptions
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 import org.soscore.model.ElementId
@@ -132,44 +122,6 @@ internal fun DrawScope.drawCursor(
         cornerRadius = CornerRadius(HEAD_HALF_HEIGHT * s),
         style = Stroke(OUTLINE_WIDTH * s),
     )
-}
-
-/**
- * The cursor's accessibility node, over it on the page and first in the score's reading order, so TalkBack users find
- * it straight away: read as "Input cursor" and where it is, activated to place a note, with the cursor's actions.
- */
-@Composable
-internal fun CursorNode(layout: ScoreLayout, state: ScoreViewState, cursor: ScoreCursor) {
-    val (page, box) = cursor.bounds(layout) ?: return
-    val minPx = minTouchTargetPx()
-    Box(
-        Modifier
-            // At least the minimum touch target each way, so it's easy to find by touch with TalkBack.
-            .placeAt { state.toScreen(layout, page, box).atLeast(minPx) }
-            .semantics {
-                contentDescription = Descriptions.spoken("Input cursor: ${cursor.description}")
-                traversalIndex = -1f
-                onClick(label = "place note") {
-                    cursor.place()
-                    true
-                }
-                customActions = cursor.actions.map {
-                    CustomAccessibilityAction(it.label) {
-                        it.perform()
-                        true
-                    }
-                }
-            },
-    )
-}
-
-/** This rectangle grown about its centre to at least [size] each way. */
-private fun Rect.atLeast(size: Float): Rect {
-    val cx = (left + right) / 2
-    val cy = (top + bottom) / 2
-    val halfW = maxOf(right - left, size) / 2
-    val halfH = maxOf(bottom - top, size) / 2
-    return Rect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
 }
 
 internal const val GHOST_ALPHA = 0.45f

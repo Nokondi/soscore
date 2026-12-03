@@ -15,16 +15,19 @@ import org.soscore.app.files.ScoreFile
 
 /**
  * A document from the system's file picker, saved to through its provider. Writing replaces its contents (`"wt"`);
- * a provider that can't do that throws, and the caller saves a copy elsewhere instead.
+ * a provider that can't do that throws, and the caller saves a copy elsewhere instead. One soscore may write only
+ * while it's open, not [lasting], as from another app that gave no lasting permission, has no address to find it by
+ * again, so it's not reopened or listed as recent.
  */
 internal class DocumentFile(
     private val resolver: ContentResolver,
     private val uri: Uri,
     override val compressed: Boolean = false,
+    private val lasting: Boolean = true,
 ) : ScoreFile {
     override fun name(): String = displayName(resolver, uri)
 
-    override fun uri(): String = uri.toString()
+    override fun uri(): String? = uri.toString().takeIf { lasting }
 
     override fun write(bytes: ByteArray) {
         // Providers say they can't replace a file's contents in several ways: each is the same to the caller.
@@ -39,11 +42,11 @@ internal class DocumentFile(
     }
 
     companion object {
-        /** The document [uri], from opening it: compressed if its name says `.mxl`. */
-        fun opened(resolver: ContentResolver, uri: Uri): DocumentFile {
+        /** The document [uri], from opening it: compressed if its name says `.mxl`; found again later if [lasting]. */
+        fun opened(resolver: ContentResolver, uri: Uri, lasting: Boolean = true): DocumentFile {
             val compressed = runCatching { displayName(resolver, uri) }.getOrNull()
                 ?.endsWith(".mxl", ignoreCase = true) == true
-            return DocumentFile(resolver, uri, compressed)
+            return DocumentFile(resolver, uri, compressed, lasting)
         }
 
         /**

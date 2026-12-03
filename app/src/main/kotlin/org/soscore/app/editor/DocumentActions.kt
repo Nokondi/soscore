@@ -53,7 +53,7 @@ internal fun DocumentEffects(
         when (proceed) {
             Leaving.OPEN -> current.openFile()
             Leaving.CLOSE -> current.close()
-            Leaving.NEW, null -> Unit
+            Leaving.NEW, Leaving.RECEIVED, null -> Unit
         }
         if (proceed != null) current.proceeded()
     }
@@ -72,7 +72,7 @@ internal fun SaveChangesDialog(
 ) {
     val then = when (leaving) {
         Leaving.NEW -> "before starting a new score"
-        Leaving.OPEN -> "before opening another file"
+        Leaving.OPEN, Leaving.RECEIVED -> "before opening another file"
         Leaving.CLOSE -> "before closing"
     }
     AlertDialog(

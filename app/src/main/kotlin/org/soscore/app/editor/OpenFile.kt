@@ -110,11 +110,20 @@ fun OpenErrorDialog(error: OpenResult.Failed, onClose: () -> Unit) {
     )
 }
 
-/** The document [uri], picked to open: read, and saved back to, through its provider. */
-internal class DocumentPick(private val resolver: ContentResolver, private val uri: Uri) : PickedFile {
+/**
+ * The document [uri], picked to open: read, and saved back to, through its provider, if [canSave]. One another app
+ * sent can't always be saved back to: an email's attachment, say; saving it asks where. Nor can it always be found
+ * again once soscore closes ([lasting]); if not, it isn't reopened or listed as recent.
+ */
+internal class DocumentPick(
+    private val resolver: ContentResolver,
+    private val uri: Uri,
+    private val canSave: Boolean = true,
+    private val lasting: Boolean = true,
+) : PickedFile {
     override fun name() = displayName(resolver, uri)
 
     override fun open() = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 
-    override fun writable() = DocumentFile.opened(resolver, uri)
+    override fun writable() = if (canSave) DocumentFile.opened(resolver, uri, lasting) else null
 }

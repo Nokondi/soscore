@@ -2,6 +2,7 @@ package org.soscore.app.editor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -513,11 +514,32 @@ class EditorViewModel : ViewModel() {
             }
         }
 
+        /** A file another app asked soscore to open, while the user is asked whether to save the score shown. */
+        private var received: PickedFile? = null
+
+        /**
+         * Opens [file], which another app asked soscore to open, first asking whether to save unsaved changes. It
+         * waits for a draft left from last time to be recovered, so the question covers it.
+         */
+        fun receive(file: PickedFile) {
+            viewModelScope.launch {
+                drafts.attached.await()
+                received = file
+                leave(Leaving.RECEIVED)
+            }
+        }
+
         /** The screen has done what [EditorUiState.proceed] asked. */
         fun proceeded() = _state.update { it.copy(proceed = null) }
 
         private fun carryOn(leaving: Leaving) = when (leaving) {
             Leaving.NEW -> starting.start()
+
+            Leaving.RECEIVED -> received?.let {
+                received = null
+                open(it)
+            }
+
             else -> _state.update { it.copy(proceed = leaving) }
         }
     }
@@ -559,6 +581,9 @@ class EditorViewModel : ViewModel() {
         private val saver = ScoreSaver()
         private var waiting: Job? = null
 
+        /** Done once drafts are attached and a draft left from last time is recovered, or found not to be there. */
+        internal val attached = CompletableDeferred<Unit>()
+
         /** Where files opened and saved are listed, for the Library. */
         private var recents: RecentRecorder? = null
 
@@ -576,7 +601,10 @@ class EditorViewModel : ViewModel() {
             if (this.store != null) return
             this.store = store
             this.recents = recents
-            viewModelScope.launch { if (!recoverDraft(store, reopen) && reopenLast) reopenLast(store, reopen) }
+            viewModelScope.launch {
+                if (!recoverDraft(store, reopen) && reopenLast) reopenLast(store, reopen)
+                attached.complete(Unit)
+            }
         }
 
         /** Lists the score's file, if it has one, as just opened or saved, with a picture of [layout]. */
@@ -1037,7 +1065,14 @@ private const val NOT_ALL_SHOWN = "Some of it can't be shown yet: see the notice
 data class SaveAsRequest(val name: String, val compressed: Boolean)
 
 /** What the user wants to do that leaves the score: start a new one, open a file, or close soscore. */
-enum class Leaving { NEW, OPEN, CLOSE }
+enum class Leaving {
+    NEW,
+    OPEN,
+    CLOSE,
+
+    /** Opening a file another app asked soscore to open. */
+    RECEIVED,
+}
 
 /** Lists a file just opened or saved in the Library: at [uri], named [name], titled [title], looking like [layout]. */
 fun interface RecentRecorder {

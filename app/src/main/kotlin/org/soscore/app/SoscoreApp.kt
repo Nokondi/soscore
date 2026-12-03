@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -40,10 +41,16 @@ private enum class Screen { LIBRARY, EDITOR }
 /**
  * soscore: the Library, then the editor, and Back from the editor to the Library. It starts on the Library, or in the
  * editor if there's a draft of unsaved changes to recover. When Android brings it back after closing it, it comes
- * back to the screen it was on, reopening the file that was open.
+ * back to the screen it was on, reopening the file that was open. A file another app asks it to open, [received],
+ * opens in the editor; [onReceive] says it's been taken.
  */
 @Composable
-fun SoscoreApp(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewModel()) {
+fun SoscoreApp(
+    modifier: Modifier = Modifier,
+    received: Received? = null,
+    onReceive: () -> Unit = {},
+    viewModel: EditorViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val store = remember(context) { DocumentStore(File(context.filesDir, "documents")) }
     val recents = remember(context) { RecentFiles.of(context) }
@@ -61,6 +68,14 @@ fun SoscoreApp(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewM
             reopenLast = returning,
         )
         if (screen == null) screen = if (draft) Screen.EDITOR else Screen.LIBRARY
+    }
+    // A file from another app opens in the editor, asking first whether to save unsaved changes.
+    val taken by rememberUpdatedState(onReceive)
+    LaunchedEffect(received) {
+        val file = received ?: return@LaunchedEffect
+        viewModel.documents.receive(DocumentPick(context.contentResolver, file.uri, file.canSave, file.lasting))
+        screen = Screen.EDITOR
+        taken()
     }
     when (screen) {
         Screen.EDITOR -> EditorScreen(modifier, onClose = { screen = Screen.LIBRARY })

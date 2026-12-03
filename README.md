@@ -34,6 +34,23 @@ Or open the folder in Android Studio and run the `app` configuration.
 
 Look through the comparison images before recording.
 
+## Benchmarks
+
+`benchmark` holds Macrobenchmark tests, run against a release-like `benchmark` build of the app on a device or
+emulator. `ScrollBenchmark` opens the 50-page test score, as a file shared from another app, and records frame times
+while scrolling it.
+
+```sh
+ANDROID_SERIAL=emulator-5554 ./gradlew :benchmark:connectedBenchmarkAndroidTest
+```
+
+- Set `ANDROID_SERIAL` when several devices are connected: connected tests otherwise run on all of them.
+- The run installs the `benchmark` build over the debug one (same signing key; the app's data is kept), and leaves it
+  installed afterwards. Install the debug build again with `./gradlew installDebug`.
+- Results are in `benchmark/build/outputs/connected_android_test_additional_output/`.
+- Add `-Pandroid.testInstrumentationRunnerArguments.talkback=true` to also measure with TalkBack on. It turns TalkBack
+  on for the run and puts the device's accessibility services back afterwards, so use it only on a test device.
+
 ## Code checks
 
 CI runs all of these; run them locally before pushing.
@@ -58,6 +75,7 @@ CI runs all of these; run them locally before pushing.
 | `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
 | `app` | The Android app: editor screen, view model, sample score. |
+| `benchmark` | Macrobenchmark tests of the app's speed on a device: scrolling the 50-page score. |
 | `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. |
 
 ## Licenses

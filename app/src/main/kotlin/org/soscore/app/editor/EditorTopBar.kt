@@ -45,6 +45,8 @@ internal class TopBarActions(
     val fit: () -> Unit,
     val toggleView: () -> Unit,
     val inspector: (shown: Boolean) -> Unit,
+    /** Plays the score, or stops it. */
+    val play: () -> Unit = {},
 ) {
     companion object {
         /** The actions on [viewModel] and [viewState], fitting the [layout] shown at the time. */
@@ -58,6 +60,7 @@ internal class TopBarActions(
             ),
             undo = viewModel.editing::undo,
             redo = viewModel.editing::redo,
+            play = viewModel.playback::toggle,
             setMode = viewModel::setMode,
             shortcuts = viewModel.notices::showShortcuts,
             zoomIn = viewState::zoomIn,
@@ -83,6 +86,8 @@ internal data class TopBarState(
     val entryLength: String,
     /** Whether the continuous view is shown, rather than pages. */
     val continuous: Boolean,
+    /** Whether the score is playing. */
+    val playing: Boolean = false,
 ) {
     companion object {
         fun of(state: EditorUiState) = TopBarState(
@@ -94,6 +99,7 @@ internal data class TopBarState(
             state.mode,
             lengthName(state.inputDuration).replaceFirstChar(Char::uppercase) + " notes",
             state.continuous,
+            state.playing,
         )
     }
 }
@@ -131,6 +137,8 @@ internal fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector:
             TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)
             val redo = state.redoName?.let { "Redo ${it.lowercase()}" } ?: "Redo"
             TextSymbolButton("↷", redo, actions.redo, enabled = state.redoName != null)
+            // Beside Add and Edit at the bottom on a phone, with the palette.
+            if (toggle) PlayButton(state.playing, actions.play)
             // The length Add mode enters, shown in words while it's in use; on a phone the status line says it.
             if (state.mode == EditMode.ADD && full) {
                 Text(state.entryLength, Modifier.padding(horizontal = 8.dp))

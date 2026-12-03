@@ -4,7 +4,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -73,6 +75,12 @@ class PhoneLayoutTest {
         compose.runOnIdle { viewModel.views.follow(compact = true) }
         compose.waitForIdle()
         assertEquals(false, viewModel.state.value.continuous)
+    }
+
+    @Test
+    fun `Play is beside Add and Edit at the bottom, once, never in a menu`() {
+        compose.onAllNodes(hasText("Play") and hasClickAction()).assertCountEquals(1)
+        compose.onNode(hasText("Play") and hasClickAction()).assertIsDisplayed()
     }
 
     @Test

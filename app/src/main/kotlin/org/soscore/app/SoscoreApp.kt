@@ -34,6 +34,7 @@ import org.soscore.app.library.LibraryScreen
 import org.soscore.app.library.RecentFile
 import org.soscore.app.library.RecentFiles
 import org.soscore.app.newscore.NewScoreDialog
+import org.soscore.app.playback.AndroidMidiPlayer
 
 /** soscore's two screens. */
 private enum class Screen { LIBRARY, EDITOR }
@@ -70,6 +71,7 @@ fun SoscoreApp(
             recents = RecentRecorder(recents::record),
             reopenLast = returning,
         )
+        viewModel.playback.attach(AndroidMidiPlayer(context))
         if (screen == null) screen = if (draft) Screen.EDITOR else Screen.LIBRARY
     }
     // A file from another app opens in the editor, asking first whether to save unsaved changes.

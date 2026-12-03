@@ -103,6 +103,8 @@ data class EditorUiState(
     val inspector: Boolean? = null,
     /** Whether the score is shown as one long line, scrolled sideways, rather than in pages. */
     val continuous: Boolean = false,
+    /** Whether the score is playing, or about to: from Play until it stops. */
+    val playing: Boolean = false,
     /** Whether the New Score form is open. */
     val choosingNew: Boolean = false,
     /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
@@ -168,6 +170,14 @@ class EditorViewModel : ViewModel() {
         val selection = _state.value.selection
         val session = session
         viewModelScope.launch(editor) { session.select(selection) }
+    }
+
+    /** Playing the score. */
+    val playback = Playback(state, { change -> _state.update(change) }, viewModelScope)
+
+    // Playing stops when the editor's gone for good.
+    init {
+        addCloseable { playback.stopQuietly() }
     }
 
     /** Edits to the score, and undo and redo. */
@@ -247,6 +257,8 @@ class EditorViewModel : ViewModel() {
     private fun runEdit(action: (EditSession) -> String) {
         val session = session
         val selected = _state.value.selection
+        // What's heard is never out of date: an edit stops the score playing first.
+        val stopped = playback.stopQuietly()
         viewModelScope.launch {
             val timing = EditTiming()
             val shown = withContext(editor) {
@@ -278,7 +290,7 @@ class EditorViewModel : ViewModel() {
                     // Unless something else was selected meanwhile, which the session will catch up with.
                     selection = if (s.selection == selected) shown.place.first else s.selection,
                     cursor = shown.place.second,
-                    status = shown.status,
+                    status = if (stopped) "Stopped playing. ${shown.status}" else shown.status,
                     undoName = shown.undoRedo.first,
                     redoName = shown.undoRedo.second,
                     measureProblems = shown.problems,
@@ -777,6 +789,7 @@ class EditorViewModel : ViewModel() {
     }
 
     private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened), keepDraft: Boolean = false) {
+        playback.stopQuietly()
         session = EditSession(opened.score)
         saving.opened(opened)
         if (!keepDraft) drafts.clear()

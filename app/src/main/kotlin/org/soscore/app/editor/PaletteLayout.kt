@@ -101,18 +101,24 @@ internal fun WithPalette(
 internal const val WIDE_DP = 600
 
 /**
- * The palette across the bottom of a narrow window: Add and Edit mode, as the top bar has no room for them, and the
- * buttons, on one row scrolled sideways until they're expanded into rows that show every one at once. The "Palette"
- * button beside the modes expands and collapses them, and says which they are.
+ * The palette across the bottom of a narrow window: Add and Edit mode and [play], as the top bar has no room for them,
+ * and the buttons, on one row scrolled sideways until they're expanded into rows that show every one at once. The
+ * "Palette" button beside the modes expands and collapses them, and says which they are.
  */
 @Composable
-internal fun Across(adding: Boolean, setMode: (EditMode) -> Unit, groups: @Composable () -> Unit) {
+internal fun Across(
+    adding: Boolean,
+    setMode: (EditMode) -> Unit,
+    groups: @Composable () -> Unit,
+    play: @Composable () -> Unit = {},
+) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggle = { expanded = !expanded }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * EXPANDED_HEIGHT).dp
     Column(Modifier.padding(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ModeToggle(if (adding) EditMode.ADD else EditMode.EDIT, setMode, Modifier.weight(1f, fill = false))
+            play()
             PaletteButton(
                 "Palette",
                 selected = expanded,

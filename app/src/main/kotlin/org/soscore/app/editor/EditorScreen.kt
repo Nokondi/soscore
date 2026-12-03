@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -51,6 +53,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.soscore.editing.Edits
@@ -82,6 +86,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
+    StopPlayingWhenLeft(viewModel.playback)
     FocusScoreAfterSigns(state.signPanel != null || state.signDialog != null, scoreFocus)
     FitTheView(compact, state, viewState, viewModel.views::follow)
 
@@ -224,10 +229,26 @@ private fun handleScoreKey(event: KeyEvent, state: EditorUiState, viewModel: Edi
 private fun scoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel, view: ScoreViewState): Boolean =
     event.type == KeyEventType.KeyDown &&
         (
-            handleMenuKey(event, state, viewModel.menus, view) ||
+            playKey(event, viewModel.playback) ||
+                handleMenuKey(event, state, viewModel.menus, view) ||
                 handleRangeKey(event, state, viewModel) ||
                 handleScoreKey(event, state, viewModel)
             )
+
+/** Stops [playback] when SOScore goes into the background, and when the editor is left. */
+@Composable
+private fun StopPlayingWhenLeft(playback: Playback) {
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playback.stop() }
+    DisposableEffect(playback) { onDispose { playback.stop() } }
+}
+
+/** `Space`, on the score, plays it or stops it. Returns whether the key was used. */
+private fun playKey(event: KeyEvent, playback: Playback): Boolean {
+    val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed
+    if (event.key != Key.Spacebar || !plain) return false
+    playback.toggle()
+    return true
+}
 
 /** Arrow keys, Home and End move the selection through the score in reading order; Escape clears it. */
 private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {

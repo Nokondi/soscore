@@ -101,3 +101,13 @@ internal class AttributeColumns(val clefX: Float?, val keyX: Float?, val timeX: 
         }
     }
 }
+
+/**
+ * Room at the end of a line ending with measure [i] to warn of the key and time changes the next measure starts
+ * with, after the line's last barline, as engravers do; 0 if it changes neither, or if [i] is the last measure.
+ */
+internal fun LayoutPlan.warningWidth(i: Int): Float {
+    if (i + 1 >= measureCount) return 0f
+    val ahead = AttributeColumns.changes(0f, contexts(i + 1))
+    return if (ahead.keyX == null && ahead.timeX == null) 0f else Engraving.ATTRIBUTE_GAP + ahead.end
+}

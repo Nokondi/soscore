@@ -46,6 +46,16 @@ internal fun StaffDrawer.clefChange(x0: Float, next: Context) {
 }
 
 /**
+ * At the end of a line, after its last barline, the key and time changes the next line starts with ([next]), laid
+ * out in [columns], to warn of them. They're drawn only: not tapped, and not in the reading order, as the change
+ * itself, at the start of the next line, is where it's selected and heard.
+ */
+internal fun StaffDrawer.changesAhead(columns: AttributeColumns, next: Context) {
+    val warning = StaffDrawer(staffTop, staff).apply { attributes(columns, next, atStart = false) }
+    items += warning.items
+}
+
+/**
  * Naturals cancelling the previous key's accidentals (where the key changes), then the new key's accidentals.
  * The whole group is one hit target, so a change to C major, drawn as naturals only, can still be selected.
  */

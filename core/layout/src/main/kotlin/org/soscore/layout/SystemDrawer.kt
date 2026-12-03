@@ -52,8 +52,13 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val left = options.margin + indent
         val first = sys.measureIndices.first
         val start = AttributeColumns.atStart(left, plan.contexts(first))
-        val measures = spacing.measures(sys, start.end, available = options.pageWidth - options.margin - start.end)
+        // Room after the last barline to warn of the next line's key and time changes.
+        val last = sys.measureIndices.last
+        val warning = plan.warningWidth(last)
+        val available = options.pageWidth - options.margin - start.end - warning
+        val measures = spacing.measures(sys, start.end, available)
         val right = measures.last().right
+        val ahead = AttributeColumns.changes(right + Engraving.ATTRIBUTE_GAP, plan.contexts(last + 1))
 
         // Each staff is drawn with its top line at 0, then moved down into place.
         val drawn = plan.staves.mapIndexed { s, _ ->
@@ -68,7 +73,8 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 lineEnd =
                     right - 1f,
             )
-            d.staffLines(left, right)
+            if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
+            d.staffLines(left, right + warning)
             d
         }
         // Each staff goes its usual gap below the one above, or further if anything above would meet it.

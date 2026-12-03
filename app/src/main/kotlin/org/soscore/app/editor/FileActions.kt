@@ -2,6 +2,7 @@ package org.soscore.app.editor
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -111,10 +112,13 @@ internal fun ConfirmOverwriteDialog(
                     "would remove that content. Save a copy instead to keep the original as it is.",
             )
         },
-        confirmButton = { TextButton(onClick = onSaveCopy) { Text("Save a copy") } },
-        dismissButton = {
-            TextButton(onClick = onSaveOver) { Text("Save over it") }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+        // One row, in the order they're shown, so Tab and screen readers go through them left to right.
+        confirmButton = {
+            Row {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onSaveOver) { Text("Save over it") }
+                TextButton(onClick = onSaveCopy) { Text("Save a copy") }
+            }
         },
     )
 }

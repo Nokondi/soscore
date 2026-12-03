@@ -3,6 +3,7 @@ package org.soscore.app.editor
 import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,10 +80,14 @@ internal fun SaveChangesDialog(
         onDismissRequest = onCancel,
         title = { Text("Save changes to $name?") },
         text = { Text("Save the changes $then? If you don't save them, they'll be lost.") },
-        confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
-        dismissButton = {
-            TextButton(onClick = onDiscard) { Text("Don't save") }
-            TextButton(onClick = onCancel) { Text("Cancel") }
+        // One row, in the order they're shown, so Tab and screen readers go through them left to right: the
+        // dialog's own slots for the buttons put them in another order from the one on screen.
+        confirmButton = {
+            Row {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                TextButton(onClick = onDiscard) { Text("Don't save") }
+                TextButton(onClick = onSave) { Text("Save") }
+            }
         },
     )
 }

@@ -34,6 +34,20 @@ Or open the folder in Android Studio and run the `app` configuration.
 
 Look through the comparison images before recording.
 
+## Accessibility checks on a device
+
+`app/src/androidTest` runs Google's Accessibility Test Framework, the checks Accessibility Scanner makes, on every
+screen and dialog: touch targets, names, overlapping controls, cut-off text and text contrast. They need a device or
+emulator, as they use its accessibility services.
+
+```sh
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+```
+
+- **Use a test device or emulator only:** each test starts from an empty Library, so it deletes soscore's drafts and
+  recent files on the device.
+- The one result let through is a symbol in the score smaller than 48dp (the test says why).
+
 ## Benchmarks
 
 `benchmark` holds Macrobenchmark tests, run against a release-like `benchmark` build of the app on a device or
@@ -49,7 +63,8 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :benchmark:connectedBenchmarkAndroidTest
   installed afterwards. Install the debug build again with `./gradlew installDebug`.
 - Results are in `benchmark/build/outputs/connected_android_test_additional_output/`.
 - Add `-Pandroid.testInstrumentationRunnerArguments.talkback=true` to also measure with TalkBack on. It turns TalkBack
-  on for the run and puts the device's accessibility services back afterwards, so use it only on a test device.
+  on for the run, waits until it's running, and puts the device's accessibility settings back afterwards, so use it
+  only on a test device.
 
 ## Code checks
 

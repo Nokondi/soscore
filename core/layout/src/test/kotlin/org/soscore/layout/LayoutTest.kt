@@ -238,11 +238,44 @@ class ScoreLayouterTest {
         val keyRef = ElementRef.AttributeRef(lineStart, AttributeKind.KEY)
 
         val naturals = layout.pages.flatMap { glyphs(it, Glyph.AccidentalNatural) }
-        assertEquals(3, naturals.size)
+        // Three at the start of the line, and three warning of them at the end of the line before.
+        assertEquals(6, naturals.size)
         assertTrue(naturals.all { it.owner == keyRef })
         assertTrue(keyRef in layout.navigationOrder)
         // Later lines in C major draw no reminder naturals.
         assertEquals(3, layout.pages.sumOf { glyphs(it, Glyph.AccidentalFlat).size })
+    }
+
+    @Test
+    fun `a key and time change at the start of a line is warned of at the end of the line before`() {
+        val rests = (1..40).map { measure(rest(Duration.WHOLE)) }
+        val first = rests[0].withClef(Clef.TREBLE).copy(key = KeySignature.C_MAJOR, time = TimeSignature.FOUR_FOUR)
+        // Room for the warning can move the line break, so the change goes where the second line starts until it
+        // stays there.
+        var lineStart = layouter.layout(score(first, *rests.drop(1).toTypedArray()))
+            .pages.first().systems[1].measures.first().measureId
+        var page: PageLayout
+        do {
+            val at = lineStart
+            val measures = listOf(first) + rests.drop(1).map {
+                if (it.id == at) it.copy(key = KeySignature(2), time = TimeSignature(3, 4)) else it
+            }
+            page = layouter.layout(score(*measures.toTypedArray())).pages.first()
+            lineStart = page.systems[1].measures.first().measureId
+        } while (lineStart != at)
+        val line = page.systems[0]
+        // The first line warns of the change, after its last barline.
+        val sharps = glyphs(page, Glyph.AccidentalSharp)
+        val warned = sharps.filter { it.x > line.measures.last().right }
+        assertEquals(2, warned.size)
+        val three = NotationRules.timeSigDigit(3)
+        assertTrue(glyphs(page, three).any { it.x > line.measures.last().right })
+        // Drawn only: the change is tapped and heard where it is, at the start of the second line.
+        val keyRef = ElementRef.AttributeRef(lineStart, AttributeKind.KEY)
+        val keyHits = page.hitTargets.filter { it.ref == keyRef }
+        // (The reminders starting later lines refer back to it too.)
+        assertTrue(keyHits.isNotEmpty())
+        assertTrue(keyHits.all { it.bounds.top > line.bottom }, "none on the first line, where the warning is")
     }
 
     @Test

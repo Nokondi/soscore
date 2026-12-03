@@ -1,6 +1,8 @@
 package org.soscore.benchmark
 
+import android.app.UiAutomation
 import android.content.Intent
+import android.view.accessibility.AccessibilityManager
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.ExperimentalMacrobenchmarkApi
 import androidx.benchmark.macro.ExperimentalMetricApi
@@ -11,6 +13,7 @@ import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.Until
 import java.io.File
@@ -45,14 +48,28 @@ class ScrollBenchmark {
     fun scrollLongScoreWithTalkBack() {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue("Pass talkback=true to measure with TalkBack on", arguments.getString("talkback") == "true")
-        val before = shell("settings get secure $SERVICES").trim()
+        // The test's own UI automation suspends other accessibility services, unless it's told not to.
+        Configurator.getInstance().uiAutomationFlags = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+        // TalkBack runs when it's an enabled service and accessibility is switched on; both are put back after.
+        val before = listOf(SERVICES, ENABLED).associateWith { shell("settings get secure $it").trim() }
         shell("settings put secure $SERVICES $TALKBACK")
+        shell("settings put secure $ENABLED 1")
         try {
+            // Measured only once TalkBack is running, which takes a moment to start.
+            val context = InstrumentationRegistry.getInstrumentation().context
+            val manager = context.getSystemService(AccessibilityManager::class.java)
+            val started = (0 until TALKBACK_WAITS).any {
+                manager.isTouchExplorationEnabled.also { on -> if (!on) Thread.sleep(TALKBACK_WAIT_MS) }
+            }
+            check(started) { "TalkBack didn't start" }
             scroll()
         } finally {
+            Configurator.getInstance().uiAutomationFlags = 0
             // The command isn't run by a shell, so an empty value can't be quoted: it's deleted instead.
-            val restore = before.takeUnless { it.isEmpty() || it == "null" }
-            shell(if (restore == null) "settings delete secure $SERVICES" else "settings put secure $SERVICES $restore")
+            for ((name, value) in before) {
+                val restore = value.takeUnless { it.isEmpty() || it == "null" }
+                shell(if (restore == null) "settings delete secure $name" else "settings put secure $name $restore")
+            }
         }
     }
 
@@ -91,7 +108,9 @@ class ScrollBenchmark {
             .setPackage(PACKAGE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // Android 13 and older don't let a test app in the background start an activity, which the shell may.
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val automation = InstrumentationRegistry.getInstrumentation().getUiAutomation(
+            Configurator.getInstance().uiAutomationFlags,
+        )
         automation.adoptShellPermissionIdentity(START_FROM_BACKGROUND)
         try {
             context.startActivity(intent)
@@ -104,8 +123,9 @@ class ScrollBenchmark {
         }
     }
 
-    private fun shell(command: String): String =
-        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).use { fd ->
+    private fun shell(command: String): String = InstrumentationRegistry.getInstrumentation()
+        .getUiAutomation(Configurator.getInstance().uiAutomationFlags)
+        .executeShellCommand(command).use { fd ->
             android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().readText()
         }
 
@@ -119,6 +139,9 @@ class ScrollBenchmark {
         const val MARGIN_PARTS = 5
         const val OPEN_TIMEOUT_MS = 120_000L
         const val START_FROM_BACKGROUND = "android.permission.START_ACTIVITIES_FROM_BACKGROUND"
+        const val TALKBACK_WAITS = 40
+        const val TALKBACK_WAIT_MS = 250L
+        const val ENABLED = "accessibility_enabled"
         const val SERVICES = "enabled_accessibility_services"
         const val TALKBACK = "com.google.android.marvin.talkback/com.google.android.marvin.talkback.TalkBackService"
     }

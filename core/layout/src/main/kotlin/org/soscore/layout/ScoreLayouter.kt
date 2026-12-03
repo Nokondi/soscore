@@ -149,7 +149,8 @@ class ScoreLayouter(private val options: LayoutOptions = LayoutOptions()) {
             var width = plan.prefixWidth(start) + plan.naturalWidth(start, true)
             while (end + 1 < plan.measureCount) {
                 val next = plan.naturalWidth(end + 1, false)
-                if (width + next > available) break
+                // Ending the line there, it may need room to warn of the next line's key or time.
+                if (width + next + plan.warningWidth(end + 1) > available) break
                 width += next
                 end++
             }

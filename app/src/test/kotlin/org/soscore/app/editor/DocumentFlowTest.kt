@@ -2,9 +2,14 @@ package org.soscore.app.editor
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -85,6 +90,11 @@ class DocumentFlowTest {
         compose.onNodeWithText("New score").performClick()
         compose.onNodeWithText("Create score").performClick()
         compose.onNodeWithText("Save changes to Untitled score?").assertExists()
+        // The buttons are read, and reached with Tab, in the order they're shown, left to right.
+        val buttons = compose.onAllNodes(hasClickAction() and hasAnyAncestor(isDialog())).fetchSemanticsNodes()
+        val names = buttons.map { it.config.getOrNull(SemanticsProperties.Text)?.joinToString().orEmpty() }
+        assertEquals(listOf("Cancel", "Don't save", "Save"), names)
+        assertEquals(buttons.sortedBy { it.boundsInRoot.left }, buttons)
         compose.onNodeWithText("Don't save").performClick()
         status("New piano score")
         assertEquals(false, viewModel.state.value.unsaved)
@@ -132,7 +142,8 @@ class DocumentFlowTest {
             "Recovered unsaved changes to Untitled score, from when soscore last closed.",
             next.state.value.status,
         )
-        assertTrue(next.state.value.unsaved)
+        // Marked unsaved a moment after it's shown.
+        waitFor { next.state.value.unsaved }
         val first = next.state.value.score.parts[0].measures[0].staves[0].events[0]
         assertTrue(first is org.soscore.model.NoteEvent)
     }

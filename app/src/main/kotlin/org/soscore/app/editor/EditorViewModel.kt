@@ -434,6 +434,7 @@ class EditorViewModel : ViewModel() {
             if (becomesTheFile) {
                 drafts.changed()
                 drafts.remember(document())
+                drafts.recordRecent(document(), _state.value.score.metadata.title, _state.value.layout)
                 documents.saved()
             }
         }
@@ -487,6 +488,28 @@ class EditorViewModel : ViewModel() {
             afterSave = null
         }
 
+        /**
+         * Opens [file] from the Library's list: [onOpened] once it's shown, or [onFailed], with why, if it can't be
+         * opened, as when it's been moved or deleted, so the Library can say so and offer to take it off the list.
+         */
+        fun openRecent(file: PickedFile, onOpened: () -> Unit, onFailed: (OpenResult.Failed) -> Unit) {
+            if (_state.value.opening) return
+            _state.update { it.copy(opening = true, status = "Opening the file") }
+            viewModelScope.launch {
+                when (val result = withContext(Dispatchers.IO) { opener.open(file) }) {
+                    is OpenResult.Opened -> {
+                        show(result)
+                        onOpened()
+                    }
+
+                    is OpenResult.Failed -> {
+                        _state.update { it.copy(opening = false, status = "Couldn't open ${result.name}") }
+                        onFailed(result)
+                    }
+                }
+            }
+        }
+
         /** The screen has done what [EditorUiState.proceed] asked. */
         fun proceeded() = _state.update { it.copy(proceed = null) }
 
@@ -515,14 +538,31 @@ class EditorViewModel : ViewModel() {
         private val saver = ScoreSaver()
         private var waiting: Job? = null
 
+        /** Where files opened and saved are listed, for the Library. */
+        private var recents: RecentRecorder? = null
+
         /**
-         * Starts keeping drafts in [store], once. Recovers a draft left from last time, or reopens the file that was
-         * open, through [reopen], which finds a file again from where it was.
+         * Starts keeping drafts in [store], and listing files opened and saved in [recents], once. Recovers a draft
+         * left from last time; or, if [reopenLast], as when the app comes back to the editor after Android closed it,
+         * reopens the file that was open, through [reopen], which finds a file again from where it was.
          */
-        fun attach(store: DocumentStore, reopen: (String) -> PickedFile) {
+        fun attach(
+            store: DocumentStore,
+            reopen: (String) -> PickedFile,
+            recents: RecentRecorder? = null,
+            reopenLast: Boolean = true,
+        ) {
             if (this.store != null) return
             this.store = store
-            viewModelScope.launch { recover(store, reopen) }
+            this.recents = recents
+            viewModelScope.launch { if (!recoverDraft(store, reopen) && reopenLast) reopenLast(store, reopen) }
+        }
+
+        /** Lists the score's file, if it has one, as just opened or saved, with a picture of [layout]. */
+        internal fun recordRecent(document: DocumentStore.Document, title: String, layout: ScoreLayout) {
+            val recents = recents ?: return
+            val uri = document.uri ?: return
+            viewModelScope.launch { runCatching { recents.record(uri, document.name, title, layout) } }
         }
 
         /** After an edit: keeps a draft a few seconds later, if the score has unsaved changes, or forgets it. */
@@ -568,10 +608,6 @@ class EditorViewModel : ViewModel() {
             viewModelScope.launch(Dispatchers.IO) { runCatching { store.rememberDocument(document) } }
         }
 
-        private suspend fun recover(store: DocumentStore, reopen: (String) -> PickedFile) {
-            if (!recoverDraft(store, reopen)) reopenLast(store, reopen)
-        }
-
         /** Shows the draft left from last time, unsaved, if there's one that can be read; returns whether it did. */
         private suspend fun recoverDraft(store: DocumentStore, reopen: (String) -> PickedFile): Boolean {
             val draft = withContext(Dispatchers.IO) { store.draft() } ?: return false
@@ -609,7 +645,9 @@ class EditorViewModel : ViewModel() {
         session = EditSession(opened.score)
         saving.opened(opened)
         if (!keepDraft) drafts.clear()
-        drafts.remember(saving.document(opened.name).takeIf { opened.file != null })
+        val document = saving.document(opened.name).takeIf { opened.file != null }
+        drafts.remember(document)
+        document?.let { drafts.recordRecent(it, opened.score.metadata.title, opened.layout) }
         describer = session.describer
         update {
             it.copy(
@@ -957,3 +995,8 @@ data class SaveAsRequest(val name: String, val compressed: Boolean)
 
 /** What the user wants to do that leaves the score: start a new one, open a file, or close soscore. */
 enum class Leaving { NEW, OPEN, CLOSE }
+
+/** Lists a file just opened or saved in the Library: at [uri], named [name], titled [title], looking like [layout]. */
+fun interface RecentRecorder {
+    suspend fun record(uri: String, name: String, title: String, layout: ScoreLayout)
+}

@@ -38,8 +38,10 @@ class DocumentFlowTest {
 
     private val viewModel = EditorViewModel()
 
+    /** Shows the editor, keeping drafts in the app's storage, as the app does. */
     private fun start(vm: EditorViewModel = viewModel) {
         compose.setContent { EditorScreen(viewModel = vm) }
+        compose.runOnUiThread { vm.drafts.attach(store, reopen = { Picked(it) }, reopenLast = false) }
         compose.waitForIdle()
     }
 
@@ -121,7 +123,7 @@ class DocumentFlowTest {
         waitFor { store.draft() != null }
         // As if the app had been closed: a new view model, starting from what was kept.
         val next = EditorViewModel()
-        compose.runOnUiThread { next.drafts.attach(store) { error("no file to reopen") } }
+        compose.runOnUiThread { next.drafts.attach(store, reopen = { error("no file to reopen") }) }
         waitFor { next.state.value.status.startsWith("Recovered") }
         assertEquals(
             "Recovered unsaved changes to Untitled score, from when soscore last closed.",
@@ -146,7 +148,7 @@ class DocumentFlowTest {
         start()
         store.rememberDocument(DocumentStore.Document("test://song", "Song.musicxml"))
         val next = EditorViewModel()
-        compose.runOnUiThread { next.drafts.attach(store) { uri -> Picked(uri) } }
+        compose.runOnUiThread { next.drafts.attach(store, reopen = { uri -> Picked(uri) }) }
         waitFor { next.state.value.status.startsWith("Reopened") }
         assertEquals("Song.musicxml", next.state.value.fileName)
         assertNotNull(next.state.value.score.parts.singleOrNull())

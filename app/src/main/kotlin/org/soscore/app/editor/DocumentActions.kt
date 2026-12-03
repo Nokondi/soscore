@@ -20,8 +20,8 @@ import org.soscore.app.files.PickedFile
 
 /** What [DocumentEffects] does with the score's document. */
 internal class DocumentActions(
-    /** Starts keeping drafts in a store, recovering one, or reopening the last file. */
-    val attach: (DocumentStore, (String) -> DocumentPick) -> Unit,
+    /** Leaves the editor, back to the Library. */
+    val close: () -> Unit,
     /** Shows the file picker to open a file. */
     val openFile: () -> Unit,
     /** Asks whether to save, if need be, before leaving. */
@@ -33,32 +33,26 @@ internal class DocumentActions(
 )
 
 /**
- * What the editor does with the score's file over its life: keeps drafts in the app's storage, from the first
- * time it's shown (recovering a draft left from last time, or reopening the file that was open); keeps one when the
- * app goes into the background, where it may be closed without asking; asks whether to save before Back closes it
- * with unsaved changes; and opens a file (with [onOpen] given the file picked) or closes, as [proceed] asks, once
+ * What the editor does with the score's file over its life: keeps a draft when the app goes into the background,
+ * where it may be closed without asking; asks whether to save before Back returns to the Library with unsaved
+ * changes; and opens a file (with [onOpen] given the file picked) or closes, as [proceed] asks, once
  * changes are saved or let go. [actions] makes what it does, given the action that shows the file picker.
  */
 @Composable
 internal fun DocumentEffects(
-    unsaved: Boolean,
     proceed: Leaving?,
     onOpen: (PickedFile) -> Unit,
     actions: (pickFile: () -> Unit) -> DocumentActions,
 ) {
-    val context = LocalContext.current
     val pickFile = rememberOpenFile(onOpen)
     val current by rememberUpdatedState(remember(pickFile) { actions(pickFile) })
-    LaunchedEffect(Unit) {
-        val resolver = context.contentResolver
-        current.attach(DocumentStore(File(context.filesDir, "documents"))) { DocumentPick(resolver, Uri.parse(it)) }
-    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { current.keepDraft() }
-    BackHandler(enabled = unsaved) { current.leave(Leaving.CLOSE) }
+    // Back goes to the Library, asking first whether to save unsaved changes.
+    BackHandler { current.leave(Leaving.CLOSE) }
     LaunchedEffect(proceed) {
         when (proceed) {
             Leaving.OPEN -> current.openFile()
-            Leaving.CLOSE -> (context as? Activity)?.finish()
+            Leaving.CLOSE -> current.close()
             Leaving.NEW, null -> Unit
         }
         if (proceed != null) current.proceeded()
@@ -93,9 +87,9 @@ internal fun SaveChangesDialog(
     )
 }
 
-/** What the document's effects do, on [viewModel], with [pickFile] showing the file picker. */
-internal fun documentActions(viewModel: EditorViewModel, pickFile: () -> Unit) = DocumentActions(
-    attach = { store, reopen -> viewModel.drafts.attach(store, reopen) },
+/** What the document's effects do, on [viewModel], with [pickFile] showing the file picker and [close] leaving. */
+internal fun documentActions(viewModel: EditorViewModel, pickFile: () -> Unit, close: () -> Unit) = DocumentActions(
+    close = close,
     openFile = pickFile,
     leave = viewModel.documents::leave,
     proceeded = viewModel.documents::proceeded,

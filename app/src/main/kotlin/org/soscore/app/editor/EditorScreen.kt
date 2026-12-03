@@ -61,7 +61,7 @@ import org.soscore.render.rememberScoreViewState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewModel()) {
+fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = viewModel(), onClose: () -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val viewState = rememberScoreViewState()
     val scoreFocus = remember { FocusRequester() }
@@ -127,7 +127,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
         }
     }
     EditorDialogs(state, notices, viewModel.signs)
-    DocumentEffects(state.unsaved, state.proceed, viewModel::open) { pick -> documentActions(viewModel, pick) }
+    DocumentEffects(state.proceed, viewModel::open) { pick -> documentActions(viewModel, pick, onClose) }
 }
 
 private const val SHORTCUTS_HINT = "Control slash lists the keyboard shortcuts."

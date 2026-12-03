@@ -60,7 +60,8 @@ private fun headBounds(
 
 /**
  * Draws [ghost]: a filled, see-through notehead where a note would go, with ledger lines off the staff, or a filled
- * block for a rest. Filled, it differs from the cursor's outline; see-through, from the notes already there.
+ * block for a rest, each outlined so it stands out on the paper. Filled, it differs from the cursor's outline;
+ * see-through, from the notes already there.
  */
 internal fun DrawScope.drawGhost(layout: ScoreLayout, state: ScoreViewState, ghost: Ghost, colors: ScoreColors) {
     val (page, box) = headBounds(layout, ghost.measureId, ghost.part, ghost.staff, ghost.offset, ghost.step) ?: return
@@ -70,14 +71,11 @@ internal fun DrawScope.drawGhost(layout: ScoreLayout, state: ScoreViewState, gho
     val fill = colors.cursor.copy(alpha = GHOST_ALPHA)
     if (ghost.rest) {
         val middle = state.toScreen(layout, page, Rect(0f, point.staff.yOf(MIDDLE), 0f, 0f)).top
-        drawRoundRect(
-            fill,
-            Offset(screen.left, middle - REST_HALF * s),
-            Size(
-                screen.right - screen.left,
-                2 * REST_HALF * s,
-            ),
-        )
+        val topLeft = Offset(screen.left, middle - REST_HALF * s)
+        val block = Size(screen.right - screen.left, 2 * REST_HALF * s)
+        drawRoundRect(fill, topLeft, block)
+        // Outlined, as the see-through fill alone is too faint on white paper.
+        drawRoundRect(colors.cursor, topLeft, block, style = Stroke(OUTLINE_WIDTH * s))
         return
     }
     for (ledger in point.staff.ledgerLines(ghost.step)) {
@@ -174,7 +172,7 @@ private fun Rect.atLeast(size: Float): Rect {
     return Rect(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
 }
 
-private const val GHOST_ALPHA = 0.45f
+internal const val GHOST_ALPHA = 0.45f
 private const val MIDDLE = 4
 private const val REST_HALF = 1.5f
 

@@ -61,7 +61,7 @@ private const val PAD = 0.6f
 private const val CORNER = 0.4f
 private const val OUTLINE = 0.18f
 private const val DASH = 0.5f
-private const val RANGE_ALPHA = 0.12f
+internal const val RANGE_ALPHA = 0.12f
 
 /**
  * The selected range's node, over its focus measure, so screen-reader and switch users can hear what it holds, open

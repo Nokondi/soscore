@@ -113,6 +113,9 @@ class AccessibilityChecksTest {
         }
         shows("A song")
         check()
+        compose.onNodeWithText("About").performClick()
+        shows("About soscore")
+        check()
     }
 
     /** The New Score form, and its menus. */

@@ -21,7 +21,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -49,6 +52,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -60,7 +65,8 @@ import kotlinx.coroutines.withContext
  * The Library, soscore's home screen: New score and Open file (in the top bar, or in the middle while the list is
  * empty), and the scores opened or saved lately, most recent first, each with a picture of its first line, its name
  * and when it was last opened, in words. A recent file that can't be opened any more ([missing], with why) is offered
- * for taking off the list. `Ctrl+N` and `Ctrl+O` work here as in the editor.
+ * for taking off the list. `Ctrl+N` and `Ctrl+O` work here as in the editor. About, in the top bar, shows the app's
+ * version, licences and privacy policy.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,6 +77,7 @@ fun LibraryScreen(
     missing: Pair<RecentFile, String>? = null,
     onMissingClose: () -> Unit = {},
 ) {
+    var about by remember { mutableStateOf(false) }
     Scaffold(
         modifier = modifier.onPreviewKeyEvent { event ->
             val ctrl = event.type == KeyEventType.KeyDown && event.isCtrlPressed
@@ -81,18 +88,7 @@ fun LibraryScreen(
             }
             true
         },
-        topBar = {
-            TopAppBar(
-                title = { Text("soscore", Modifier.semantics { heading() }) },
-                // With no recent scores, the buttons are in the middle of the screen instead, so they're there once.
-                actions = {
-                    if (recent.isNotEmpty()) {
-                        TextButton(onClick = actions.newScore) { Text("New score") }
-                        TextButton(onClick = actions.openFile) { Text("Open…") }
-                    }
-                },
-            )
-        },
+        topBar = { LibraryTopBar(recent.isNotEmpty(), actions) { about = true } },
     ) { padding ->
         // Focused when the Library opens, so its shortcuts work at once; Tab goes on to its buttons and scores.
         val focus = remember { FocusRequester() }
@@ -101,6 +97,7 @@ fun LibraryScreen(
             if (recent.isEmpty()) Empty(actions) else Recent(recent, actions)
         }
     }
+    if (about) AboutDialog { about = false }
     missing?.let { (file, why) ->
         MissingDialog(file, why, {
             actions.remove(file)
@@ -184,6 +181,57 @@ private fun RecentCard(file: RecentFile, actions: LibraryActions, modifier: Modi
     }
 }
 
+/**
+ * The Library's top bar: its title, then New score and Open (unless the empty Library shows them in the middle, so
+ * they're there once) and About. Where they wouldn't fit beside the title, as on a phone or at the largest font
+ * sizes, they're in a "More options" menu.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryTopBar(fileButtons: Boolean, actions: LibraryActions, onAbout: () -> Unit) {
+    // Counting the room larger text takes.
+    val configuration = LocalConfiguration.current
+    val compact = configuration.screenWidthDp < BAR_DP * configuration.fontScale
+    val items = buildList {
+        if (fileButtons) {
+            add("New score" to actions.newScore)
+            add("Open…" to actions.openFile)
+        }
+        add("About" to onAbout)
+    }
+    TopAppBar(
+        title = { Text("soscore", Modifier.semantics { heading() }) },
+        actions = {
+            if (!compact) {
+                for ((label, action) in items) TextButton(onClick = action) { Text(label) }
+            } else {
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { open = true }, Modifier.semantics { contentDescription = "More options" }) {
+                        Text(
+                            "⋮",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.clearAndSetSemantics {
+                            },
+                        )
+                    }
+                    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                        for ((label, action) in items) {
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    open = false
+                                    action()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
 /** A picture of a score's first line, from [path], on white paper whatever the theme; decorative, as it's named. */
 @Composable
 private fun Thumbnail(path: String?, modifier: Modifier = Modifier) {
@@ -225,6 +273,9 @@ private fun MissingDialog(file: RecentFile, why: String, onRemove: () -> Unit, o
         dismissButton = { TextButton(onClick = onKeep) { Text("Keep it") } },
     )
 }
+
+/** Window width, in dp, from which the top bar's buttons fit beside its title, at the usual font size. */
+private const val BAR_DP = 600
 
 /** Cards' smallest width, in dp: two or three across on a tablet, one on a phone. */
 private const val CARD_WIDTH = 260

@@ -3,9 +3,11 @@ package org.soscore.app.library
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -96,6 +98,36 @@ class LibraryFlowTest {
         gone("A song")
         shows("No recent scores yet")
         compose.onAllNodesWithText("New score").assertCountEquals(1)
+    }
+
+    @Test
+    fun `About shows the licences and privacy policy, each a heading, and Close closes it`() {
+        compose.setContent { SoscoreApp() }
+        compose.onNodeWithText("About").performClick()
+        shows("About soscore")
+        for (section in listOf("Licence", "Privacy", "Built with", "Music font: Bravura")) {
+            compose.onNode(hasText(section) and isHeading()).assertExists()
+        }
+        // The font's licence is shown in full, as it asks.
+        shows("SIL OPEN FONT LICENSE Version 1.1")
+        compose.onNodeWithText("Privacy policy").assertHasClickAction()
+        compose.onNodeWithText("Close").performClick()
+        gone("About soscore")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-port")
+    fun `on a phone, the top bar's buttons are in its More options menu, beside the title`() {
+        listed(song(), "A song")
+        compose.setContent { SoscoreApp() }
+        shows("A song")
+        compose.onNode(hasText("soscore") and isHeading()).assertExists()
+        compose.onAllNodesWithText("About").assertCountEquals(0)
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("New score").assertExists()
+        compose.onNodeWithText("Open…").assertExists()
+        compose.onNodeWithText("About").performClick()
+        shows("About soscore")
     }
 
     private companion object {

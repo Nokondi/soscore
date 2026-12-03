@@ -100,15 +100,18 @@ internal data class TopBarState(
 
 /**
  * The editor's top bar: the title, the File menu, undo and redo, Add and Edit mode, and the view's buttons. When they
- * wouldn't fit, as on a phone or at the largest font sizes, it keeps the title, undo and redo, and a "More options"
- * menu of the File menu's items and the view's buttons; Add and Edit mode go to the palette, at the bottom.
+ * wouldn't all fit beside the title, as on a smaller tablet or at the largest font sizes, it keeps the title, undo
+ * and redo, Add and Edit mode, and a "More options" menu of the File menu's items and the view's buttons. In a
+ * window narrow enough for the palette to go across the bottom, as on a phone, Add and Edit mode go there too.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector: Boolean) {
     // Counting the room larger text takes.
     val configuration = LocalConfiguration.current
-    val compact = configuration.screenWidthDp < BAR_DP * configuration.fontScale
+    val full = configuration.screenWidthDp >= BAR_DP * configuration.fontScale
+    // The palette shows Add and Edit mode when it goes across the bottom; beside the score, it doesn't.
+    val toggle = configuration.screenWidthDp >= WIDE_DP
     TopAppBar(
         title = {
             // A dot marks unsaved changes; screen readers hear them in words.
@@ -122,21 +125,22 @@ internal fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector:
             )
         },
         actions = {
-            if (!compact) FileMenu(actions.file, busy = state.opening)
+            if (full) FileMenu(actions.file, busy = state.opening)
             // Named with the edit they'd undo or redo, so screen-reader users know what will change.
             val undo = state.undoName?.let { "Undo ${it.lowercase()}" } ?: "Undo"
             TextSymbolButton("↶", undo, actions.undo, enabled = state.undoName != null)
             val redo = state.redoName?.let { "Redo ${it.lowercase()}" } ?: "Redo"
             TextSymbolButton("↷", redo, actions.redo, enabled = state.redoName != null)
             // The length Add mode enters, shown in words while it's in use; on a phone the status line says it.
-            if (state.mode == EditMode.ADD && !compact) {
+            if (state.mode == EditMode.ADD && full) {
                 Text(state.entryLength, Modifier.padding(horizontal = 8.dp))
             }
-            if (compact) {
-                MoreMenu(state, actions, inspector)
-            } else {
+            if (full) {
                 ModeToggle(state.mode, actions.setMode)
                 ViewButtons(state, actions, inspector)
+            } else {
+                if (toggle) ModeToggle(state.mode, actions.setMode)
+                MoreMenu(state, actions, inspector)
             }
         },
     )
@@ -187,7 +191,7 @@ private fun MoreMenu(state: TopBarState, actions: TopBarActions, inspector: Bool
  * Window widths, in dp, from which the top bar shows its buttons rather than a menu of them: the width at which
  * they fit, at the usual font size.
  */
-private const val BAR_DP = 840
+private const val BAR_DP = 1280
 
 private fun fitName(continuous: Boolean) = if (continuous) "Fit height" else "Fit width"
 

@@ -1,12 +1,9 @@
 package org.soscore.app
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import androidx.test.core.app.ApplicationProvider
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,22 +13,14 @@ import org.soscore.render.Contrast
 import org.soscore.render.ScoreColors
 
 /**
- * Every color pair soscore's own controls rely on has enough contrast, light and dark: in the colors Android takes
- * from the wallpaper (the defaults here) and in Material's own, which Android 11 and older use. Text needs 4.5:1, and
- * focus outlines, field outlines and the palette's selected buttons 3:1. Material's color roles are built to keep
- * these pairs apart for any wallpaper.
+ * Every color pair soscore's own controls rely on has enough contrast, in soscore's light and dark themes. Text needs
+ * 4.5:1, and focus outlines, field outlines and the palette's selected buttons 3:1.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ThemeContrastTest {
     private val schemes: List<Pair<String, ColorScheme>> by lazy {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        listOf(
-            "wallpaper light" to soscoreColors(context, dark = false),
-            "wallpaper dark" to soscoreColors(context, dark = true),
-            "Material light" to lightColorScheme(),
-            "Material dark" to darkColorScheme(),
-        )
+        listOf("light" to soscoreColors(dark = false), "dark" to soscoreColors(dark = true))
     }
 
     private val failures = mutableListOf<String>()

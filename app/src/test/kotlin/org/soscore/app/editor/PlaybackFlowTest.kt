@@ -2,7 +2,10 @@ package org.soscore.app.editor
 
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -69,7 +72,9 @@ class PlaybackFlowTest {
 
     @Test
     fun `Play plays the score from its start, and Stop says where it got to`() {
+        compose.onNode(hasText("Play") and hasClickAction() and BUTTON).assertExists()
         play()
+        compose.onNode(hasText("Stop") and hasClickAction() and BUTTON).assertExists()
         val midi = assertNotNull(player.playing)
         assertEquals("MThd", String(midi, 0, 4))
         assertEquals(0L, player.from)
@@ -196,5 +201,8 @@ class PlaybackFlowTest {
     private companion object {
         const val TIMEOUT = 10_000L
         const val STEP_MS = 50L
+
+        /** A node screen readers call a button. */
+        val BUTTON = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
     }
 }

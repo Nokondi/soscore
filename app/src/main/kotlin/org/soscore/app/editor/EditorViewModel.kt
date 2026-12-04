@@ -121,6 +121,8 @@ data class EditorUiState(
     val saveAs: SaveAsRequest? = null,
     /** Whether to ask before saving over a file that has content soscore can't show, which saving would drop. */
     val confirmOverwrite: Boolean = false,
+    /** The name to suggest for a MIDI file, while the system's picker is waiting to ask where to export one. */
+    val exportMidi: String? = null,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -176,6 +178,9 @@ class EditorViewModel : ViewModel() {
 
     /** Playing the score. */
     val playback = Playback(state, { change -> _state.update(change) }, viewModelScope)
+
+    /** Exporting the score as a MIDI file. */
+    val midiExport = MidiExport(state, { change -> _state.update(change) }, viewModelScope)
 
     // Playing stops when the editor's gone for good.
     init {
@@ -464,7 +469,8 @@ class EditorViewModel : ViewModel() {
 
         /** Asks where to save the score as a new file: plain MusicXML, or compressed if [compressed]. */
         fun saveAs(compressed: Boolean = false) = _state.update {
-            it.copy(confirmOverwrite = false, saveAs = SaveAsRequest(suggestedName(it, compressed), compressed))
+            val name = suggestedName(it, if (compressed) ".mxl" else ".musicxml")
+            it.copy(confirmOverwrite = false, saveAs = SaveAsRequest(name, compressed))
         }
 
         /** Saves to [chosen], from the picker: it becomes the score's file, unless it's a compressed export. */
@@ -1106,11 +1112,11 @@ class EditorViewModel : ViewModel() {
         /** How long after an edit a draft is kept, in milliseconds: soon, but not after every keystroke. */
         private const val DRAFT_DELAY_MS = 3000L
 
-        /** The name a score is saved as: its file's name, or its title, with [compressed]'s extension. */
-        internal fun suggestedName(state: EditorUiState, compressed: Boolean): String {
+        /** The name a score is saved as: its file's name, or its title, with [extension] (".musicxml"). */
+        internal fun suggestedName(state: EditorUiState, extension: String): String {
             val base = state.fileName?.takeIf { it != UNTITLED }?.substringBeforeLast('.')
                 ?: state.score.metadata.title.ifBlank { UNTITLED }
-            return base + if (compressed) ".mxl" else ".musicxml"
+            return base + extension
         }
 
         /**

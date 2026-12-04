@@ -81,6 +81,7 @@ internal fun Modifier.panAndZoom(state: ScoreViewState, drag: DragOwner, placing
                         moving = travel.getDistance() > viewConfiguration.touchSlop || abs(1f - scaled) > ZOOM_SLOP
                     }
                     if (moving) {
+                        if (pan != Offset.Zero || zoom != 1f) state.handMoves++
                         state.offset += pan
                         if (zoom != 1f) state.zoomBy(zoom, event.calculateCentroid())
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -104,7 +105,12 @@ internal fun Modifier.taps(
     placing: () -> Boolean,
 ): Modifier = pointerInput(state) {
     detectTapGestures(
-        onDoubleTap = { if (!placing()) state.fit(layout()) },
+        onDoubleTap = {
+            if (!placing()) {
+                state.handMoves++
+                state.fit(layout())
+            }
+        },
         onLongPress = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onMenu) },
         onTap = { pos -> if (!placing()) hitTest(layout(), state, pos, minTargetPx())?.let(onTap) },
     )

@@ -54,9 +54,30 @@ internal fun DrawScope.drawOverlays(overlays: Overlays, page: Int, s: Float, col
     }
 }
 
+/** The measure playing, outlined on every staff of its line ([rects]), over the symbols. */
+internal fun DrawScope.drawPlaying(
+    layout: ScoreLayout,
+    state: ScoreViewState,
+    rects: List<RangeRect>,
+    colors: ScoreColors,
+) {
+    val s = state.scale
+    for (r in rects) {
+        val box = state.toScreen(layout, r.page, r.bounds.inflate(PAD))
+        drawRoundRect(
+            colors.playing,
+            Offset(box.left, box.top),
+            Size(box.right - box.left, box.bottom - box.top),
+            CornerRadius(CORNER * s),
+            style = Stroke(PLAYING_OUTLINE * s),
+        )
+    }
+}
+
 /** Sizes in staff spaces: room around the staves, corners, outlines and dashes. */
 private const val PAD = 0.6f
 private const val CORNER = 0.4f
 private const val OUTLINE = 0.18f
+private const val PLAYING_OUTLINE = 0.35f
 private const val DASH = 0.5f
 internal const val RANGE_ALPHA = 0.12f

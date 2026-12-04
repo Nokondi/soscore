@@ -103,6 +103,10 @@ data class EditorUiState(
     val inspector: Boolean? = null,
     /** Whether the score is shown as one long line, scrolled sideways, rather than in pages. */
     val continuous: Boolean = false,
+    /** Whether the score is playing, or about to: from Play until it stops. */
+    val playing: Boolean = false,
+    /** The index of the measure playing now, outlined and followed, or null when nothing is heard yet. */
+    val playingMeasure: Int? = null,
     /** Whether the New Score form is open. */
     val choosingNew: Boolean = false,
     /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
@@ -117,6 +121,8 @@ data class EditorUiState(
     val saveAs: SaveAsRequest? = null,
     /** Whether to ask before saving over a file that has content soscore can't show, which saving would drop. */
     val confirmOverwrite: Boolean = false,
+    /** The name to suggest for a MIDI file, while the system's picker is waiting to ask where to export one. */
+    val exportMidi: String? = null,
 ) {
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -170,6 +176,17 @@ class EditorViewModel : ViewModel() {
         viewModelScope.launch(editor) { session.select(selection) }
     }
 
+    /** Playing the score. */
+    val playback = Playback(state, { change -> _state.update(change) }, viewModelScope)
+
+    /** Exporting the score as a MIDI file. */
+    val midiExport = MidiExport(state, { change -> _state.update(change) }, viewModelScope)
+
+    // Playing stops when the editor's gone for good.
+    init {
+        addCloseable { playback.stopQuietly() }
+    }
+
     /** Edits to the score, and undo and redo. */
     val editing = Editing()
 
@@ -193,7 +210,7 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges)
+    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -227,7 +244,12 @@ class EditorViewModel : ViewModel() {
                     edit(action)
                 }
             }
-            return if (ref is ElementRef.RangeRef) edits + rangeActions() else edits
+            val play = PlayStart.at(score, ref)?.let { start ->
+                ScoreAction(if (ref is ElementRef.RangeRef) "Play these measures" else "Play from here") {
+                    playback.play(start)
+                }
+            }
+            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -247,6 +269,8 @@ class EditorViewModel : ViewModel() {
     private fun runEdit(action: (EditSession) -> String) {
         val session = session
         val selected = _state.value.selection
+        // What's heard is never out of date: an edit stops the score playing first.
+        val stopped = playback.stopQuietly()
         viewModelScope.launch {
             val timing = EditTiming()
             val shown = withContext(editor) {
@@ -270,6 +294,8 @@ class EditorViewModel : ViewModel() {
             }
             // Another file was opened meanwhile: this edit was to the score it replaced.
             if (session !== this@EditorViewModel.session) return@launch
+            // And again now: playing started while the edit was being made is of the score before it.
+            val stoppedSince = playback.stopQuietly()
             describer = shown.describer
             _state.update { s ->
                 s.copy(
@@ -278,7 +304,7 @@ class EditorViewModel : ViewModel() {
                     // Unless something else was selected meanwhile, which the session will catch up with.
                     selection = if (s.selection == selected) shown.place.first else s.selection,
                     cursor = shown.place.second,
-                    status = shown.status,
+                    status = if (stopped || stoppedSince) "Stopped playing. ${shown.status}" else shown.status,
                     undoName = shown.undoRedo.first,
                     redoName = shown.undoRedo.second,
                     measureProblems = shown.problems,
@@ -445,7 +471,8 @@ class EditorViewModel : ViewModel() {
 
         /** Asks where to save the score as a new file: plain MusicXML, or compressed if [compressed]. */
         fun saveAs(compressed: Boolean = false) = _state.update {
-            it.copy(confirmOverwrite = false, saveAs = SaveAsRequest(suggestedName(it, compressed), compressed))
+            val name = suggestedName(it, if (compressed) ".mxl" else ".musicxml")
+            it.copy(confirmOverwrite = false, saveAs = SaveAsRequest(name, compressed))
         }
 
         /** Saves to [chosen], from the picker: it becomes the score's file, unless it's a compressed export. */
@@ -777,6 +804,7 @@ class EditorViewModel : ViewModel() {
     }
 
     private fun show(opened: OpenResult.Opened, status: String = openedStatus(opened), keepDraft: Boolean = false) {
+        playback.stopQuietly()
         session = EditSession(opened.score)
         saving.opened(opened)
         if (!keepDraft) drafts.clear()
@@ -1086,11 +1114,11 @@ class EditorViewModel : ViewModel() {
         /** How long after an edit a draft is kept, in milliseconds: soon, but not after every keystroke. */
         private const val DRAFT_DELAY_MS = 3000L
 
-        /** The name a score is saved as: its file's name, or its title, with [compressed]'s extension. */
-        internal fun suggestedName(state: EditorUiState, compressed: Boolean): String {
+        /** The name a score is saved as: its file's name, or its title, with [extension] (".musicxml"). */
+        internal fun suggestedName(state: EditorUiState, extension: String): String {
             val base = state.fileName?.takeIf { it != UNTITLED }?.substringBeforeLast('.')
                 ?: state.score.metadata.title.ifBlank { UNTITLED }
-            return base + if (compressed) ".mxl" else ".musicxml"
+            return base + extension
         }
 
         /**

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window and splash in dark mode: the dark theme's navy background (NIGHT in SoscoreTheme.kt). -->
+    <style name="Theme.Soscore" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+
+    <color name="window">#FF0B1820</color>
+</resources>

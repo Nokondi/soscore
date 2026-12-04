@@ -81,6 +81,8 @@ internal class PaletteState(
     val canPlace: Boolean = false,
     /** The sign panel that's open, if one is. */
     val panel: SignKind? = null,
+    /** Whether the score is playing, for Play and Stop beside Add and Edit on a phone. */
+    val playing: Boolean = false,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -94,6 +96,7 @@ internal class PaletteState(
                 tied = selected?.tied == true,
                 canPlace = true,
                 panel = state.signPanel,
+                playing = state.playing,
             )
         } else {
             PaletteState(
@@ -106,6 +109,7 @@ internal class PaletteState(
                 tied = selected?.tied == true,
                 canPlace = SignPlacing.canPlace(state),
                 panel = state.signPanel,
+                playing = state.playing,
             )
         }
     }
@@ -123,6 +127,8 @@ internal class PaletteActions(
     val choose: (SignKind, SignChoice) -> Unit = { _, _ -> },
     /** Switches to Add or Edit mode: from the palette in narrow windows, where the top bar has no room for it. */
     val setMode: (EditMode) -> Unit = {},
+    /** Plays the score, or stops it: from the palette in narrow windows, beside Add and Edit. */
+    val play: () -> Unit = {},
 )
 
 /**
@@ -153,7 +159,7 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
             Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
         }
         if (across) {
-            Across(state.adding, actions.setMode, groups)
+            Across(state.adding, actions.setMode, groups, play = { PlayButton(state.playing, actions.play) })
         } else {
             // Two buttons to a row, so the whole palette fits beside the score on a tablet without scrolling.
             Column(Modifier.width(COLUMN_WIDTH).verticalScroll(rememberScrollState()).padding(4.dp)) { groups() }
@@ -353,5 +359,6 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         closePanel = viewModel.signs::close,
         choose = viewModel.signs::choose,
         setMode = viewModel::setMode,
+        play = viewModel.playback::toggle,
     )
 }

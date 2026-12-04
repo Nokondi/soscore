@@ -28,6 +28,12 @@ class ScoreViewState {
     internal var viewSize by mutableStateOf(IntSize.Zero)
 
     /**
+     * How many times the view has been scrolled or zoomed by hand (touch, a screen reader or switch, a double tap to
+     * fit), or its selection moved: while the score plays, any of these stops the view following the music.
+     */
+    internal var handMoves = 0
+
+    /**
      * The largest size, in pixels a staff space, the continuous view is fitted to, or null for the page view: set by
      * the app, so that [fit], double-tap and `Ctrl+0` fit what's shown.
      */
@@ -79,6 +85,7 @@ class ScoreViewState {
         val dx = horizontalScroll(layout).clampedDelta(delta.x)
         val dy = verticalScroll(layout).clampedDelta(delta.y)
         if (dx == 0f && dy == 0f) return false
+        handMoves++
         scrollBy(Offset(dx, dy))
         return true
     }
@@ -145,6 +152,20 @@ class ScoreViewState {
 /** Where [ref] is drawn on the view, in pixels, or null if it isn't drawn: for showing a menu by it. */
 fun ScoreViewState.screenBounds(layout: ScoreLayout, ref: ElementRef): Rect? =
     layout.locate(ref)?.let { (page, bounds) -> toScreen(layout, page, bounds) }
+
+/**
+ * Follows the music: if [rect] on page [pageIndex], the measure playing, isn't all on screen, scrolls to show it near
+ * the top left, so the lines after it come into view below it, as a page is turned, rather than a line at a time.
+ * Stays within the score's ends.
+ */
+internal fun ScoreViewState.follow(layout: ScoreLayout, pageIndex: Int, rect: Rect) {
+    if (scale == 0f || viewSize == IntSize.Zero) return
+    val r = toScreen(layout, pageIndex, rect.inflate(ScoreViewState.BRING_INTO_VIEW_MARGIN))
+    val dx = if (r.left < 0f || r.right > viewSize.width) r.left else 0f
+    val dy = if (r.top < 0f || r.bottom > viewSize.height) r.top else 0f
+    val delta = Offset(horizontalScroll(layout).clampedDelta(dx), verticalScroll(layout).clampedDelta(dy))
+    if (delta != Offset.Zero) scrollBy(delta)
+}
 
 /** Fits what's shown to the view: a page's width, or, in the continuous view, the line's height. */
 fun ScoreViewState.fit(layout: ScoreLayout) {

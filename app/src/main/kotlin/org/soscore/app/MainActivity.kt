@@ -2,6 +2,7 @@ package org.soscore.app
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -27,6 +28,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // The volume keys set the music's volume, the score's when it plays.
+        volumeControlStream = AudioManager.STREAM_MUSIC
         // When Android brings the app back after closing it, the file it was asked to open has been handled.
         if (savedInstanceState == null) receive(intent)
         setContent {
@@ -62,6 +65,12 @@ class MainActivity : ComponentActivity() {
             listOf(
                 KeyboardShortcutInfo("Open a MusicXML file", KeyEvent.KEYCODE_O, ctrl),
                 KeyboardShortcutInfo("Switch between Add and Edit mode", KeyEvent.KEYCODE_E, ctrl),
+                KeyboardShortcutInfo(
+                    "Play from the selection or the cursor, or stop playing",
+                    KeyEvent.KEYCODE_SPACE,
+                    0,
+                ),
+                KeyboardShortcutInfo("Play from the start", KeyEvent.KEYCODE_SPACE, KeyEvent.META_SHIFT_ON),
                 KeyboardShortcutInfo("Select next symbol", KeyEvent.KEYCODE_DPAD_RIGHT, 0),
                 KeyboardShortcutInfo("Select previous symbol", KeyEvent.KEYCODE_DPAD_LEFT, 0),
                 KeyboardShortcutInfo("Select first symbol", KeyEvent.KEYCODE_MOVE_HOME, 0),

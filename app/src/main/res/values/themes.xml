@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The window behind the app, and the splash while it starts: the logo's sky, soscore's palest blue (Blue.B50 in
+        SoscoreTheme.kt), so the launch matches the app's light theme. values-night holds the dark one.
+    -->
+    <style name="Theme.Soscore" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+    </style>
+
+    <color name="window">#FFEEF7FC</color>
+</resources>

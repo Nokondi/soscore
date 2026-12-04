@@ -45,6 +45,7 @@ import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import org.soscore.layout.ElementRef
+import org.soscore.layout.RangeRect
 import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
@@ -57,8 +58,11 @@ import org.soscore.layout.ScoreLayout
  * Accessibility: every symbol on visible pages is an accessibility node described by [describe], in reading
  * order, with its selected state, a click action, and the custom [actions] for it, and the view supports
  * accessibility scroll actions.
- * The view scrolls to keep the first selected symbol on screen, and Add mode's input [cursor], drawn when there is
- * one, which assistive technology finds first, with its own actions.
+ * The view scrolls to keep the first selected symbol on screen, and Add mode's input [cursor]. The cursor is drawn
+ * only while the score has keyboard focus, where typed notes go; assistive technology finds it first whenever there
+ * is one, with its own actions.
+ * While the score plays, the measure [playing] is outlined, and the view follows it until it's scrolled, zoomed or
+ * its selection moved by hand.
  */
 @Composable
 fun ScoreView(
@@ -76,6 +80,7 @@ fun ScoreView(
     onMenu: (ScoreTap) -> Unit = {},
     flagged: List<ElementRef.RangeRef> = emptyList(),
     ranging: RangeDragging? = null,
+    playing: ElementRef.RangeRef? = null,
 ) {
     val context = LocalContext.current
     val paints = remember(context) { ScorePaints(ResourcesCompat.getFont(context, R.font.bravura)!!) }
@@ -98,6 +103,8 @@ fun ScoreView(
     LaunchedEffect(placing == null) { if (placing == null) ghost = null }
 
     KeepInView(layout, state, selection, cursor)
+    val playingRects = remember(layout, playing) { playing?.let(layout::rangeRects).orEmpty() }
+    Follow(layout, state, playingRects, selection)
 
     Box(
         modifier
@@ -123,9 +130,13 @@ fun ScoreView(
         Canvas(Modifier.fillMaxSize()) {
             if (state.scale == 0f) return@Canvas
             drawScore(layout, state, look, layers)
-            cursor?.let { drawCursor(layout, state, it, colors) }
+            drawPlaying(layout, state, playingRects, colors)
             ghost?.let { drawGhost(layout, state, it, colors) }
-            if (focused && keyboardMode) drawFocusRing(colors)
+            // The cursor is where typed notes go, so it's drawn with the focus ring: while the keys go to the score.
+            if (focused && keyboardMode) {
+                cursor?.let { drawCursor(layout, state, it, colors) }
+                drawFocusRing(colors)
+            }
         }
         // A screen reader's long click opens the symbol's menu by the symbol, as a long press does.
         val menuAt: (ScoreTap) -> Unit = { tap ->
@@ -163,6 +174,28 @@ private fun KeepInView(layout: ScoreLayout, state: ScoreViewState, selection: Se
         val ref = selection.firstOrNull() ?: return@LaunchedEffect
         val (page, bounds) = layout.locate(ref) ?: return@LaunchedEffect
         state.bringIntoView(layout, page, bounds)
+    }
+}
+
+/**
+ * Follows the music: scrolls to show the measure [playing] ([ScoreViewState.follow]) each time it changes, from when
+ * playing starts until the view is moved by hand or the [selection] changes, so it doesn't pull the view back from
+ * where someone has gone to look. Starting again follows again.
+ */
+@Composable
+private fun Follow(layout: ScoreLayout, state: ScoreViewState, playing: List<RangeRect>, selection: Set<ElementRef>) {
+    val active = playing.isNotEmpty()
+    val movesAtStart = remember(active) { state.handMoves }
+    val seen = remember { arrayOf(selection) }
+    SideEffect {
+        if (seen[0] != selection) {
+            seen[0] = selection
+            if (active) state.handMoves++
+        }
+    }
+    LaunchedEffect(playing) {
+        val rect = playing.firstOrNull() ?: return@LaunchedEffect
+        if (state.handMoves == movesAtStart) state.follow(layout, rect.page, rect.bounds)
     }
 }
 

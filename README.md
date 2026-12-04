@@ -122,6 +122,9 @@ CI runs all of these; run them locally before pushing.
 | `core/model` | Score model: pitches, durations, clefs, keys, time signatures, measures, parts. Plain Kotlin. |
 | `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
+| `core/musicxml` | Reads and writes MusicXML, plain and compressed (`.mxl`). Plain Kotlin. |
+| `core/editing` | The edits made to a score, with undo and redo. Plain Kotlin. |
+| `core/playback` | What a score sounds like: its notes in time, with tempo, ties, repeats and dynamics. Plain Kotlin. |
 | `app` | The Android app: editor screen, view model, sample score. |
 | `benchmark` | Macrobenchmark tests of the app's speed on a device: scrolling the 50-page score. |
 | `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. `svg_to_vector.py` makes the launcher icon's layers from `art/logo.svg`. |

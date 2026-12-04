@@ -38,6 +38,7 @@ class Menus internal constructor(
     private val select: (ElementRef) -> Unit,
     private val editing: EditorViewModel.Editing,
     private val ranges: RangeSelection,
+    private val play: (PlayStart) -> Unit = {},
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -118,8 +119,11 @@ class Menus internal constructor(
 
     /** The items of the menu of [ref]: those that can't be used are there but disabled. */
     fun items(ref: ElementRef): List<MenuItem> {
-        if (ref !is ElementRef.RangeRef) return symbolItems(ref) + measureItems(ref)
-        // A range's menu: the clipboard, and changes to its measures.
+        val start = PlayStart.at(state.value.score, ref)
+        if (ref !is ElementRef.RangeRef) {
+            return symbolItems(ref) + measureItems(ref) + MenuItem("Play from here", start != null) { start?.let(play) }
+        }
+        // A range's menu: the clipboard, changes to its measures, and playing them.
         return listOf(
             MenuItem("Cut", true, ::cut),
             MenuItem("Copy", true, ::copy),
@@ -127,6 +131,7 @@ class Menus internal constructor(
             MenuItem("Clear", true) { editing.edit(MeasureEdits.clear) },
             MenuItem("Insert measures before", true, ranges::insert),
             MenuItem("Delete measures", true, ranges::delete),
+            MenuItem("Play these measures", start != null) { start?.let(play) },
         )
     }
 

@@ -91,6 +91,21 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `a part's first MIDI instrument is kept, counted from 0, and a part without one has none`() {
+        val partList = """<part-list><score-part id="P1"><part-name>Flute</part-name>
+            <score-instrument id="P1-I1"><instrument-name>Flute</instrument-name></score-instrument>
+            <score-instrument id="P1-I2"><instrument-name>Piccolo</instrument-name></score-instrument>
+            <midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>74</midi-program></midi-instrument>
+            <midi-instrument id="P1-I2"><midi-program>73</midi-program></midi-instrument>
+            </score-part></part-list>"""
+        assertEquals(73, read(doc(rest("whole", 4), partList = partList)).score.parts[0].midiProgram)
+        assertEquals(null, read(doc(rest("whole", 4))).score.parts[0].midiProgram)
+        // A number out of General MIDI's range is let go.
+        val wrong = partList.replace(">74<", ">200<").replace(">73<", ">0<")
+        assertEquals(null, read(doc(rest("whole", 4), partList = wrong)).score.parts[0].midiProgram)
+    }
+
+    @Test
     fun `reads notes, chords, dots, accidentals, ties and rests`() {
         val m = """
             ${attributes("<key><fifths>2</fifths></key>${time(4, 4)}<clef><sign>G</sign><line>2</line></clef>", 2)}

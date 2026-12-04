@@ -52,6 +52,8 @@ class NewScoresTest {
         assertEquals("A. Composer", score.metadata.composer)
         assertEquals(listOf("Viola", "Piano"), score.parts.map { it.name })
         assertEquals(listOf(1, 2), score.parts.map { it.staves })
+        // Played with their own instruments: General MIDI's viola and piano.
+        assertEquals(listOf(41, 0), score.parts.map { it.midiProgram })
         assertEquals(Clef.ALTO, score.parts[0].measures[0].staves[0].clef)
         for (part in score.parts) {
             assertEquals(8, part.measures.size)

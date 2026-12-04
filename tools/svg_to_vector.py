@@ -4,7 +4,9 @@ Turns art/logo.svg into the app's launcher icon: Android vector drawables for th
 Android's vector format has no skewed transforms and no arcs drawn at an angle, both of which the logo uses, so this
 flattens every transform into the paths' coordinates, turning arcs into cubic curves first (an affine transform of a
 cubic curve is a cubic curve). Only what the logo uses is handled: groups, paths, translate/scale/matrix transforms,
-fill colours, and the path commands M L H V C A Z.
+fill and stroke colours, stroke widths, and the path commands M L H V C A Z. A stroke under a skewed or stretched
+transform is drawn at one even width, the transform's average scale: Android's vectors can't draw a pen stretched one
+way, as the SVG does (the rope's strands' outlines, here).
 
     python tools/svg_to_vector.py
 
@@ -23,8 +25,8 @@ SVG = ROOT / "art" / "logo.svg"
 RES = ROOT / "app" / "src" / "main" / "res" / "drawable"
 NS = "{http://www.w3.org/2000/svg}"
 
-# The logo's note: the stem and notehead glyph, and the life ring.
-NOTE_IDS = {"text3", "path1"}
+# The logo's note: the notehead glyph, the life ring, and the rope that is its stem (a group of strands).
+NOTE_IDS = {"text3", "path1", "g7"}
 
 # The life ring's white bands, drawn over the note in the logo. In the one-colour icon they're cut out of it instead.
 BAND_IDS = {"path3", "path4", "path5", "path6"}
@@ -192,22 +194,42 @@ def arc(p0, rx, ry, rotation, large, sweep, p1):
     return out
 
 
-def fill_of(element, inherited):
+def property_of(element, name, inherited):
+    """[element]'s presentation property [name] (fill, stroke, stroke-width), from its style or attribute, else
+    [inherited]."""
     style = element.get("style", "")
-    m = re.search(r"(?:^|;)fill:([^;]+)", style)
-    return m.group(1).strip() if m else (element.get("fill") or inherited)
+    m = re.search(rf"(?:^|;)\s*{name}:([^;]+)", style)
+    return m.group(1).strip() if m else (element.get(name) or inherited)
 
 
-def shapes(element, matrix, fill, out):
-    """Every path under [element], in drawing order, as (id, fill, absolute path data)."""
+class Shape:
+    """A path to draw: its [ids] (its own and its groups'), its [fill] and [stroke] colours (or None), its stroke's
+    [width] in the logo's units, and its absolute segments [segs]."""
+
+    def __init__(self, ids, fill, stroke, width, segs):
+        self.ids, self.fill, self.stroke, self.width, self.segs = ids, fill, stroke, width, segs
+
+
+def scale_of(m):
+    """How much [m] scales lengths, on average: the square root of its area's scale."""
+    a, b, c, d, _, _ = m
+    return math.sqrt(abs(a * d - b * c))
+
+
+def shapes(element, matrix, paint, ids, out):
+    """Every path under [element], in drawing order, as [Shape]s; [paint] is the (fill, stroke, stroke-width)
+    inherited."""
     matrix = multiply(matrix, transform_of(element.get("transform")))
-    fill = fill_of(element, fill)
+    paint = tuple(property_of(element, n, p) for n, p in zip(("fill", "stroke", "stroke-width"), paint))
+    ids = ids | {element.get("id")}
     if element.tag == NS + "path":
-        if fill and fill != "none":
-            out.append((element.get("id"), fill, placed(segments(element.get("d")), matrix)))
+        fill, stroke, width = (None if p in (None, "none") else p for p in paint)
+        if fill or stroke:
+            drawn = float(width or 1) * scale_of(matrix)
+            out.append(Shape(ids, fill, stroke, drawn, placed(segments(element.get("d")), matrix)))
     for child in element:
         if child.tag in (NS + "g", NS + "path"):
-            shapes(child, matrix, fill, out)
+            shapes(child, matrix, paint, ids, out)
     return out
 
 
@@ -277,12 +299,21 @@ def colour(fill):
     return "#FF" + fill[1:].upper()
 
 
+def path_xml(fill, stroke, width, d):
+    """A vector drawable's path: filled with [fill] and outlined with [stroke] [width] wide, each if not None."""
+    attrs = []
+    if fill:
+        attrs.append(f'android:fillColor="{fill}"')
+    if stroke:
+        attrs += [f'android:strokeColor="{stroke}"', f'android:strokeWidth="{number(width)}"']
+    attrs.append(f'android:pathData="{d}"')
+    return "        <path\n" + "\n".join("            " + a for a in attrs) + " />"
+
+
 def drawable(paths, comment, clip="M0,0 L200,0 L200,200 L0,200 Z"):
     inset = (ICON - VISIBLE) / 2
     scale = VISIBLE / 200.0
-    body = "\n".join(
-        f'        <path\n            android:fillColor="{c}"\n            android:pathData="{d}" />' for c, d in paths
-    )
+    body = "\n".join(path_xml(*p) for p in paths)
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <!-- {comment} Made from art/logo.svg by tools/svg_to_vector.py: edit the SVG and run it again. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -305,17 +336,24 @@ def drawable(paths, comment, clip="M0,0 L200,0 L200,200 L0,200 Z"):
 
 def main():
     root = ET.parse(SVG).getroot()
-    all_shapes = shapes(root, IDENTITY, None, [])
-    found = {i for i, _, _ in all_shapes}
+    all_shapes = shapes(root, IDENTITY, (None, None, None), set(), [])
+    found = set().union(*(s.ids for s in all_shapes))
     if not (NOTE_IDS | BAND_IDS) <= found:
         missing = ", ".join(sorted((NOTE_IDS | BAND_IDS) - found))
         sys.exit(f"The note's paths ({missing}) aren't in the logo: update NOTE_IDS and BAND_IDS.")
     RES.mkdir(parents=True, exist_ok=True)
-    full = [(colour(f), data(d)) for _, f, d in all_shapes]
-    note = [("#FF000000", data(d)) for i, _, d in all_shapes if i in NOTE_IDS]
+
+    def paint(c):
+        return c and colour(c)
+
+    full = [(paint(s.fill), paint(s.stroke), s.width, data(s.segs)) for s in all_shapes]
+    black = "#FF000000"
+    note = [
+        (s.fill and black, s.stroke and black, s.width, data(s.segs)) for s in all_shapes if s.ids & NOTE_IDS
+    ]
     # The square, with the ring's bands cut out of it: the note is drawn only outside them.
     square = [("M", (0.0, 0.0)), ("L", (200.0, 0.0)), ("L", (200.0, 200.0)), ("L", (0.0, 200.0)), ("Z",)]
-    bands = [d for i, _, d in all_shapes if i in BAND_IDS]
+    bands = [s.segs for s in all_shapes if s.ids & BAND_IDS]
     cut = data(square + holes(bands, area(square)))
     (RES / "ic_launcher_foreground.xml").write_text(
         drawable(full, "The launcher icon's foreground: the whole logo."), encoding="utf-8", newline="\n"

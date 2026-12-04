@@ -47,6 +47,7 @@ import org.junit.runner.RunWith
 import org.soscore.app.editor.EditorScreen
 import org.soscore.app.editor.EditorViewModel
 import org.soscore.app.library.RecentFiles
+import org.soscore.app.playback.AndroidMidiPlayer
 import org.soscore.app.sample.SampleScore
 import org.soscore.layout.ScoreLayouter
 
@@ -151,6 +152,19 @@ class AccessibilityChecksTest {
         score.performKeyInput { pressKey(Key.DirectionRight) }
         shows("Selected")
         check()
+    }
+
+    /** The editor while it plays: Stop in place of Play, and the measure playing outlined. */
+    @Test
+    fun playing() {
+        val viewModel = editor()
+        compose.runOnUiThread { viewModel.playback.attach(AndroidMidiPlayer(compose.activity)) }
+        compose.onNodeWithText("Play").performClick()
+        shows("Playing from measure")
+        compose.waitUntil(TIMEOUT) { compose.onAllNodesWithText("Stop").fetchSemanticsNodes().isNotEmpty() }
+        check()
+        compose.onNodeWithText("Stop").performClick()
+        shows("Stopped")
     }
 
     /** The File menu, a sign panel, the shortcuts and the save question. */

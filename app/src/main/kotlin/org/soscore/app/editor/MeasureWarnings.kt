@@ -123,6 +123,7 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
         SaveChangesDialog(name, leaving, notices.saveThenLeave, notices.leaveWithoutSaving, notices.stay)
     }
     SaveAsPicker(state.saveAs, notices.saveTo, notices.cancelSave)
+    MidiExportPicker(state.exportMidi, notices.exportMidiTo, notices.cancelMidi)
     if (state.confirmOverwrite) {
         ConfirmOverwriteDialog(state.fileName ?: "the file", notices.saveCopy, notices.saveOver, notices.cancelSave)
     }
@@ -148,6 +149,8 @@ internal class NoticeActions(
     val saveTo: (ScoreFile) -> Unit = {},
     val createScore: (NewScore) -> Unit = {},
     val cancelNew: () -> Unit = {},
+    val exportMidiTo: (ScoreFile) -> Unit = {},
+    val cancelMidi: () -> Unit = {},
 ) {
     companion object {
         fun of(viewModel: EditorViewModel, n: EditorViewModel.Notices = viewModel.notices) = NoticeActions(
@@ -169,6 +172,8 @@ internal class NoticeActions(
             viewModel.saving::saveTo,
             viewModel.starting::create,
             viewModel.starting::cancel,
+            viewModel.midiExport::exportTo,
+            viewModel.midiExport::cancel,
         )
     }
 }

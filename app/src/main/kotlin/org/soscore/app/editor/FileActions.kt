@@ -32,11 +32,14 @@ internal class FileActions(
     val save: () -> Unit,
     val saveAs: () -> Unit,
     val export: () -> Unit,
+    val exportMidi: () -> Unit = {},
+    val playFromStart: () -> Unit = {},
 )
 
 /**
- * The File menu, in the top bar: New score, Open, Save, Save as, and Export as compressed MusicXML. A standard menu,
- * so screen readers announce it as one; each item shows its shortcut, and says it in words.
+ * The File menu, in the top bar: New score, Open, Save, Save as, Export as compressed MusicXML, Export as MIDI, and
+ * Play from the start. A standard menu, so screen readers announce it as one; each item shows its shortcut, and says
+ * it in words.
  */
 @Composable
 internal fun FileMenu(actions: FileActions, busy: Boolean, modifier: Modifier = Modifier) {
@@ -61,6 +64,8 @@ internal fun ColumnScope.FileItems(actions: FileActions, busy: Boolean, onChoose
         Triple("Save", "Ctrl+S" to "Control S", actions.save),
         Triple("Save as…", "Ctrl+Shift+S" to "Control Shift S", actions.saveAs),
         Triple("Export as compressed MusicXML (.mxl)…", null, actions.export),
+        Triple("Export as MIDI (.mid)…", null, actions.exportMidi),
+        Triple("Play from the start", "Shift+Space" to "Shift Space", actions.playFromStart),
     )
     for ((label, keys, action) in items) {
         DropdownMenuItem(

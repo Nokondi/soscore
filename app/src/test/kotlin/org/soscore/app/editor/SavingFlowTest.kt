@@ -148,6 +148,34 @@ class SavingFlowTest {
         assertEquals(1, original.writes.size)
     }
 
+    @Test
+    fun `Export as MIDI writes a MIDI file, leaving the score's own file as it was`() {
+        enterNote(Key.C, "C 5")
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.S) } }
+        compose.waitForIdle()
+        compose.runOnUiThread { viewModel.saving.saveTo(FakeFile("Piece.musicxml")) }
+        status("Saved Piece.musicxml")
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        compose.onNodeWithText("File").performClick()
+        compose.onNodeWithContentDescription("Export as MIDI (.mid)").performClick()
+        compose.waitForIdle()
+        assertEquals("Piece.mid", viewModel.state.value.exportMidi, "it suggests the score's name")
+        compose.runOnUiThread { viewModel.midiExport.cancel() }
+        status("Not exported")
+        compose.runOnUiThread { viewModel.midiExport.ask() }
+        val midi = FakeFile("Piece.mid")
+        compose.runOnUiThread { viewModel.midiExport.exportTo(midi) }
+        status("Exported Piece.mid")
+        assertEquals("MThd", String(midi.writes.single().copyOfRange(0, 4)))
+        assertEquals(null, viewModel.state.value.exportMidi)
+        shown("Piece.musicxml, unsaved changes")
+        // A file that can't be written says so.
+        val stuck = FakeFile("Stuck.mid").apply { fails = true }
+        compose.runOnUiThread { viewModel.midiExport.exportTo(stuck) }
+        status("Couldn't export Stuck.mid")
+    }
+
     /** A file picked to open, with [xml] as its contents, saved back to [file]. */
     private class Picked(private val name: String, private val xml: String, private val file: ScoreFile) : PickedFile {
         override fun name() = name

@@ -55,6 +55,12 @@ class MusicXmlWriter {
                 tag("score-part", "id" to partId(i)) {
                     words("part-name", part.name)
                     if (part.abbreviation.isNotEmpty()) words("part-abbreviation", part.abbreviation)
+                    // The instrument it's played with: MusicXML counts General MIDI's from 1.
+                    part.midiProgram?.let { program ->
+                        val instrument = "${partId(i)}-I1"
+                        tag("score-instrument", "id" to instrument) { words("instrument-name", part.name) }
+                        tag("midi-instrument", "id" to instrument) { text("midi-program", (program + 1).toString()) }
+                    }
                 }
             }
         }

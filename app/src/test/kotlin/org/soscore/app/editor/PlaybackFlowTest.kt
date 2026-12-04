@@ -1,5 +1,6 @@
 package org.soscore.app.editor
 
+import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
@@ -11,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -20,9 +23,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.soscore.app.playback.Ending
 import org.soscore.app.playback.MidiPlayer
+import org.soscore.editing.Ranges
+import org.soscore.layout.ElementRef
+import org.soscore.playback.Timelines
 
 /**
  * Playing the score: Play and Stop, and `Space`, saying where it starts and stops; stopping by itself, said why; and
@@ -49,6 +56,12 @@ class PlaybackFlowTest {
         compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Waits for the measure playing to be [index], moving Robolectric's clock on, as the player is looked at. */
+    private fun following(index: Int) = compose.waitUntil(TIMEOUT) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP_MS))
+        viewModel.state.value.playingMeasure == index
+    }
+
     private fun play() {
         compose.onNode(hasText("Play") and hasClickAction()).performClick()
         shows("Playing from measure 1")
@@ -68,6 +81,51 @@ class PlaybackFlowTest {
         assertNull(player.playing)
         compose.onNode(hasText("Play") and hasClickAction()).assertExists()
         assertEquals(false, viewModel.state.value.playing)
+    }
+
+    @Test
+    fun `the measure playing follows the player, and is let go when it stops`() {
+        play()
+        assertNull(viewModel.state.value.playingMeasure, "nothing heard yet")
+        player.position = 0
+        following(0)
+        // Two and a half seconds in: the second measure of 4/4 at a quarter = 120.
+        player.position = 2_500
+        following(1)
+        compose.onNode(hasText("Stop") and hasClickAction()).performClick()
+        shows("Stopped at measure 2")
+        assertNull(viewModel.state.value.playingMeasure)
+    }
+
+    /** When measure [index] is first played, in milliseconds from the start of the score. */
+    private fun millisOf(index: Int): Long {
+        val timeline = Timelines.of(viewModel.state.value.score)
+        return timeline.millisAt(assertNotNull(timeline.firstPlayed(index)).start)
+    }
+
+    @Test
+    fun `a selected range plays alone, and Shift+Space plays from the start`() {
+        val score = viewModel.state.value.score
+        compose.runOnIdle { viewModel.ranges.selected(Ranges.selection(score, Ranges.range(score, 2, 3, 0, 0))) }
+        compose.onNode(hasText("Play") and hasClickAction()).performClick()
+        shows("Playing measures")
+        assertEquals(millisOf(2), player.from)
+        val score2 = compose.onNodeWithContentDescription("Sheet music")
+        score2.requestFocus()
+        score2.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Spacebar) } }
+        shows("Playing from measure 1")
+        assertEquals(0L, player.from)
+    }
+
+    @Test
+    fun `a symbol's menu, and its actions, play from it`() {
+        val score = viewModel.state.value.score
+        val event = score.parts.first().measures[3].staves[0].events.first()
+        val ref = ElementRef.EventRef(event.id)
+        compose.runOnIdle { viewModel.menus.items(ref).first { it.label == "Play from here" }.run() }
+        shows("Playing from measure")
+        assertEquals(millisOf(3), player.from)
+        compose.runOnIdle { viewModel.editing.actionsFor(ref).first { it.label == "Play from here" } }
     }
 
     @Test
@@ -137,5 +195,6 @@ class PlaybackFlowTest {
 
     private companion object {
         const val TIMEOUT = 10_000L
+        const val STEP_MS = 50L
     }
 }

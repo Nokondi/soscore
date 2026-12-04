@@ -57,6 +57,7 @@ internal class TopBarActions(
                 save = viewModel.saving::save,
                 saveAs = { viewModel.saving.saveAs() },
                 export = { viewModel.saving.saveAs(compressed = true) },
+                playFromStart = { viewModel.playback.play(PlayStart.START) },
             ),
             undo = viewModel.editing::undo,
             redo = viewModel.editing::redo,

@@ -37,6 +37,8 @@ class ScoreContrastTest {
         atLeast(Contrast.GRAPHICS, colors.selection, paper, "a range's outline")
         atLeast(Contrast.GRAPHICS, colors.cursor, paper, "Add mode's cursor, and a placing preview's outline")
         atLeast(Contrast.GRAPHICS, colors.warning, paper, "a too-short or too-long measure's outline")
+        atLeast(Contrast.GRAPHICS, colors.playing, paper, "the outline around the measure playing")
+        atLeast(Contrast.GRAPHICS, colors.playing, colors.selection.copy(alpha = RANGE_ALPHA), "it, in a range")
     }
 
     @Test

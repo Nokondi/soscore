@@ -39,6 +39,10 @@ private val DEFAULT_PAGE_SHADOW = Color(0x33000000)
 // differ in shape as well as color.
 private val DEFAULT_CURSOR = Color(0xFFC2410C)
 
+// Green 800: 5.1:1 contrast on white. The measure playing is outlined, thicker than a range and not tinted, so it
+// differs from the selection and the cursor in shape as well as color.
+private val DEFAULT_PLAYING = Color(0xFF2E7D32)
+
 /** Opacity of the box drawn behind selected symbols, so selection doesn't depend on color alone. */
 internal const val SELECTION_BOX_ALPHA = 0.16f
 private const val SELECTION_BOX_CORNER = 0.3f
@@ -60,6 +64,7 @@ data class ScoreColors(
     val pageShadow: Color = DEFAULT_PAGE_SHADOW,
     val focusRing: Color = DEFAULT_SELECTION,
     val cursor: Color = DEFAULT_CURSOR,
+    val playing: Color = DEFAULT_PLAYING,
 )
 
 internal class ScorePaints(bravura: Typeface) {

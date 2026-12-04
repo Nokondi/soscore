@@ -105,6 +105,8 @@ data class EditorUiState(
     val continuous: Boolean = false,
     /** Whether the score is playing, or about to: from Play until it stops. */
     val playing: Boolean = false,
+    /** The index of the measure playing now, outlined and followed, or null when nothing is heard yet. */
+    val playingMeasure: Int? = null,
     /** Whether the New Score form is open. */
     val choosingNew: Boolean = false,
     /** What the user wants to do that would lose unsaved changes, while they're asked whether to save them. */
@@ -203,7 +205,7 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges)
+    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -237,7 +239,12 @@ class EditorViewModel : ViewModel() {
                     edit(action)
                 }
             }
-            return if (ref is ElementRef.RangeRef) edits + rangeActions() else edits
+            val play = PlayStart.at(score, ref)?.let { start ->
+                ScoreAction(if (ref is ElementRef.RangeRef) "Play these measures" else "Play from here") {
+                    playback.play(start)
+                }
+            }
+            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */

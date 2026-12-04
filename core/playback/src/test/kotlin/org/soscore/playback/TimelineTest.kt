@@ -132,6 +132,36 @@ class TimelineTest {
     }
 
     @Test
+    fun `a measure is found where it's first played, or first played again after a point`() {
+        val m = List(3) { measure(note(Step.C, d = Duration.WHOLE)) }
+        val t = Timelines.of(score(m[0], m[1].copy(endBarline = Barline.REPEAT_END), m[2]))
+        // Played 0, 1, 0, 1, 2.
+        assertEquals(PlayedMeasure(1, 4 * q, 4 * q), t.firstPlayed(1))
+        assertEquals(PlayedMeasure(1, 12 * q, 4 * q), t.firstPlayed(1, from = 8 * q))
+        assertEquals(PlayedMeasure(2, 16 * q, 4 * q), t.firstPlayed(2))
+        assertNull(t.firstPlayed(0, from = 9 * q))
+        assertNull(t.firstPlayed(7))
+    }
+
+    @Test
+    fun `played until a point, what's later is left out and what goes past it cut short`() {
+        val t = Timelines.of(
+            score(
+                measure(note(Step.C), note(Step.D), note(Step.E, d = Duration.HALF)),
+                measure(note(Step.G, d = Duration.WHOLE)),
+            ),
+        )
+        val cut = t.until(3 * q)
+        assertEquals(listOf(0, q, 2 * q), cut.starts())
+        assertEquals(listOf(q, q, q), cut.notes.map { it.length })
+        assertEquals(listOf(PlayedMeasure(0, 0, 3 * q)), cut.measures)
+        assertEquals(3 * q, cut.length)
+        assertEquals(t.tempos, cut.tempos)
+        // At a barline, the measure before is whole.
+        assertEquals(listOf(PlayedMeasure(0, 0, 4 * q)), t.until(4 * q).measures)
+    }
+
+    @Test
     fun `notes are played as hard as the latest dynamic, mf before any`() {
         val m = measure(note(Step.C), note(Step.D), note(Step.E), note(Step.F))
             .copy(directions = listOf(Direction(id(), 2 * q, DirectionContent.Dynamic(DynamicMark.P))))

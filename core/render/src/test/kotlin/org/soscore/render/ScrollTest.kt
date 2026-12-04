@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
 import org.soscore.layout.PageLayout
+import org.soscore.layout.Rect
 import org.soscore.layout.ScoreLayout
 
 class ScrollTest {
@@ -91,5 +92,52 @@ class ScrollTest {
         assertEquals(0f, state.horizontalScroll(layout).value)
         assertEquals(0f, state.verticalScroll(layout).value)
         assertFalse(state.accessibilityScrollBy(layout, Offset(-1f, -1f)), "nothing further left or up")
+    }
+
+    /** A 1000 x 800 pixel view, fitted to the page width: 9.4 px a staff space, the first page's top showing. */
+    private fun fitted(): ScoreViewState = ScoreViewState().apply {
+        viewSize = IntSize(1000, 800)
+        fitWidth(layout)
+    }
+
+    @Test
+    fun `following leaves a measure on screen where it is`() {
+        val state = fitted()
+        val before = state.offset
+        state.follow(layout, 0, Rect(10f, 10f, 90f, 20f))
+        assertEquals(before, state.offset)
+    }
+
+    @Test
+    fun `following a measure below the view turns to show it at the top, with room above`() {
+        val state = fitted()
+        val measure = Rect(10f, 100f, 90f, 110f)
+        state.follow(layout, 0, measure)
+        val shown = state.toScreen(layout, 0, measure)
+        assertEquals(ScoreViewState.BRING_INTO_VIEW_MARGIN * state.scale, shown.top, 0.01f)
+        assertTrue(shown.bottom < 800f)
+        // Back up to an earlier one, such as after a repeat: shown at the top again.
+        val earlier = Rect(10f, 10f, 90f, 20f)
+        state.follow(layout, 0, earlier)
+        assertEquals(ScoreViewState.BRING_INTO_VIEW_MARGIN * state.scale, state.toScreen(layout, 0, earlier).top, 0.01f)
+    }
+
+    @Test
+    fun `following stops at the end of the score`() {
+        val state = fitted()
+        val last = Rect(10f, 130f, 90f, 138f)
+        state.follow(layout, 1, last)
+        val v = state.verticalScroll(layout)
+        assertEquals(v.max, v.value, 0.01f)
+        assertTrue(state.toScreen(layout, 1, last).bottom <= 800f)
+    }
+
+    @Test
+    fun `scrolling by a screen reader counts as moving by hand, following doesn't`() {
+        val state = fitted()
+        state.follow(layout, 0, Rect(10f, 100f, 90f, 110f))
+        assertEquals(0, state.handMoves)
+        state.accessibilityScrollBy(layout, Offset(0f, 100f))
+        assertEquals(1, state.handMoves)
     }
 }

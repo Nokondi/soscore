@@ -65,7 +65,12 @@ class MainActivity : ComponentActivity() {
             listOf(
                 KeyboardShortcutInfo("Open a MusicXML file", KeyEvent.KEYCODE_O, ctrl),
                 KeyboardShortcutInfo("Switch between Add and Edit mode", KeyEvent.KEYCODE_E, ctrl),
-                KeyboardShortcutInfo("Play the score, or stop it", KeyEvent.KEYCODE_SPACE, 0),
+                KeyboardShortcutInfo(
+                    "Play from the selection or the cursor, or stop playing",
+                    KeyEvent.KEYCODE_SPACE,
+                    0,
+                ),
+                KeyboardShortcutInfo("Play from the start", KeyEvent.KEYCODE_SPACE, KeyEvent.META_SHIFT_ON),
                 KeyboardShortcutInfo("Select next symbol", KeyEvent.KEYCODE_DPAD_RIGHT, 0),
                 KeyboardShortcutInfo("Select previous symbol", KeyEvent.KEYCODE_DPAD_LEFT, 0),
                 KeyboardShortcutInfo("Select first symbol", KeyEvent.KEYCODE_MOVE_HOME, 0),

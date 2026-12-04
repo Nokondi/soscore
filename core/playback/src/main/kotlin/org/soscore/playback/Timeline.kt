@@ -63,6 +63,20 @@ class Timeline(val notes: List<TimedNote>, val tempos: List<TempoChange>, val me
     /** The measure being played at [tick], or null before the start or after the end. */
     fun measureAt(tick: Int): PlayedMeasure? = measures.firstOrNull { tick >= it.start && tick < it.end }
 
+    /** Where measure [index] of the score is first played, at or after [from] ticks; null if it isn't then. */
+    fun firstPlayed(index: Int, from: Int = 0): PlayedMeasure? =
+        measures.firstOrNull { it.index == index && it.start >= from }
+
+    /**
+     * This timeline played only until [tick]: what's later left out, a note or measure that goes on past it cut
+     * short there. For playing a range of measures, which then ends by itself.
+     */
+    fun until(tick: Int): Timeline = Timeline(
+        notes.filter { it.start < tick }.map { it.copy(length = minOf(it.length, tick - it.start)) },
+        tempos.filter { it.at == 0 || it.at < tick },
+        measures.filter { it.start < tick }.map { it.copy(length = minOf(it.length, tick - it.start)) },
+    )
+
     companion object {
         const val TICKS_PER_QUARTER = Duration.TICKS_PER_QUARTER
 

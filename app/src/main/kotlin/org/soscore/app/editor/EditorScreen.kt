@@ -80,9 +80,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     val notices = remember(viewModel) { NoticeActions.of(viewModel) }
     // The same actions every time, so the top bar is redrawn only when what it shows changes.
     val layout by rememberUpdatedState(state.layout)
-    val topBarActions = remember(viewModel, viewState) {
-        TopBarActions.of(viewModel, viewState) { layout }
-    }
+    val topBarActions = remember(viewModel, viewState) { TopBarActions.of(viewModel, viewState) { layout } }
 
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
@@ -124,6 +122,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     onMenu = viewModel.menus::openAt,
                     flagged = rememberFlagged(state),
                     ranging = if (editMode) viewModel.ranges.dragging else null,
+                    playing = remember(state.score, state.playingMeasure) { playingRange(state) },
                     modifier = Modifier
                         .fillMaxSize()
                         .focusRequester(scoreFocus)
@@ -242,11 +241,14 @@ private fun StopPlayingWhenLeft(playback: Playback) {
     DisposableEffect(playback) { onDispose { playback.stop() } }
 }
 
-/** `Space`, on the score, plays it or stops it. Returns whether the key was used. */
+/**
+ * `Space`, on the score, plays it from the cursor or selection, or stops it; `Shift+Space` plays it from the start.
+ * Returns whether the key was used.
+ */
 private fun playKey(event: KeyEvent, playback: Playback): Boolean {
-    val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed
-    if (event.key != Key.Spacebar || !plain) return false
-    playback.toggle()
+    val modified = event.isCtrlPressed || event.isAltPressed || event.isMetaPressed
+    if (event.key != Key.Spacebar || modified) return false
+    if (event.isShiftPressed) playback.play(PlayStart.START) else playback.toggle()
     return true
 }
 

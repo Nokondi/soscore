@@ -143,6 +143,47 @@ class TimelineTest {
         assertNull(t.firstPlayed(7))
     }
 
+    /** The measures, by index, that playing [first] to [last] of [score] alone plays, and when the first starts. */
+    private fun range(score: Score, first: Int, last: Int): Pair<List<Int>, Int?> {
+        val played = Timelines.range(score, Timelines.of(score), first, last)
+        return played.map { it.index } to played.firstOrNull()?.start
+    }
+
+    @Test
+    fun `a range plays the repeats within it, but none that go back to before it, and nothing after it`() {
+        val m = List(5) { measure(note(Step.C, d = Duration.WHOLE)) }
+        // |: 0 1 :| 2
+        val twoBars = score(m[0].copy(startRepeat = true), m[1].copy(endBarline = Barline.REPEAT_END), m[2])
+        assertEquals(listOf(0, 1, 0, 1) to 0, range(twoBars, 0, 1))
+        assertEquals(listOf(0, 1, 0, 1, 2) to 0, range(twoBars, 0, 2))
+        // The repeat goes back to before the range: not taken. Measure 1 the second time it's played, then 2.
+        assertEquals(listOf(1, 2) to 12 * q, range(twoBars, 1, 2))
+        assertEquals(listOf(1) to 4 * q, range(twoBars, 1, 1))
+        assertEquals(listOf(2) to 16 * q, range(twoBars, 2, 2))
+        // |: 0 1 2 :|, played to its middle: the repeat is after the range.
+        val threeBars = score(m[0].copy(startRepeat = true), m[1], m[2].copy(endBarline = Barline.REPEAT_END))
+        assertEquals(listOf(0, 1) to 0, range(threeBars, 0, 1))
+        // 0 |: 1 2 :| 3 |: 4 :|, played 0 1 2 1 2 3 4 4: a range across both repeats takes both.
+        val twoRepeats = score(
+            m[0],
+            m[1].copy(startRepeat = true),
+            m[2].copy(endBarline = Barline.REPEAT_END),
+            m[3],
+            m[4].copy(startRepeat = true, endBarline = Barline.REPEAT_END),
+        )
+        assertEquals(listOf(1, 2, 1, 2, 3, 4, 4) to 4 * q, range(twoRepeats, 1, 4))
+        assertEquals(listOf(2, 3, 4, 4) to 16 * q, range(twoRepeats, 2, 4))
+        // No start repeat: the end repeat goes back to the score's start, so a range from there takes it.
+        val fromStart = score(m[0], m[1].copy(endBarline = Barline.REPEAT_END), m[2])
+        assertEquals(listOf(0, 1, 0, 1) to 0, range(fromStart, 0, 1))
+        assertEquals(listOf(1, 2) to 12 * q, range(fromStart, 1, 2))
+        // Without repeats, the measures in turn; and a measure that isn't there, nothing.
+        assertEquals(listOf(0, 1, 2) to 0, range(score(m[0], m[1], m[2]), 0, 2))
+        assertEquals(emptyList<Int>() to null, range(score(m[0]), 3, 4))
+        // The whole score's order is as before.
+        assertEquals(listOf(0, 1, 2, 1, 2, 3, 4, 4), Timelines.of(twoRepeats).measures.map { it.index })
+    }
+
     @Test
     fun `played until a point, what's later is left out and what goes past it cut short`() {
         val t = Timelines.of(
@@ -170,6 +211,29 @@ class TimelineTest {
     }
 
     @Test
+    fun `going back for a repeat, the dynamic is again what it was there the first time`() {
+        fun whole(vararg marks: DynamicMark) = measure(note(Step.C, d = Duration.WHOLE))
+            .copy(directions = marks.map { Direction(id(), 0, DirectionContent.Dynamic(it)) })
+        // p before the repeat, f in its last measure: played 0 1 2 1 2 3, the second 1 at p again.
+        val inherited = score(
+            whole(DynamicMark.P),
+            whole().copy(startRepeat = true),
+            whole(DynamicMark.F).copy(endBarline = Barline.REPEAT_END),
+            whole(),
+        )
+        assertEquals(listOf(49, 49, 96, 49, 96, 96), Timelines.of(inherited).notes.map { it.velocity })
+        // A mark where the repeat starts is played again itself; with none before, mf.
+        val marked = score(
+            whole(DynamicMark.P),
+            whole(DynamicMark.PP).copy(startRepeat = true),
+            whole(DynamicMark.FF).copy(endBarline = Barline.REPEAT_END),
+        )
+        assertEquals(listOf(49, 33, 112, 33, 112), Timelines.of(marked).notes.map { it.velocity })
+        val unmarked = score(whole(), whole(DynamicMark.F).copy(endBarline = Barline.REPEAT_END))
+        assertEquals(listOf(80, 96, 80, 96), Timelines.of(unmarked).notes.map { it.velocity })
+    }
+
+    @Test
     fun `a metronome mark sets the speed, in quarter notes, and tempo words are looked up`() {
         val dotted = DirectionContent.Tempo(beat = Duration(NoteValue.QUARTER, 1), perMinute = 60)
         assertEquals(90.0, Tempos.speedOf(dotted))
@@ -192,6 +256,57 @@ class TimelineTest {
         assertEquals(4_000 + Math.round(4 * 60_000.0 / 176), t.millis)
         assertEquals(4 * q, t.tickAt(4_000))
         assertEquals(PlayedMeasure(1, 4 * q, 4 * q), t.measureAt(t.tickAt(5_000)))
+    }
+
+    @Test
+    fun `going back for a repeat, the tempo is again what it was there the first time`() {
+        fun at(offset: Int, perMinute: Int) =
+            Direction(id(), offset, DirectionContent.Tempo(beat = Duration.QUARTER, perMinute = perMinute))
+        fun whole(vararg marks: Direction) = measure(note(Step.C, d = Duration.WHOLE)).copy(directions = marks.toList())
+        // Quarter = 80 before the repeat, 132 near its end: played 0 1 2 1 2 3.
+        val inherited = score(
+            whole(at(0, 80)),
+            whole().copy(startRepeat = true),
+            whole(at(2 * q, 132)).copy(endBarline = Barline.REPEAT_END),
+            whole(),
+        )
+        assertEquals(
+            listOf(
+                TempoChange(0, 80.0),
+                TempoChange(10 * q, 132.0),
+                TempoChange(12 * q, 80.0),
+                TempoChange(18 * q, 132.0),
+            ),
+            Timelines.of(inherited).tempos,
+        )
+        // A mark where the repeat starts is played again itself.
+        val marked = score(
+            whole(at(0, 80)),
+            whole(at(0, 100)).copy(startRepeat = true),
+            whole(at(2 * q, 132)).copy(endBarline = Barline.REPEAT_END),
+        )
+        assertEquals(
+            listOf(80.0, 100.0, 132.0, 100.0, 132.0),
+            Timelines.of(marked).tempos.map { it.quarterPerMinute },
+        )
+        // With no mark before it, the repeat starts again at quarter = 120.
+        val unmarked = score(whole(), whole(at(0, 60)).copy(endBarline = Barline.REPEAT_END))
+        assertEquals(
+            listOf(
+                TempoChange(0, 120.0),
+                TempoChange(4 * q, 60.0),
+                TempoChange(8 * q, 120.0),
+                TempoChange(12 * q, 60.0),
+            ),
+            Timelines.of(unmarked).tempos,
+        )
+        // Without repeats, nothing is added.
+        assertEquals(
+            listOf(80.0, 132.0),
+            Timelines.of(score(whole(at(0, 80)), whole(at(0, 132)))).tempos.map {
+                it.quarterPerMinute
+            },
+        )
     }
 
     @Test

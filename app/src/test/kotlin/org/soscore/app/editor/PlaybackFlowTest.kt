@@ -17,6 +17,8 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -30,8 +32,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.soscore.app.playback.Ending
 import org.soscore.app.playback.MidiPlayer
+import org.soscore.editing.Edit
+import org.soscore.editing.EditResult
 import org.soscore.editing.Ranges
 import org.soscore.layout.ElementRef
+import org.soscore.model.IdSource
+import org.soscore.model.Score
 import org.soscore.playback.Timelines
 
 /**
@@ -160,6 +166,51 @@ class PlaybackFlowTest {
     }
 
     @Test
+    fun `playing that can't start says why, not that it's playing, and leaves Play to try again`() {
+        // The synthesizer failing, or another app keeping the sound (audio focus refused): ended before play returns.
+        for ((why, said) in listOf(
+            Ending.FAILED to "Couldn't play the score",
+            Ending.INTERRUPTED to "Stopped playing: another app is playing sound",
+        )) {
+            player.failing = why
+            compose.onNode(hasText("Play") and hasClickAction()).performClick()
+            shows(said)
+            // Long enough for following to have moved the measure on, had it started.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP_MS * 4))
+            compose.waitForIdle()
+            compose.onNode(hasText(said)).assertExists()
+            compose.onNode(hasText("Play") and hasClickAction() and BUTTON).assertExists()
+            assertEquals(false, viewModel.state.value.playing)
+            assertNull(viewModel.state.value.playingMeasure)
+        }
+        player.failing = null
+        play()
+    }
+
+    @Test
+    fun `playing started while an edit is being made stops when the edit is shown, and says so`() {
+        val release = CountDownLatch(1)
+        // An edit that waits on the editing thread until it's let go, as a long score's layout can take a while.
+        val slow = object : Edit {
+            override val name = "Slow edit"
+
+            override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+                release.await(TIMEOUT, TimeUnit.MILLISECONDS)
+                return EditResult.Done(score, selection, "Slow edit made")
+            }
+        }
+        compose.runOnIdle { viewModel.editing.edit(slow) }
+        // Play, meanwhile, takes the score as it was before the edit.
+        play()
+        assertNotNull(player.playing)
+        release.countDown()
+        shows("Stopped playing. Slow edit made")
+        assertNull(player.playing)
+        assertEquals(false, viewModel.state.value.playing)
+        compose.onNode(hasText("Play") and hasClickAction()).assertExists()
+    }
+
+    @Test
     fun `an edit while it plays stops it first, and says so`() {
         play()
         compose.onNodeWithText("Add").performClick()
@@ -171,15 +222,17 @@ class PlaybackFlowTest {
         assertTrue(player.stops > 0)
     }
 
-    /** Plays nothing: keeps what it's asked to play, and ends when told to. */
+    /** Plays nothing: keeps what it's asked to play, and ends when told to, or at once, as [failing] says, if set. */
     private class StandInPlayer : MidiPlayer {
         var playing: ByteArray? = null
         var from: Long? = null
         var stops = 0
+        var failing: Ending? = null
         private var ended: ((Ending) -> Unit)? = null
         override var position: Long? = null
 
         override fun play(midi: ByteArray, fromMillis: Long, ended: (Ending) -> Unit) {
+            failing?.let { return ended(it) }
             playing = midi
             from = fromMillis
             this.ended = ended

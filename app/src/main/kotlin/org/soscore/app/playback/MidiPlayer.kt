@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.io.IOException
 
 /** Why playing stopped by itself. */
 enum class Ending {
@@ -30,7 +31,7 @@ enum class Ending {
 interface MidiPlayer {
     /**
      * Plays [midi] from [fromMillis] in. [ended] is called, once, if it stops by itself; not when it's stopped with
-     * [stop] or another [play].
+     * [stop] or another [play]. If it can't start, [ended] is called before this returns.
      */
     fun play(midi: ByteArray, fromMillis: Long, ended: (Ending) -> Unit)
 
@@ -66,9 +67,17 @@ class AndroidMidiPlayer(context: Context) : MidiPlayer {
 
     override val position: Long? get() = media?.takeIf { started }?.currentPosition?.toLong()
 
+    /**
+     * Writes [midi] to a file the synthesizer reads, asks for the sound, and starts preparing it. Anything that fails
+     * on the way, such as a full disk or a file it can't open, ends it as [Ending.FAILED], with all it took let go.
+     */
     override fun play(midi: ByteArray, fromMillis: Long, ended: (Ending) -> Unit) {
         release()
-        val file = File(context.cacheDir, FILE).apply { writeBytes(midi) }
+        val file = File(context.cacheDir, FILE)
+        if (failed { file.writeBytes(midi) }) {
+            ended(Ending.FAILED)
+            return
+        }
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(attributes)
             .setOnAudioFocusChangeListener { change ->
@@ -91,22 +100,44 @@ class AndroidMidiPlayer(context: Context) : MidiPlayer {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         listening = true
-        media = MediaPlayer().apply {
-            setAudioAttributes(attributes)
-            setDataSource(file.path)
-            setOnPreparedListener { player ->
-                if (fromMillis > 0) player.seekTo(fromMillis.toInt())
-                player.start()
-                started = true
-            }
-            setOnCompletionListener { end(Ending.FINISHED) }
-            setOnErrorListener { _, _, _ ->
-                end(Ending.FAILED)
-                true
-            }
-            // Prepared off the main thread; it starts when ready.
-            prepareAsync()
+        // Kept before it's set up, so a failure part way releases it with the rest.
+        val player = MediaPlayer().also { media = it }
+        if (failed { player.setUp(file, fromMillis) }) end(Ending.FAILED)
+    }
+
+    /** Sets this up to play [file] from [fromMillis], and starts preparing it off the main thread. */
+    private fun MediaPlayer.setUp(file: File, fromMillis: Long) {
+        setAudioAttributes(attributes)
+        setDataSource(file.path)
+        setOnPreparedListener { player ->
+            if (fromMillis > 0) player.seekTo(fromMillis.toInt())
+            player.start()
+            started = true
         }
+        setOnCompletionListener { end(Ending.FINISHED) }
+        setOnErrorListener { _, _, _ ->
+            end(Ending.FAILED)
+            true
+        }
+        // Prepared off the main thread; it starts when ready.
+        prepareAsync()
+    }
+
+    /**
+     * Runs [block], and says whether it failed in one of the ways writing the file or setting up the synthesizer
+     * can: the file can't be written or read, or the synthesizer won't take it.
+     */
+    private inline fun failed(block: () -> Unit): Boolean = try {
+        block()
+        false
+    } catch (ignored: IOException) {
+        true
+    } catch (ignored: IllegalArgumentException) {
+        true
+    } catch (ignored: IllegalStateException) {
+        true
+    } catch (ignored: SecurityException) {
+        true
     }
 
     override fun stop() = release()

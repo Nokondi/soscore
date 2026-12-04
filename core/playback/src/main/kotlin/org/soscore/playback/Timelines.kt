@@ -44,22 +44,53 @@ object Timelines {
         )
     }
 
-    /** The order measures are played in, by index: repeats taken once. */
-    internal fun order(score: Score): List<Int> {
+    /**
+     * The measures of [timeline] (made from [score]) that playing measures [first] to [last] alone plays: from
+     * [first], repeats within them taken, but not one going back to before [first], and nothing after [last]. They're
+     * found where they're played in the whole score, so the tempo, dynamics and ties leading into them hold. Measures
+     * 1 to 2 of `|: 1 2 :| 3` play 1 2 1 2; measures 2 to 3, 2 3 (the second time 2 is played); 1 to 2 of
+     * `|: 1 2 3 :|`, 1 2. Empty if [first] is never played.
+     */
+    fun range(score: Score, timeline: Timeline, first: Int, last: Int): List<PlayedMeasure> {
+        val order = order(score, first..maxOf(first, last))
+        val played = timeline.measures
+        val at = played.indices.firstOrNull { s ->
+            order.indices.all { k -> played.getOrNull(s + k)?.index == order[k] }
+        }
+        // Found unless the score's repeats are stranger than a range can follow: then from where [first] is first
+        // played, while the measures stay within the range.
+        if (at != null) return played.subList(at, at + order.size)
+        val start = played.indexOfFirst { it.index == first }
+        if (start < 0) return emptyList()
+        return played.drop(start).takeWhile { it.index in first..last }
+    }
+
+    /**
+     * The order measures are played in, by index: repeats taken once. Within [range] alone, if given: a repeat that
+     * would go back to before it isn't taken.
+     */
+    internal fun order(score: Score, range: IntRange? = null): List<Int> {
         val measures = score.parts.firstOrNull()?.measures.orEmpty()
+        val from = range?.first ?: 0
+        val to = minOf(range?.last ?: Int.MAX_VALUE, measures.size - 1)
         val order = mutableListOf<Int>()
         val repeated = mutableSetOf<Int>()
+        // Where an end repeat goes back to, as it would be on reaching [from].
         var back = 0
-        var i = 0
-        while (i < measures.size) {
+        for (j in 0 until from) {
+            if (measures.getOrNull(j)?.startRepeat == true) back = j
+            if (measures.getOrNull(j)?.endBarline == Barline.REPEAT_END) back = j + 1
+        }
+        var i = from
+        while (i <= to) {
             if (measures[i].startRepeat) back = i
             order += i
             if (measures[i].endBarline == Barline.REPEAT_END) {
-                if (repeated.add(i)) {
+                if (back >= from && repeated.add(i)) {
                     i = back
                     continue
                 }
-                // Repeated: a later end repeat with no start repeat goes back to here.
+                // Repeated, or going back out of the range: a later end repeat with no start repeat goes back to here.
                 back = i + 1
             }
             i++
@@ -148,16 +179,33 @@ internal class Dynamics(private val marks: List<Pair<Int, Int>>) {
         val VELOCITIES = listOf(33, 49, 64, 80, 96, 112)
         private val MF = VELOCITIES[3]
 
-        /** [part]'s dynamic marks, by when they're reached in [played]. */
-        fun of(part: Part, played: List<PlayedMeasure>): Dynamics = Dynamics(
-            played.flatMap { measure ->
-                part.measures.getOrNull(measure.index)?.directions.orEmpty().mapNotNull { d ->
-                    (d.content as? DirectionContent.Dynamic)?.let {
-                        measure.start + d.offset to
-                            VELOCITIES[it.mark.ordinal]
-                    }
+        /**
+         * [part]'s dynamic marks, by when they're reached in [played]; and, where a repeat goes back, the dynamic in
+         * force there in the score, so the second time through starts as the first did (p before a repeat and f
+         * near its end: the repeat starts again at p). A mark where the repeat starts is played again itself.
+         */
+        fun of(part: Part, played: List<PlayedMeasure>): Dynamics {
+            // (when, priority, velocity): at one moment a mark comes after, and so wins over, a dynamic restored.
+            val events = mutableListOf<Triple<Int, Int, Int>>()
+            for ((i, measure) in played.withIndex()) {
+                if (i > 0 && measure.index <= played[i - 1].index) {
+                    events += Triple(measure.start, 0, before(part, measure.index))
                 }
-            }.sortedBy { it.first },
-        )
+                for ((offset, velocity) in marksIn(part, measure.index)) {
+                    events += Triple(measure.start + offset, 1, velocity)
+                }
+            }
+            return Dynamics(events.sortedWith(compareBy({ it.first }, { it.second })).map { it.first to it.third })
+        }
+
+        /** The velocities of measure [index]'s dynamic marks in [part], each with its offset into the measure. */
+        private fun marksIn(part: Part, index: Int): List<Pair<Int, Int>> =
+            part.measures.getOrNull(index)?.directions.orEmpty().mapNotNull { d ->
+                (d.content as? DirectionContent.Dynamic)?.let { d.offset to VELOCITIES[it.mark.ordinal] }
+            }.sortedBy { it.first }
+
+        /** The velocity in force at the start of measure [index] of [part], reading the score in order. */
+        private fun before(part: Part, index: Int): Int =
+            (index - 1 downTo 0).firstNotNullOfOrNull { marksIn(part, it).lastOrNull()?.second } ?: MF
     }
 }

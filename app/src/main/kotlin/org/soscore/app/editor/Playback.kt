@@ -58,9 +58,10 @@ class Playback internal constructor(
         starting = scope.launch {
             val (timeline, from, midi) = withContext(Dispatchers.Default) {
                 val whole = Timelines.of(score)
-                val first = whole.firstPlayed(start.measure) ?: whole.measures.firstOrNull()
-                val end = start.until?.let { whole.firstPlayed(it, first?.start ?: 0)?.end }
-                val timeline = end?.let(whole::until) ?: whole
+                // A range plays its measures alone, with the repeats within it.
+                val range = start.until?.let { Timelines.range(score, whole, start.measure, it) }.orEmpty()
+                val first = range.firstOrNull() ?: whole.firstPlayed(start.measure) ?: whole.measures.firstOrNull()
+                val timeline = range.lastOrNull()?.let { whole.until(it.end) } ?: whole
                 val from = first?.let { it.start + start.offset.coerceIn(0, maxOf(0, it.length - 1)) } ?: 0
                 Triple(timeline, from, MidiFiles.write(score, timeline))
             }
@@ -71,6 +72,8 @@ class Playback internal constructor(
             }
             playing = score to timeline
             player.play(midi, timeline.millisAt(from)) { why -> ended(why) }
+            // It couldn't start, and has said why already.
+            if (playing == null) return@launch
             change { it.copy(status = saidOnStart(score, first.index, start)) }
             following = scope.launch { follow(player, timeline) }
         }

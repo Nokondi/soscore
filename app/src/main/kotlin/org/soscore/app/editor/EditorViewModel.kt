@@ -294,6 +294,8 @@ class EditorViewModel : ViewModel() {
             }
             // Another file was opened meanwhile: this edit was to the score it replaced.
             if (session !== this@EditorViewModel.session) return@launch
+            // And again now: playing started while the edit was being made is of the score before it.
+            val stoppedSince = playback.stopQuietly()
             describer = shown.describer
             _state.update { s ->
                 s.copy(
@@ -302,7 +304,7 @@ class EditorViewModel : ViewModel() {
                     // Unless something else was selected meanwhile, which the session will catch up with.
                     selection = if (s.selection == selected) shown.place.first else s.selection,
                     cursor = shown.place.second,
-                    status = if (stopped) "Stopped playing. ${shown.status}" else shown.status,
+                    status = if (stopped || stoppedSince) "Stopped playing. ${shown.status}" else shown.status,
                     undoName = shown.undoRedo.first,
                     redoName = shown.undoRedo.second,
                     measureProblems = shown.problems,

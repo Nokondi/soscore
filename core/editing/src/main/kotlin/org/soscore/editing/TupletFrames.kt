@@ -42,9 +42,9 @@ internal object TupletFrames {
     }
 
     /**
-     * [group] with [event] entered [offset] ticks into it, as played: on a rest, taking its time from there and the
-     * time of the rests after it if it needs more. Refused on a note: moving the group's notes along within it would
-     * leave no room.
+     * [group] with [event] entered [offset] ticks into it, as played: on a rest, taking its time from there; on a
+     * note, in its place, as moving the group's notes along within it would leave no room. Either way it takes the
+     * rests after it if it needs more time, or leaves rests if it needs less.
      */
     fun withEntry(group: List<Event>, offset: Int, event: Event, ids: IdSource): List<Event> {
         val tuplet = tupletOf(group)
@@ -53,13 +53,14 @@ internal object TupletFrames {
         var start = 0
         var i = 0
         while (i < slots.size && start + slots[i].written <= at) start += slots[i++].written
-        val rest = slots.getOrNull(i)?.event as? RestEvent ?: throw NoRoomInTuplet(tuplet)
+        val here = slots.getOrNull(i)?.event ?: throw NoRoomInTuplet(tuplet)
         val before = at - start
+        if (here !is RestEvent && before > 0) throw NoRoomInTuplet(tuplet)
         val written = event.duration.writtenTicks
         slots.removeAt(i)
-        if (before > 0) slots.add(i++, Slot(null, before, rest.id))
+        if (before > 0) slots.add(i++, Slot(null, before, here.id))
         slots.add(i, Slot(event, written))
-        val owed = written - (rest.duration.writtenTicks - before)
+        val owed = written - (here.duration.writtenTicks - before)
         return written(owing(slots, i, owed, tuplet), tuplet, ids)
     }
 

@@ -64,6 +64,8 @@ private class Enter(
             runCatching { duration.copy(tuplet = tuplet) }.getOrNull()
                 ?: return EditResult.Refused(NoRoomInTuplet(tuplet).message.orEmpty())
         }
+        // In a tuplet, what's entered on a note takes its place, so the note is named.
+        val replaced = (score.eventAt(c) as? NoteEvent)?.takeIf { tuplet != null }
         val event: Event = if (rest) {
             RestEvent(ids.next(), length)
         } else {
@@ -79,7 +81,8 @@ private class Enter(
         val step = if (rest) c.step else score.clefAt(c.part, c.staff, c.measure).staffStep(pitch)
         val after = Cursors.advanced(entered, c.copy(step = step), length.ticks)
         val selected = if (rest) ElementRef.EventRef(event.id) else ElementRef.NoteRef(event.id, 0)
-        return EditResult.Done(entered, setOf(selected), "Entered${consequences(result, event.id)}", after)
+        val instead = replaced?.let { " in place of ${noteWords(it)}" }.orEmpty()
+        return EditResult.Done(entered, setOf(selected), "Entered$instead${consequences(result, event.id)}", after)
     }
 
     private fun pitchFor(score: Score, c: InputCursor): Pitch {
@@ -184,9 +187,23 @@ internal fun Score.withEntry(c: InputCursor, entered: Piece, ids: IdSource): Reb
         }
     }
 
+/** The event at [c] on its staff, if there's one there. */
+internal fun Score.eventAt(c: InputCursor): Event? =
+    placedIn(c.part, c.staff, c.measure).firstOrNull { c.tick in it.start until it.end }?.event
+
+/** A note by its pitch, "D 5", or a chord by its notes, "the chord of C 5 and E 5". */
+private fun noteWords(note: NoteEvent): String = if (note.notes.size == 1) {
+    Descriptions.pitch(note.notes[0].pitch)
+} else {
+    "the chord of " + note.notes.map { Descriptions.pitch(it.pitch) }.let {
+        it.dropLast(1).joinToString(", ") + " and " + it.last()
+    }
+}
+
 /**
- * The tuplet something entered at [c] goes into: the one the rest there is in, or the one [c] is inside. At the
- * start of a tuplet, on a note, there's none: what's entered goes before the tuplet.
+ * The tuplet something entered at [c] goes into: the one the rest there is in, or the one [c] is inside, where it
+ * takes the place of a note there. At the start of a tuplet, on a note, there's none: what's entered goes before
+ * the tuplet, as it goes before any note.
  */
 internal fun Score.tupletAt(c: InputCursor): Tuplet? {
     val placed = placedIn(c.part, c.staff, c.measure)

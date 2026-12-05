@@ -23,6 +23,9 @@ object Beaming {
     fun groups(events: List<Event>, time: TimeSignature, pickup: Boolean = false): List<List<Int>> {
         val total = events.sumOf { it.duration.ticks }
         val beats = beatGroups(time)
+        // A tuplet's notes are beamed as a group of their own, wherever it falls in the beat.
+        val tupletOf = IntArray(events.size) { -1 }
+        Tuplets.groups(events).forEachIndexed { k, range -> range.forEach { tupletOf[it] = k } }
         var t = if (pickup) (time.measureTicks - total).coerceAtLeast(0) else 0
         val groups = mutableListOf<List<Int>>()
         var run = mutableListOf<Int>()
@@ -34,9 +37,10 @@ object Beaming {
         events.forEachIndexed { i, event ->
             val start = t
             t += event.duration.ticks
-            val group = beats.of(start)
+            val tuplet = tupletOf[i]
+            val group = if (tuplet >= 0) -2 - tuplet else beats.of(start)
             val beamable = event is NoteEvent && event.duration.value.ticks <= NoteValue.EIGHTH.ticks &&
-                beats.of(t - 1) == group
+                (tuplet >= 0 || beats.of(t - 1) == group)
             if (!beamable || group != runGroup) close()
             if (beamable) {
                 run += i

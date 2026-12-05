@@ -56,7 +56,17 @@ enum class Glyph(val codepoint: Int) {
     RestQuarter(0xE4E5),
     Rest8th(0xE4E6),
     Rest16th(0xE4E7),
-    Rest32nd(0xE4E8);
+    Rest32nd(0xE4E8),
+    Tuplet0(0xE880),
+    Tuplet1(0xE881),
+    Tuplet2(0xE882),
+    Tuplet3(0xE883),
+    Tuplet4(0xE884),
+    Tuplet5(0xE885),
+    Tuplet6(0xE886),
+    Tuplet7(0xE887),
+    Tuplet8(0xE888),
+    Tuplet9(0xE889);
 
     /** The glyph as a string, ready to draw with the Bravura font. */
     val text: String get() = String(Character.toChars(codepoint))

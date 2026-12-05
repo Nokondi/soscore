@@ -23,10 +23,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.soscore.layout.ElementRef
+import org.soscore.model.Duration
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.Step
+import org.soscore.model.Tuplet
 
 /**
  * The editor's flows, driven as a person would, through its buttons, palette, inspector and keys, on a tablet-sized
@@ -90,6 +92,41 @@ class EditorFlowTest {
         enterFourNotes()
         val pitches = firstEvents.map { (it as NoteEvent).notes.single().pitch.step }
         assertEquals(listOf(Step.C, Step.D, Step.E, Step.F), pitches)
+    }
+
+    @Test
+    fun `a triplet is entered from the keyboard in Add mode, and its notes entered into it`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Three) } }
+        status("Entered a triplet of eighths")
+        assertEquals(Duration.EIGHTH, viewModel.state.value.inputDuration, "its notes' length is picked")
+        for (key in listOf(Key.C, Key.D, Key.E)) keys { pressKey(key) }
+        status("Entered. E 5, triplet eighth note")
+        val triplet = Duration(NoteValue.EIGHTH, tuplet = Tuplet.triplet(NoteValue.EIGHTH))
+        assertEquals(List(3) { triplet }, firstEvents.take(3).map { it.duration })
+    }
+
+    @Test
+    fun `the input cursor offers assistive technology a triplet, as Control 3 does`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        viewModel.entering.actions.single { it.label == "Enter a triplet here" }.perform()
+        status("Entered a triplet of eighths")
+        assertEquals(Tuplet.triplet(NoteValue.EIGHTH), firstEvents.first().duration.tuplet)
+    }
+
+    @Test
+    fun `Control 3 makes the selected note a triplet, and the palette's button removes it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Three) } }
+        status("Made a triplet of eighths")
+        assertEquals(Tuplet.triplet(NoteValue.EIGHTH), firstEvents.first().duration.tuplet)
+        compose.onNodeWithContentDescription("Remove triplet").performClick()
+        status("Removed the triplet. It's one quarter note now")
+        assertEquals(Duration.QUARTER, firstEvents.first().duration)
+        compose.onNodeWithContentDescription("Make triplet").assertExists()
     }
 
     @Test

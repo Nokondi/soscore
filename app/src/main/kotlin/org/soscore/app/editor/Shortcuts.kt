@@ -81,6 +81,11 @@ internal val SHORTCUTS = listOf(
                 "2 to 7, and period",
                 "Choose the length to enter, from thirty-second to whole, and dot it",
             ),
+            Shortcut(
+                "Ctrl+3, and Ctrl+2, 4, 5 and 6",
+                "Control 3, and Control 2, 4, 5 and 6",
+                "Enter a triplet in the time of the length chosen, or a duplet, quadruplet, quintuplet or sextuplet",
+            ),
             Shortcut("+, − and T", "Plus, minus and T", "Sharpen, flatten or tie the note just entered"),
         ),
     ),
@@ -109,6 +114,11 @@ internal val SHORTCUTS = listOf(
                 "Change the length: 2 thirty-second, 3 sixteenth, 4 eighth, 5 quarter, 6 half, 7 whole",
             ),
             Shortcut(".", "Period", "Add or remove a dot"),
+            Shortcut(
+                "Ctrl+3, and Ctrl+2, 4, 5 and 6",
+                "Control 3, and Control 2, 4, 5 and 6",
+                "Make the note or rest a triplet, or a duplet, quadruplet, quintuplet or sextuplet; again to remove it",
+            ),
             Shortcut(
                 "Delete or Backspace",
                 "Delete or Backspace",

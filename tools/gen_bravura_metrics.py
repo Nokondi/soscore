@@ -24,6 +24,7 @@ glyphs = {
  "metNote16thUp":0xECA9,"metNote32ndUp":0xECAB,"metAugmentationDot":0xECB7,
  "restWhole":0xE4E3,"restHalf":0xE4E4,"restQuarter":0xE4E5,"rest8th":0xE4E6,
  "rest16th":0xE4E7,"rest32nd":0xE4E8,
+ **{f"tuplet{i}":0xE880+i for i in range(10)},
 }
 def ident(n): return n[0].upper()+n[1:]
 L = []
@@ -35,7 +36,7 @@ ed = d["engravingDefaults"]
 L.append("    val engravingDefaults = EngravingDefaults(")
 keys = ["staffLineThickness","stemThickness","legerLineThickness","legerLineExtension",
         "thinBarlineThickness","thickBarlineThickness","thinThickBarlineSeparation",
-        "beamThickness","beamSpacing","repeatBarlineDotSeparation","barlineSeparation"]
+        "beamThickness","beamSpacing","repeatBarlineDotSeparation","barlineSeparation","tupletBracketThickness"]
 L.append(",\n".join(f"        {k} = {float(ed[k])}f" for k in keys))
 L.append("    )\n")
 L.append("    val glyphs: Map<Glyph, GlyphMetrics> = mapOf(")

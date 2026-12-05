@@ -29,6 +29,7 @@ import org.soscore.model.StemDirection
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /** The same score with every element identity replaced by a number, in reading order, so scores can be compared. */
 internal fun Score.withPlainIds(): Score {
@@ -147,6 +148,37 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `tuplets are written with their ratio on each note, and marked where each starts and stops`() {
+        val eighths = Tuplet.triplet(NoteValue.EIGHTH)
+        val events = listOf(Step.C, Step.D, Step.E).map { note(it, 5, Duration(NoteValue.EIGHTH, tuplet = eighths)) } +
+            note(Step.F, 5, Duration(NoteValue.QUARTER, tuplet = eighths)) +
+            RestEvent(id(), Duration(NoteValue.EIGHTH, tuplet = eighths))
+        val m = Measure.singleStaff(id(), events, Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(2, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m)))).toMusicXml()
+        val notes = xml.split("<note>").drop(1)
+        assertTrue(notes.all { "<actual-notes>3</actual-notes><normal-notes>2</normal-notes>" in it.squeezed() })
+        // The quarter is in a triplet of eighths, so its normal type is said; the eighths' is their own.
+        assertTrue("<normal-type>eighth</normal-type>" in notes[3])
+        assertTrue("<normal-type>" !in notes[0])
+        val marks = notes.map { n -> Regex("""<tuplet type="(\w+)"[^>]*>""").findAll(n).map { it.value }.toList() }
+        assertEquals(
+            listOf(
+                listOf("""<tuplet type="start" number="1" bracket="no" />"""),
+                emptyList(),
+                listOf("""<tuplet type="stop" number="1" />"""),
+                listOf("""<tuplet type="start" number="1" bracket="yes" />"""),
+                listOf("""<tuplet type="stop" number="1" />"""),
+            ),
+            marks,
+        )
+        assertTrue("<divisions>3</divisions>" in xml, "a triplet eighth is one unit of three to a quarter")
+        val read = readMusicXml(xml).score.parts[0].measures[0].staves[0].events
+        assertEquals(events.map { it.duration }, read.map { it.duration })
+    }
+
+    private fun String.squeezed() = replace(Regex(""">\s+<"""), "><")
+
+    @Test
     fun `a subtitle without a title stays a subtitle`() {
         val score = Score(ScoreMetadata(subtitle = "Second movement"), emptyList())
         assertEquals(score.metadata, readMusicXml(score.toMusicXml()).score.metadata)
@@ -255,7 +287,11 @@ class MusicXmlWriterTest {
         assertTrue("""<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN"""" in xml)
         assertTrue("""<score-partwise version="4.0">""" in xml)
         val divisions = Regex("""<divisions>(\d+)</divisions>""").findAll(xml).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("4", "8"), divisions, "piano: an mf a dotted eighth in needs 16ths; flute: 32nd notes")
+        assertEquals(
+            listOf("4", "24"),
+            divisions,
+            "piano: an mf a dotted eighth in needs 16ths; flute: 32nd notes and triplet eighths, a third of a 32nd",
+        )
         // In C minor (3 flats) the chord's E flat needs no sign. In E major (4 sharps) the G natural needs one, once,
         // and so does the F double sharp. The flute's B natural in C minor needs one.
         assertEquals(

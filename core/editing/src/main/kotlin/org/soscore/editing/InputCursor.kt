@@ -66,7 +66,14 @@ object Cursors {
         val c = valid(score, cursor)
         val here =
             score.placedIn(c.part, c.staff, c.measure).firstOrNull { c.tick in it.start until it.end } ?: return null
-        val tick = if (here.event is RestEvent) minOf(c.tick + duration.ticks, here.end) else here.end
+        val tick = if (here.event is RestEvent) {
+            minOf(
+                c.tick + stepThrough(here.event, duration),
+                here.end,
+            )
+        } else {
+            here.end
+        }
         return normalized(score, c.copy(tick = tick))
     }
 
@@ -80,7 +87,7 @@ object Cursors {
         val before = score.placedIn(c.part, c.staff, measure).firstOrNull { tick - 1 in it.start until it.end }
         val back = when {
             before == null -> 0
-            before.event is RestEvent -> maxOf(tick - duration.ticks, before.start)
+            before.event is RestEvent -> maxOf(tick - stepThrough(before.event, duration), before.start)
             else -> before.start
         }
         return c.copy(measure = measure, tick = back)
@@ -174,6 +181,10 @@ object Cursors {
         return valid(score, cursor.copy(measure = measure, tick = tick))
     }
 }
+
+/** How far the cursor moves through [rest] at a time: [duration], fitted to the rest's tuplet if it's in one. */
+internal fun stepThrough(rest: Event, duration: Duration): Int =
+    rest.duration.tuplet?.played(duration.writtenTicks) ?: duration.ticks
 
 /**
  * Where the music before [c] ends, as a measure and a tick in it: [c] itself, or the end of the measure before if

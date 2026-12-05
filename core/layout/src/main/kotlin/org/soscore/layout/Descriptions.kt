@@ -19,6 +19,7 @@ import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /**
  * Spoken descriptions of score elements, for screen readers and the status line.
@@ -52,7 +53,7 @@ object Descriptions {
         index + 1
     }
 
-    /** "quarter", "dotted half", "double-dotted eighth". */
+    /** "quarter", "dotted half", "double-dotted eighth", "triplet eighth", "quintuplet sixteenth". */
     fun durationValue(d: Duration): String {
         val base = when (d.value) {
             NoteValue.WHOLE -> "whole"
@@ -62,11 +63,12 @@ object Descriptions {
             NoteValue.SIXTEENTH -> "sixteenth"
             NoteValue.THIRTY_SECOND -> "thirty-second"
         }
-        return when (d.dots) {
+        val dotted = when (d.dots) {
             0 -> base
             1 -> "dotted $base"
             else -> "double-dotted $base"
         }
+        return d.tuplet?.let { "${TupletNames.of(it)} $dotted" } ?: dotted
     }
 
     fun clef(clef: Clef): String = "${clef.name.lowercase()} clef"
@@ -145,6 +147,26 @@ object Descriptions {
 
     private const val ZERO_WIDTH_SPACE = "​"
     private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
+}
+
+/** Tuplets by name, as musicians name them. */
+object TupletNames {
+    /**
+     * [t] by its number of notes: "triplet", "quintuplet"; past nine, "10-tuplet". The name doesn't say what time
+     * it's played in, as players don't: 3 in the time of 4 is a triplet too.
+     */
+    fun of(t: Tuplet): String = NAMES.getOrElse(t.actual) { "${t.actual}-tuplet" }
+
+    private val NAMES = mapOf(
+        2 to "duplet",
+        3 to "triplet",
+        4 to "quadruplet",
+        5 to "quintuplet",
+        6 to "sextuplet",
+        7 to "septuplet",
+        8 to "octuplet",
+        9 to "nonuplet",
+    )
 }
 
 /** Keys by name, for the key signature panel. */

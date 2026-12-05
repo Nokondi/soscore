@@ -1,6 +1,7 @@
 package org.soscore.editing
 
 import org.soscore.layout.ElementRef
+import org.soscore.layout.TupletNames
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.IdSource
@@ -52,9 +53,8 @@ private class Swap(private val by: Int) : Edit {
 
         val pieces = clean.pieces(firstPlace.part, firstPlace.staff, firstPlace.measure, secondPlace.measure + 1)
             .toMutableList()
-        val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == a.id }
-        pieces[i] = pieces[i + 1].also { pieces[i + 1] = pieces[i] }
         val result = try {
+            swap(pieces, a, b)
             clean.rebalanced(
                 firstPlace.part,
                 firstPlace.staff,
@@ -71,7 +71,30 @@ private class Swap(private val by: Int) : Edit {
     }
 }
 
-private fun Event.untied(): Event = when (this) {
+/**
+ * Swaps [a] and the event after it, [b], in [pieces]. In a tuplet, the two swap within it.
+ *
+ * @throws UnwritableLength, saying why, if one is in a tuplet and the other outside it.
+ */
+private fun swap(pieces: MutableList<Piece>, a: Event, b: Event) {
+    val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == a.id }
+    if (i >= 0 && (pieces.getOrNull(i + 1) as? Fixed)?.event?.id == b.id) {
+        pieces[i] = pieces[i + 1].also { pieces[i + 1] = pieces[i] }
+        return
+    }
+    val k = pieces.indexOfFirst { p -> p is Bundle && p.events.any { it.id == a.id } && p.events.any { it.id == b.id } }
+    if (k < 0) {
+        val name = (a.duration.tuplet ?: b.duration.tuplet)?.let(TupletNames::of) ?: "tuplet"
+        throw UnwritableLength("It can't swap places across the edge of a $name.")
+    }
+    val events = (pieces[k] as Bundle).events.toMutableList()
+    val e = events.indexOfFirst { it.id == a.id }
+    events[e] = events[e + 1].also { events[e + 1] = events[e] }
+    pieces[k] = Bundle(events)
+}
+
+/** This event with none of its notes tied to the next. */
+internal fun Event.untied(): Event = when (this) {
     is NoteEvent -> copy(notes = notes.map { it.copy(tiedToNext = false) })
     is RestEvent -> this
 }
@@ -91,24 +114,34 @@ private class Paste(private val copied: Event) : Edit {
         }
         // The copy keeps everything but its ID and ties (its stem, for one); a copied measure rest fills whatever it's
         // pasted over.
+        // Pasted in a tuplet, the copy is in the tuplet; elsewhere, a copy from one is a plain note or rest.
+        val length = old.duration.tuplet?.let { runCatching { copied.duration.plain.copy(tuplet = it) }.getOrNull() }
+            ?: copied.duration.plain
         val (pasted, ticks) = when (copied) {
-            is NoteEvent -> copied.copy(id = ids.next(), notes = copied.notes.map { it.copy(tiedToNext = false) }) to
-                copied.duration.ticks
+            is NoteEvent -> copied.copy(
+                id = ids.next(),
+                notes = copied.notes.map { it.copy(tiedToNext = false) },
+                duration = length,
+            ) to length.ticks
 
             is RestEvent -> if (copied.fullMeasure) {
                 RestEvent(ids.next(), Lengths.tied(oldTicks)?.first() ?: old.duration) to oldTicks
             } else {
-                copied.copy(id = ids.next()) to copied.duration.ticks
+                copied.copy(id = ids.next(), duration = length) to length.ticks
             }
         }
         val untied = mutableMapOf<ElementId, Event>()
         if (old is NoteEvent) untiedInto(at, old.notes.map { it.pitch }.toSet(), untied)
         val clean = score.replacingEvents(untied)
         val result = try {
-            clean.changed(place.part, place.staff, place.measure, ids) { pieces ->
-                val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == old.id }
-                pieces[i] = Fixed(pasted, ticks)
-                Change(i, ticks - oldTicks)
+            if (old.duration.tuplet != null) {
+                clean.withLength(at, pasted, ticks, ids, replacing = old.id)
+            } else {
+                clean.changed(place.part, place.staff, place.measure, ids) { pieces ->
+                    val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == old.id }
+                    pieces[i] = Fixed(pasted, ticks)
+                    Change(i, ticks - oldTicks)
+                }
             }
         } catch (e: UnwritableLength) {
             return EditResult.Refused(e.message.orEmpty())

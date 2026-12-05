@@ -12,6 +12,7 @@ import org.soscore.editing.Edit
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
+import org.soscore.editing.TupletEdits
 import org.soscore.layout.ElementRef
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
@@ -75,17 +76,24 @@ internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit
  *   up, then down, then back to automatic;
  * - 2 to 7 make the selected notes and rests a thirty-second to a whole, as in other notation programs (1, their
  *   sixty-fourth, explains there are none yet); the period adds or removes a dot;
+ * - Control with 2 to 6 makes the selected note or rest a tuplet of that many notes, or removes it;
  * - Delete or Backspace turns a note into a rest, or takes a selected note out of its chord;
  * - A to G turn a selected rest into that note, or change a selected note to it.
  */
 internal fun editFor(event: KeyEvent): EditChoice? {
     val fixed = fixedEdit(event)
+    val tuplet = tupletKey(event)
     return when {
         fixed != null -> { _, _ -> fixed }
+        tuplet != null -> { score, selection -> TupletEdits.toggle(tuplet, score, selection) }
         event.isCtrlPressed || event.isShiftPressed -> null
         else -> CHOSEN_KEYS[event.key]
     }
 }
+
+/** Control with 2 to 6 makes a tuplet of that many notes, or removes it: the number of notes, or null. */
+internal fun tupletKey(event: KeyEvent): Int? =
+    TUPLET_KEYS[event.key]?.takeIf { event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed }
 
 private fun fixedEdit(event: KeyEvent): Edit? {
     val ctrl = event.isCtrlPressed
@@ -107,6 +115,20 @@ private fun fixedEdit(event: KeyEvent): Edit? {
         else -> LENGTH_KEYS[event.key] ?: LETTER_KEYS[event.key]
     }
 }
+
+/** Control with these makes a tuplet of that many notes: a duplet to a sextuplet. */
+internal val TUPLET_KEYS: Map<Key, Int> = mapOf(
+    Key.Two to 2,
+    Key.Three to 3,
+    Key.Four to 4,
+    Key.Five to 5,
+    Key.Six to 6,
+    Key.NumPad2 to 2,
+    Key.NumPad3 to 3,
+    Key.NumPad4 to 4,
+    Key.NumPad5 to 5,
+    Key.NumPad6 to 6,
+)
 
 private val SIGN_KEYS: Map<Key, Edit> = mapOf(
     Key.Plus to NoteEdits.sharpen,

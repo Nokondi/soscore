@@ -16,6 +16,7 @@ data class EngravingDefaults(
     val beamSpacing: Float,
     val repeatBarlineDotSeparation: Float,
     val barlineSeparation: Float,
+    val tupletBracketThickness: Float,
 )
 
 /** Bounding box, advance width and anchors of one glyph, from the font's metadata. */

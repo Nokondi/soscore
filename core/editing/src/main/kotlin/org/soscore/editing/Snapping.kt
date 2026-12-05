@@ -44,12 +44,22 @@ object Snapping {
 
 /**
  * The moments in measure [measure] of staff [staff] of part [part] the cursor can stop at, as ticks into the
- * measure: each note's start, and each step of [duration] into a rest, plus the end of the staff in its last measure.
+ * measure: each note's start, and each step of [duration] into a rest (fitted to its tuplet, in one), plus the end of
+ * the staff in its last measure.
  */
 fun Cursors.positions(score: Score, part: Int, staff: Int, measure: Int, duration: Duration): List<Int> {
     val placed = score.placedIn(part, staff, measure)
     val ticks = placed.flatMap { p ->
-        if (p.event is RestEvent) (p.start until p.end step duration.ticks).toList() else listOf(p.start)
+        if (p.event is RestEvent) {
+            (
+                p.start until p.end step stepThrough(
+                    p.event,
+                    duration,
+                )
+                ).toList()
+        } else {
+            listOf(p.start)
+        }
     }
     val last = measure == score.parts[part].measures.lastIndex
     return if (last || ticks.isEmpty()) ticks + score.capacity(part, measure, staff) else ticks

@@ -23,9 +23,9 @@ internal object StaffWriting {
         val directions = m.directions.filter { it.staff == s }.toMutableList()
         val accidentals = AccidentalState(p.key)
         // Each beamed note's beams, by event, worked out as the layout does.
-        val beams = Beaming.groups(events, p.time, m.pickup)
-            .flatMap { group -> group.zip(Beaming.beams(group.map { events[it] })) }
-            .toMap()
+        val beamGroups = Beaming.groups(events, p.time, m.pickup)
+        val beams = beamGroups.flatMap { group -> group.zip(Beaming.beams(group.map { events[it] })) }.toMap()
+        val tuplets = tupletMarks(events, beamGroups)
         // Every stem is written the way it's drawn, as other programs expect; reading keeps only the set ones.
         val stems = Stems.drawnUp(events, p.clefs[s], p.time, m.pickup)
         var position = 0
@@ -36,8 +36,17 @@ internal object StaffWriting {
             now.forEach { xml.direction(p, it, it.offset - position) }
             directions.retainAll(later)
             when (event) {
-                is RestEvent -> xml.rest(p, event, s, length)
-                is NoteEvent -> xml.notes(p, event, s, accidentals, beams[index].orEmpty(), stems[index])
+                is RestEvent -> xml.rest(p, event, s, length, tuplets[index])
+
+                is NoteEvent -> xml.notes(
+                    p,
+                    event,
+                    s,
+                    accidentals,
+                    beams[index].orEmpty(),
+                    stems[index],
+                    tuplets[index],
+                )
             }
             position += length
         }
@@ -45,12 +54,14 @@ internal object StaffWriting {
         return position
     }
 
-    private fun Xml.rest(p: PartWriter, rest: RestEvent, s: Int, length: Int) = tag("note") {
+    private fun Xml.rest(p: PartWriter, rest: RestEvent, s: Int, length: Int, tuplet: TupletMark?) = tag("note") {
         tag("rest", "measure" to if (rest.fullMeasure) "yes" else null)
         text("duration", p.units(length))
         text("voice", voice(s))
         durationType(rest.duration)
+        timeModification(rest.duration)
         if (p.part.staves > 1) text("staff", s + 1)
+        tuplet?.let { tag("notations") { tupletNotation(it) } }
         p.tiedIn[s].clear()
     }
 
@@ -61,6 +72,7 @@ internal object StaffWriting {
         accidentals: AccidentalState,
         beams: List<BeamType>,
         stemUp: Boolean?,
+        tuplet: TupletMark?,
     ) {
         val tiedIn = p.tiedIn[s].toSet()
         val stem = stemUp?.takeIf { Stems.hasStem(event) }?.let { if (it) "up" else "down" }
@@ -73,9 +85,10 @@ internal object StaffWriting {
                 chord = i > 0,
                 tieStop = note.pitch in tiedIn,
                 accidentals.accidentalFor(note.pitch, tiedOver = note.pitch in tiedIn),
-                // Beams go on a chord's first note only.
+                // Beams and tuplet marks go on a chord's first note only.
                 if (i == 0) beams else emptyList(),
                 stem,
+                tuplet.takeIf { i == 0 },
             )
         }
         p.tiedIn[s].clear()
@@ -93,6 +106,7 @@ internal object StaffWriting {
         accidental: Int?,
         beams: List<BeamType>,
         stem: String?,
+        tuplet: TupletMark?,
     ) =
         tag("note") {
             if (chord) tag("chord")
@@ -107,13 +121,15 @@ internal object StaffWriting {
             text("voice", voice(s))
             durationType(event.duration)
             accidental?.let { text("accidental", ACCIDENTALS.getValue(it)) }
+            timeModification(event.duration)
             stem?.let { text("stem", it) }
             if (p.part.staves > 1) text("staff", s + 1)
             beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
-            if (tieStop || note.tiedToNext) {
+            if (tieStop || note.tiedToNext || tuplet != null) {
                 tag("notations") {
                     if (tieStop) tag("tied", "type" to "stop")
                     if (note.tiedToNext) tag("tied", "type" to "start")
+                    tuplet?.let { tupletNotation(it) }
                 }
             }
         }
@@ -174,7 +190,7 @@ internal object StaffWriting {
     /** First voice on staff 1, voice 5 on staff 2, as other notation apps number them. */
     private fun voice(staff: Int) = if (staff == 0) "1" else "5"
 
-    private val TYPES = NoteReading.NOTE_TYPES.entries.associate { (name, value) -> value to name }
+    val TYPES = NoteReading.NOTE_TYPES.entries.associate { (name, value) -> value to name }
 
     private val ACCIDENTALS = mapOf(
         Pitch.DOUBLE_FLAT to "flat-flat",

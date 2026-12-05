@@ -23,6 +23,7 @@ import org.soscore.model.Score
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 class MusicXmlReaderTest {
 
@@ -249,31 +250,70 @@ class MusicXmlReaderTest {
     }
 
     @Test
-    fun `other voices and tuplets are replaced by rests, with warnings`() {
-        val triplet = "<time-modification><actual-notes>3</actual-notes>" +
-            "<normal-notes>2</normal-notes></time-modification>"
+    fun `other voices are left out, with a warning`() {
         val m = """
-            <attributes><divisions>3</divisions></attributes>
-            ${listOf("C", "D", "E").joinToString("") { note(it, 5, "eighth", 1, triplet) }}
-            ${note("F", 5, "quarter", 3)}${note("G", 5, "half", 6)}
-            <backup><duration>12</duration></backup>
-            ${note("C", 4, "whole", 12).replace("<voice>1</voice>", "<voice>2</voice>")}
+            <attributes><divisions>1</divisions></attributes>
+            ${note("F", 5, "half", 2)}${note("G", 5, "half", 2)}
+            <backup><duration>4</duration></backup>
+            ${note("C", 4, "whole", 4).replace("<voice>1</voice>", "<voice>2</voice>")}
         """
         val result = read(doc(m))
-        val events = result.score.staff(0)
-        val tripletTime = events[0]
-        assertTrue(
-            tripletTime is RestEvent && tripletTime.duration == Duration.QUARTER,
-            "the triplet's quarter of time",
-        )
-        assertEquals(listOf(Pitch(Step.F, 5), Pitch(Step.G, 5)), events.drop(1).flatMap { it.pitches() })
-        assertEquals(TimeSignature.FOUR_FOUR.measureTicks, result.score.parts[0].measures[0].ticks)
+        assertEquals(listOf(Pitch(Step.F, 5), Pitch(Step.G, 5)), result.score.staff(0).flatMap { it.pitches() })
         assertEquals(
             listOf(
-                "Tuplets, such as triplets, were replaced by rests: Piano, measure 1.",
                 "Second and later voices on a staff were left out, and only the first voice was kept: " +
                     "Piano, measure 1.",
             ),
+            result.warnings.map { it.message },
+        )
+    }
+
+    private fun modification(actual: Int, normal: Int, normalType: String? = null) =
+        "<time-modification><actual-notes>$actual</actual-notes><normal-notes>$normal</normal-notes>" +
+            normalType?.let { "<normal-type>$it</normal-type>" }.orEmpty() + "</time-modification>"
+
+    @Test
+    fun `triplets and other tuplets are read, each note in its tuplet`() {
+        val triplet = modification(3, 2)
+        val m = """
+            <attributes><divisions>15</divisions></attributes>
+            ${listOf("C", "D", "E").joinToString("") { note(it, 5, "eighth", 5, triplet) }}
+            ${note("F", 5, "quarter", 10, modification(3, 2, "eighth"))}${rest("eighth", 5, triplet)}
+            ${List(5) { note("G", 5, "16th", 3, modification(5, 4)) }.joinToString("")}
+            ${note("A", 5, "quarter", 15)}
+        """
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val eighths = Tuplet.triplet(NoteValue.EIGHTH)
+        assertEquals(
+            List(3) { Duration(NoteValue.EIGHTH, tuplet = eighths) } +
+                Duration(NoteValue.QUARTER, tuplet = eighths) +
+                Duration(NoteValue.EIGHTH, tuplet = eighths) +
+                List(5) { Duration(NoteValue.SIXTEENTH, tuplet = Tuplet(5, 4, NoteValue.SIXTEENTH)) } +
+                Duration.QUARTER,
+            result.score.staff(0).map { it.duration },
+        )
+        assertEquals(TimeSignature.FOUR_FOUR.measureTicks, result.score.parts[0].measures[0].ticks)
+    }
+
+    @Test
+    fun `tuplets SOScore can't show, such as septuplets, are replaced by rests, with a warning`() {
+        val septuplet = modification(7, 4)
+        val m = """
+            <attributes><divisions>7</divisions></attributes>
+            ${List(7) { note("C", 5, "16th", 1, septuplet) }.joinToString("")}
+            ${note("D", 5, "quarter", 7)}${note("E", 5, "half", 14)}
+        """
+        val result = read(doc(m))
+        val events = result.score.staff(0)
+        // A septuplet's notes don't land on whole ticks, so its time is filled with rests, as near as can be.
+        assertTrue(events.takeWhile { it is RestEvent }.isNotEmpty(), "rests in the septuplet's time")
+        assertEquals(
+            listOf(Pitch(Step.D, 5), Pitch(Step.E, 5)),
+            events.dropWhile { it is RestEvent }.flatMap { it.pitches() },
+        )
+        assertEquals(
+            listOf("Tuplets SOScore can't show yet, such as septuplets, were replaced by rests: Piano, measure 1."),
             result.warnings.map { it.message },
         )
     }

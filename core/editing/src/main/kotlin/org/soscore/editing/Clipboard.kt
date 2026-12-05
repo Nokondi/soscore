@@ -60,11 +60,16 @@ private fun Score.row(part: Int, staff: Int, span: Span): ClipRow {
         start += maxOf(cap, here.sumOf { it.ticks })
     }
     // A tie out of the last copied note would tie to nothing.
-    val lastNote = pieces.indexOfLast { (it as? Fixed)?.event is NoteEvent }
-    if (lastNote >= 0) {
-        val fixed = pieces[lastNote] as Fixed
-        val note = fixed.event as NoteEvent
-        pieces[lastNote] = Fixed(note.copy(notes = note.notes.map { it.copy(tiedToNext = false) }), fixed.ticks)
+    val lastNote = pieces.indexOfLast { it.hasNotes }
+    when (val piece = pieces.getOrNull(lastNote)) {
+        is Fixed -> pieces[lastNote] = Fixed(piece.event.untied(), piece.ticks)
+
+        is Bundle -> {
+            val last = piece.events.indexOfLast { it is NoteEvent }
+            pieces[lastNote] = Bundle(piece.events.mapIndexed { i, e -> if (i == last) e.untied() else e })
+        }
+
+        else -> Unit
     }
     return ClipRow(pieces, start, marks, span.last - span.first + 1)
 }
@@ -128,6 +133,7 @@ private fun Score.withRoomFor(part: Int, staff: Int, from: Int, ticks: Int, ids:
 
 /** A copy of this piece with new IDs, so a pasted copy never shares them with what it was copied from. */
 private fun Piece.fresh(ids: IdSource): Piece {
+    if (this is Bundle) return Bundle(events.map { (Fixed(it).fresh(ids) as Fixed).event })
     if (this !is Fixed) return this
     val copy: Event = when (val e = event) {
         is NoteEvent -> e.copy(id = ids.next())

@@ -24,11 +24,13 @@ import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /**
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
- * barlines, dynamics, text, a tempo mark, and all the metadata. Used by the writer tests and the sample export.
+ * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, and all the metadata. Used by the
+ * writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -37,6 +39,9 @@ internal class EverythingScore {
         NoteEvent(id(), listOf(Note(Pitch(step, octave, alter), tied)), d)
     private fun rest(d: Duration = Duration.QUARTER) = RestEvent(id(), d)
     private fun measureRest() = RestEvent(id(), Duration.WHOLE, fullMeasure = true)
+
+    /** A [value] in a triplet of eighths. */
+    private fun triplet(value: NoteValue) = Duration(value, tuplet = Tuplet.triplet(NoteValue.EIGHTH))
 
     /** Every kind of content the model holds, on a grand staff and a single staff. */
     fun build(): Score {
@@ -122,7 +127,12 @@ internal class EverythingScore {
                     listOf(
                         note(Step.D, 6, Duration.THIRTY_SECOND),
                         rest(Duration(NoteValue.EIGHTH, 1)),
-                        rest(Duration.HALF),
+                    ) +
+                    // A beamed triplet, drawn without a bracket, and one with a rest, drawn with one.
+                    listOf(Step.C, Step.D, Step.G).map { note(it, 6, triplet(NoteValue.EIGHTH)) } +
+                    listOf(
+                        note(Step.F, 6, triplet(NoteValue.QUARTER)),
+                        rest(triplet(NoteValue.EIGHTH)),
                         rest(Duration(NoteValue.EIGHTH, 1)),
                     ),
                 time = TimeSignature(2, 2, TimeSymbol.CUT),

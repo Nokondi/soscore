@@ -9,6 +9,7 @@ import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Step
+import org.soscore.model.Tuplet
 
 /** Reads `<note>` elements into notes, chords and rests. */
 internal object NoteReading {
@@ -36,7 +37,8 @@ internal object NoteReading {
         if (!keep(m, n, staff, n.childText("voice") ?: "1")) return null
         val rest = n.child("rest")
         val fullMeasure = rest != null && (rest.attr("measure") == "yes" || !n.has("type"))
-        val duration = if (fullMeasure) Duration.WHOLE else duration(n, length)
+        val tuplet = n.child("time-modification")?.let { TupletReading.tuplet(n, it) }
+        val duration = if (fullMeasure) Duration.WHOLE else duration(n, length, tuplet)
         if (duration == null) {
             m.part.warn("Notes with lengths SOScore can't show yet were replaced by rests")
             return null
@@ -83,9 +85,9 @@ internal object NoteReading {
             (m.firstVoice[staff] ?: voice.also { m.firstVoice[staff] = it }) != voice ->
                 "Second and later voices on a staff were left out, and only the first voice was kept"
 
-            n.has("time-modification") -> "Tuplets, such as triplets, were replaced by rests"
-
             n.has("unpitched") -> "Percussion notes were replaced by rests"
+
+            TupletReading.unshown(n) -> "Tuplets SOScore can't show yet, such as septuplets, were replaced by rests"
 
             else -> return true
         }
@@ -93,11 +95,14 @@ internal object NoteReading {
         return false
     }
 
-    /** The note's written value, checked against its length in the file; or the value its length implies. */
-    private fun duration(n: XmlNode, length: Int): Duration? {
+    /**
+     * The note's written value, in [tuplet] if it's in one, checked against its length in the file; or the plain
+     * value its length implies.
+     */
+    private fun duration(n: XmlNode, length: Int, tuplet: Tuplet?): Duration? {
         val dots = n.children("dot").size
         val written = NOTE_TYPES[n.childText("type")]?.let { value ->
-            runCatching { Duration(value, dots) }.getOrNull()
+            runCatching { Duration(value, dots, tuplet) }.getOrNull()
         }
         if (written != null && (written.ticks == length || length == 0)) return written
         return ALL_DURATIONS.firstOrNull { it.ticks == length }

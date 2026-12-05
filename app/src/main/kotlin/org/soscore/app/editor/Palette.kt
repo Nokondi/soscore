@@ -60,6 +60,8 @@ import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.editing.SelectionSummary
+import org.soscore.editing.TupletEdits
+import org.soscore.layout.TupletNames
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 
@@ -83,6 +85,8 @@ internal class PaletteState(
     val panel: SignKind? = null,
     /** Whether the score is playing, for Play and Stop beside Add and Edit on a phone. */
     val playing: Boolean = false,
+    /** The tuplet the selection is in, by name ("triplet"), in Edit mode; null if it's in none. */
+    val tuplet: String? = null,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -110,6 +114,7 @@ internal class PaletteState(
                 canPlace = SignPlacing.canPlace(state),
                 panel = state.signPanel,
                 playing = state.playing,
+                tuplet = selected?.duration?.tuplet?.let(TupletNames::of),
             )
         }
     }
@@ -129,6 +134,8 @@ internal class PaletteActions(
     val setMode: (EditMode) -> Unit = {},
     /** Plays the score, or stops it: from the palette in narrow windows, beside Add and Edit. */
     val play: () -> Unit = {},
+    /** Makes a triplet, or removes the tuplet the selection is in. */
+    val tuplet: () -> Unit = {},
 )
 
 /**
@@ -147,6 +154,8 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Toggle("Dotted", state.dotted, state.enabled, actions.dot) { Glyph(DOT) }
                 val rests = if (state.adding) "Rests" else "Rest"
                 Toggle(rests, state.rests, state.enabled, actions.rests) { Glyph(REST_GLYPHS[QUARTER]) }
+                val tuplet = state.tuplet?.let { "Remove $it" } ?: "Make triplet"
+                Action(tuplet, state.enabled, actions.tuplet, needs = A_NOTE_OR_REST) { Glyph(TUPLET_3) }
             }
             Divider(across)
             Group(across) {
@@ -206,12 +215,18 @@ private fun Toggle(
 )
 
 @Composable
-private fun Action(name: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) = PaletteButton(
+private fun Action(
+    name: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    needs: String = A_NOTE,
+    icon: @Composable () -> Unit,
+) = PaletteButton(
     name,
     selected = false,
     enabled = enabled,
     modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    needs = A_NOTE,
+    needs = needs,
     icon = icon,
 )
 
@@ -333,6 +348,7 @@ private val REST_GLYPHS = listOf("", "", "", "", "", "")
 private const val DOT = ""
 private const val FLAT = ""
 private const val NATURAL = ""
+private const val TUPLET_3 = "\uE883"
 private const val SHARP = ""
 
 /**
@@ -360,5 +376,15 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         choose = viewModel.signs::choose,
         setMode = viewModel::setMode,
         play = viewModel.playback::toggle,
+        tuplet = {
+            if (adding()) {
+                viewModel.entering.tuplet(TRIPLET)
+            } else {
+                viewModel.editing.chosen(TupletEdits::tripletOrRemove)
+            }
+        },
     )
 }
+
+/** The tuplet the palette's button makes, and the cursor's action enters. */
+internal const val TRIPLET = TupletEdits.TRIPLET

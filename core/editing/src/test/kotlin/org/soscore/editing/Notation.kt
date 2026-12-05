@@ -18,12 +18,15 @@ import org.soscore.model.ScoreMetadata
 import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
+import org.soscore.model.Tuplet
 
 /**
  * A short way to write a staff's music in tests, one measure per string: `"C5q D5e. r:s F#4h~ R"`. A note is a
  * pitch (letter, `#` or `b`, octave) and a length: `w h q e s t` for whole to thirty-second, `.` per dot, `~` if
  * it's tied to the next. Notes of a chord are joined with `+`: `C5+E5q`. `r:` and a length is a rest; `R` is a
- * measure rest. IDs are made in order, "t0", "t1", …, so tests can find events by their text.
+ * measure rest. A tuplet follows the length: `^3e` is a triplet of eighths (`C5q^3e` a triplet quarter in one), `^5s`
+ * a quintuplet of sixteenths, `^2e` a duplet of eighths, each in the time it's usually in. IDs are made in order,
+ * "t0", "t1", …, so tests can find events by their text.
  */
 internal class Notation {
     private var n = 0
@@ -94,8 +97,18 @@ internal class Notation {
             return Pitch(Step.valueOf(text.substring(0, 1)), text.last().digitToInt(), alter)
         }
 
-        private fun duration(text: String): Duration =
-            Duration(NoteValue.entries[LENGTHS.indexOf(text.first())], text.count { it == '.' })
+        private fun duration(text: String): Duration {
+            val (length, tuplet) = text.split("^").let { it[0] to it.getOrNull(1) }
+            val value = NoteValue.entries[LENGTHS.indexOf(length.first())]
+            return Duration(value, length.count { it == '.' }, tuplet?.let(::tuplet))
+        }
+
+        /** `3e`: a triplet of eighths, in the time it's usually in. */
+        private fun tuplet(text: String): Tuplet {
+            val actual = text.dropLast(1).toInt()
+            val normal = mapOf(2 to 3, 3 to 2, 4 to 3, 5 to 4, 6 to 4).getValue(actual)
+            return Tuplet(actual, normal, NoteValue.entries[LENGTHS.indexOf(text.last())])
+        }
 
         /** [events] written back in this notation. */
         fun text(events: List<Event>): String = events.joinToString(" ") { text(it) }
@@ -116,7 +129,8 @@ internal class Notation {
             return "${p.step}$alter${p.octave}"
         }
 
-        private fun length(d: Duration): String = "${LENGTHS[d.value.ordinal]}${".".repeat(d.dots)}"
+        private fun length(d: Duration): String = "${LENGTHS[d.value.ordinal]}${".".repeat(d.dots)}" +
+            d.tuplet?.let { "^${it.actual}${LENGTHS[it.unit.ordinal]}" }.orEmpty()
     }
 }
 

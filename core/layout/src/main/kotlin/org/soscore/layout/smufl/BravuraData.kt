@@ -14,7 +14,8 @@ internal object BravuraData {
         beamThickness = 0.5f,
         beamSpacing = 0.25f,
         repeatBarlineDotSeparation = 0.16f,
-        barlineSeparation = 0.4f
+        barlineSeparation = 0.4f,
+        tupletBracketThickness = 0.16f
     )
 
     val glyphs: Map<Glyph, GlyphMetrics> = mapOf(
@@ -340,6 +341,66 @@ internal object BravuraData {
             advance = 1.452f,
             bBoxSW = Point(0.0f, -2.0f),
             bBoxNE = Point(1.452f, 1.704f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet0 to GlyphMetrics(
+            advance = 1.276f,
+            bBoxSW = Point(0.0f, -0.032f),
+            bBoxNE = Point(1.272f, 1.5f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet1 to GlyphMetrics(
+            advance = 0.984f,
+            bBoxSW = Point(0.04f, 0.0f),
+            bBoxNE = Point(1.024f, 1.488f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet2 to GlyphMetrics(
+            advance = 1.276f,
+            bBoxSW = Point(0.04f, -0.024f),
+            bBoxNE = Point(1.316f, 1.5f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet3 to GlyphMetrics(
+            advance = 1.184f,
+            bBoxSW = Point(0.04f, -0.032f),
+            bBoxNE = Point(1.224f, 1.5f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet4 to GlyphMetrics(
+            advance = 1.212f,
+            bBoxSW = Point(0.04f, 0.0f),
+            bBoxNE = Point(1.252f, 1.488f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet5 to GlyphMetrics(
+            advance = 1.268f,
+            bBoxSW = Point(0.04f, -0.032f),
+            bBoxNE = Point(1.308f, 1.492f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet6 to GlyphMetrics(
+            advance = 1.216f,
+            bBoxSW = Point(0.04f, -0.032f),
+            bBoxNE = Point(1.256f, 1.5f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet7 to GlyphMetrics(
+            advance = 1.212f,
+            bBoxSW = Point(0.12f, -0.016f),
+            bBoxNE = Point(1.332f, 1.488f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet8 to GlyphMetrics(
+            advance = 1.252f,
+            bBoxSW = Point(0.04f, -0.032f),
+            bBoxNE = Point(1.292f, 1.5f),
+            anchors = mapOf(),
+        ),
+        Glyph.Tuplet9 to GlyphMetrics(
+            advance = 1.216f,
+            bBoxSW = Point(0.04f, -0.032f),
+            bBoxNE = Point(1.256f, 1.5f),
             anchors = mapOf(),
         )
     )

@@ -33,6 +33,7 @@ import org.soscore.editing.NewScore
 import org.soscore.editing.NewScores
 import org.soscore.editing.Ranges
 import org.soscore.editing.Snapping
+import org.soscore.editing.TupletEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.LayoutOptions
@@ -1026,6 +1027,21 @@ class EditorViewModel : ViewModel() {
         /** Adds [step] above the chord just entered, or the cursor's pitch if null. */
         fun chord(step: Step? = null) = enter { c, _ -> Entry.addToChord(c, step) }
 
+        /**
+         * Enters a tuplet of [actual] rests at the cursor, in the time of the length picked, and picks its notes'
+         * length, so the notes entered next fill it: a quarter's triplet, then triplet eighths.
+         */
+        fun tuplet(actual: Int) {
+            val duration = _state.value.inputDuration
+            val unit = TupletEdits.tupletFor(duration.plain, actual)?.let { Duration(it.unit) }
+            runEdit { s ->
+                val before = s.score
+                val said = s.perform(TupletEdits.enter(s.cursor, duration, actual))
+                if (unit != null && s.score !== before) _state.update { it.copy(inputDuration = unit) }
+                said
+            }
+        }
+
         /** Enters notes [value] long from now on, without a dot; null for a sixty-fourth, which there's none of. */
         fun length(value: NoteValue?) = if (value == null) {
             _state.update { it.copy(status = NO_SIXTY_FOURTHS) }
@@ -1052,6 +1068,7 @@ class EditorViewModel : ViewModel() {
             ScoreAction("Place note here") { note() },
             ScoreAction("Place rest here", ::rest),
             ScoreAction("Add this pitch to the chord before") { chord() },
+            ScoreAction("Enter a triplet here") { tuplet(TRIPLET) },
             ScoreAction("Longer notes", ::longer),
             ScoreAction("Shorter notes", ::shorter),
         )

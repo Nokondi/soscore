@@ -24,6 +24,7 @@ import org.soscore.model.ScoreMetadata
 import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
+import org.soscore.model.Tuplet
 
 /** What a score sounds like, played: when each note sounds, for how long, how hard, and how fast. */
 class TimelineTest {
@@ -64,6 +65,25 @@ class TimelineTest {
         assertEquals(4_000, t.millis)
         assertEquals(4 * q, t.tickAt(2_000))
         assertEquals(listOf(PlayedMeasure(0, 0, 4 * q), PlayedMeasure(1, 4 * q, 4 * q)), t.measures)
+    }
+
+    @Test
+    fun `a triplet's notes share the time of two, evenly`() {
+        val triplet = Duration(NoteValue.EIGHTH, tuplet = Tuplet.triplet(NoteValue.EIGHTH))
+        val t = Timelines.of(
+            score(
+                measure(
+                    note(Step.C, d = triplet),
+                    note(Step.D, d = triplet),
+                    note(Step.E, d = triplet),
+                    note(Step.F, d = Duration(NoteValue.HALF, 1)),
+                ),
+            ),
+        )
+        assertEquals(listOf(0, q / 3, 2 * q / 3, q), t.starts())
+        assertEquals(listOf(q / 3, q / 3, q / 3, 3 * q), t.notes.map { it.length })
+        // At quarter = 120, a triplet eighth is a sixth of a second.
+        assertEquals(167, t.millisAt(q / 3))
     }
 
     @Test

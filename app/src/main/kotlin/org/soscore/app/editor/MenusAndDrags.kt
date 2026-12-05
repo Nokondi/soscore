@@ -13,6 +13,7 @@ import org.soscore.editing.MeasureEdits
 import org.soscore.editing.MoveEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.editing.Ranges
+import org.soscore.editing.TupletEdits
 import org.soscore.layout.ElementRef
 import org.soscore.model.Event
 import org.soscore.model.NoteEvent
@@ -164,7 +165,7 @@ class Menus internal constructor(
             item(LengthEdits.dotOrUndot(score, selection)),
             item(MoveEdits.swapPrevious),
             item(MoveEdits.swapNext),
-        )
+        ) + TupletEdits.available(score, selection).map { item(it) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

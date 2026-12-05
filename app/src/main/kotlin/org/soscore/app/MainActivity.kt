@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     0,
                 ),
                 KeyboardShortcutInfo("Play from the start", KeyEvent.KEYCODE_SPACE, KeyEvent.META_SHIFT_ON),
+                KeyboardShortcutInfo("Make a triplet, or remove it", KeyEvent.KEYCODE_3, ctrl),
                 KeyboardShortcutInfo("Select next symbol", KeyEvent.KEYCODE_DPAD_RIGHT, 0),
                 KeyboardShortcutInfo("Select previous symbol", KeyEvent.KEYCODE_DPAD_LEFT, 0),
                 KeyboardShortcutInfo("Select first symbol", KeyEvent.KEYCODE_MOVE_HOME, 0),

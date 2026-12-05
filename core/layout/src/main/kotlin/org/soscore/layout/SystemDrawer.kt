@@ -4,6 +4,7 @@ import org.soscore.layout.LayoutItem.TextItem
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
+import org.soscore.model.ElementId
 import org.soscore.model.Part
 
 /** A line of music to draw: its measures, and whether it is the score's first or last line. */
@@ -168,6 +169,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val measure = plan.measures[g.index]
         // A measure rest counts as the first column's, so a direction on beat 1 is read before it.
         val begin = d.hits.size
+        val drawnFrom = d.items.size
         measure.measureRests[s]?.let { rest ->
             val width = Bravura.metrics(NotationRules.restGlyph(rest.event.duration.value)).width
             d.rest(rest, (g.contentLeft + g.contentRight - width) / 2)
@@ -190,6 +192,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 }
             }
         }
+        // Tuplets last: they keep clear of the notes, stems and beams they span.
+        val x = { id: ElementId -> g.columnX[columnOf.getValue(id)] }
+        measure.tuplets.filter { it.staff == s }.forEach { d.tuplet(it, x, drawnFrom) }
         return starts + d.hits.size
     }
 

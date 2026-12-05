@@ -1,5 +1,6 @@
 package org.soscore.editing
 
+import org.soscore.layout.TupletNames
 import org.soscore.model.Barline
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
@@ -12,6 +13,8 @@ import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.StaffMeasure
 import org.soscore.model.TimeSignature
+import org.soscore.model.Tuplet
+import org.soscore.model.Tuplets
 
 /** Some of one staff's music, in time order, as it's poured back into measures: an event, or silence. */
 internal sealed interface Piece {
@@ -27,10 +30,32 @@ internal class Fixed(val event: Event, override val ticks: Int = event.duration.
 /** Silence, written as rests that show the beats where it lands. Its first rest takes [id], if there is one. */
 internal class Gap(override val ticks: Int, val id: ElementId? = null) : Piece
 
-internal val Piece.isRest: Boolean get() = this is Gap || (this as Fixed).event is RestEvent
+/** A tuplet group's [events], kept whole: moved along with the music, never split. */
+internal class Bundle(val events: List<Event>) : Piece {
+    override val ticks: Int = events.sumOf { it.duration.ticks }
+
+    /** The tuplet its events are in. */
+    val tuplet: Tuplet get() = checkNotNull(events.first().duration.tuplet)
+}
+
+/** Whether a piece holds a note or chord. */
+internal val Piece.hasNotes: Boolean get() = !isRest
+
+/** Whether a piece is silence: a gap, a rest, or a tuplet of rests alone, which an entered note may take. */
+internal val Piece.isRest: Boolean get() = when (this) {
+    is Gap -> true
+    is Fixed -> event is RestEvent
+    is Bundle -> events.all { it is RestEvent }
+}
 
 /** A length that can't be written with soscore's note values: only imported double dots leave one. */
-internal class UnwritableLength : Exception("That length can't be written with the note values SOScore has.")
+internal open class UnwritableLength(
+    message: String = "That length can't be written with the note values SOScore has.",
+) : Exception(message)
+
+/** Music moving along would put a tuplet across a barline, which it can't cross. */
+internal class TupletAcrossBarline(tuplet: Tuplet) :
+    UnwritableLength("That would put a ${TupletNames.of(tuplet)} across a barline, and it has to stay in its measure.")
 
 /** What [rebalanced] did: the new score, how far later music moved along, the measures added, events split. */
 internal class Rebalanced(val score: Score, val moved: Int, val added: Int, val split: Set<ElementId>)
@@ -39,7 +64,21 @@ internal class Rebalanced(val score: Score, val moved: Int, val added: Int, val 
 internal fun Score.pieces(part: Int, staff: Int, from: Int, until: Int = parts[part].measures.size): List<Piece> {
     val measures = parts[part].measures
     return (from until until).flatMap { m ->
-        measures[m].staves[staff].events.map { Fixed(it, lengthOf(it, part, m, staff)) }
+        val events = measures[m].staves[staff].events
+        val groups = Tuplets.groups(events).associateBy { it.first }
+        val out = mutableListOf<Piece>()
+        var i = 0
+        while (i < events.size) {
+            val group = groups[i]
+            if (group != null) {
+                out += Bundle(events.slice(group))
+                i = group.last + 1
+            } else {
+                out += Fixed(events[i], lengthOf(events[i], part, m, staff))
+                i++
+            }
+        }
+        out
     }
 }
 
@@ -149,7 +188,11 @@ private fun taking(pieces: MutableList<Piece>, change: (MutableList<Piece>) -> C
 }
 
 /** The ID a rest piece passes on to the rests it's written as. */
-internal val Piece.restId: ElementId? get() = (this as? Gap)?.id ?: (this as? Fixed)?.event?.id
+internal val Piece.restId: ElementId? get() = when (this) {
+    is Gap -> id
+    is Fixed -> event.id
+    is Bundle -> events.first().id
+}
 
 /** [pieces] with rests taken off the end until they fit in [room], if they're longer: the end's silence gives way. */
 private fun trimmed(pieces: List<Piece>, room: Int): List<Piece> {
@@ -158,7 +201,7 @@ private fun trimmed(pieces: List<Piece>, room: Int): List<Piece> {
     val out = pieces.toMutableList()
     while (excess > 0 && out.isNotEmpty() && out.last().isRest) {
         val last = out.removeAt(out.lastIndex)
-        if (last.ticks > excess) out += Gap(last.ticks - excess, (last as? Gap)?.id ?: (last as Fixed).event.id)
+        if (last.ticks > excess) out += Gap(last.ticks - excess, last.restId)
         excess -= last.ticks
     }
     return out
@@ -221,6 +264,7 @@ internal class Pour(private val ids: IdSource) {
         }
         while (pos < cap && queue.isNotEmpty()) {
             var piece = queue.removeFirst()
+            if (piece is Bundle && piece.ticks > cap - pos) throw TupletAcrossBarline(piece.tuplet)
             if (piece.ticks > cap - pos) {
                 val (head, tail) = split(piece, cap - pos)
                 queue.addFirst(tail)
@@ -230,7 +274,7 @@ internal class Pour(private val ids: IdSource) {
             if (placed == null) {
                 if (gapStart < 0) {
                     gapStart = pos
-                    gapId = (piece as? Gap)?.id ?: (piece as? Fixed)?.event?.id
+                    gapId = piece.restId
                 }
             } else {
                 flushGap()
@@ -246,6 +290,7 @@ internal class Pour(private val ids: IdSource) {
 
     /** [piece] as the events it's written as at [pos] in a measure [cap] long, or null if it's silence to fill. */
     private fun placed(piece: Piece, pos: Int, cap: Int): List<Event>? {
+        if (piece is Bundle) return piece.events
         if (piece !is Fixed) return null
         val event = piece.event
         return when {

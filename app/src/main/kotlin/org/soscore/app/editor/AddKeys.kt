@@ -17,12 +17,13 @@ import org.soscore.render.ScoreCursor
  * - up and down arrows move it a staff position, an octave with Control, and to the staff above or below with Alt;
  * - A to G enter that note, in the octave nearest the note before; with Shift, add it above the chord just entered;
  * - Enter enters a note at the cursor's pitch, and R a rest;
- * - 2 to 7 choose the length entered, and the period dots it;
+ * - 2 to 7 choose the length entered, and the period dots it; Control with 2 to 6 enters a tuplet of that many
+ *   notes in its time, whose notes are entered next;
  * - plus, minus and T sharpen, flatten and tie the note just entered, as in Edit mode.
  */
 internal fun handleAddKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
-    val action = cursorKey(event, viewModel.inputCursor) ?: entryKey(event, viewModel.entering)
-        ?: noteKey(event, viewModel.editing) ?: return false
+    val action = cursorKey(event, viewModel.inputCursor) ?: tupletEntry(event, viewModel.entering)
+        ?: entryKey(event, viewModel.entering) ?: noteKey(event, viewModel.editing) ?: return false
     action()
     return true
 }
@@ -54,6 +55,10 @@ private fun entryKey(event: KeyEvent, entering: EditorViewModel.Entering): (() -
         else -> null
     }
 }
+
+/** Control with 2 to 6 enters a tuplet of that many notes at the cursor. */
+private fun tupletEntry(event: KeyEvent, entering: EditorViewModel.Entering): (() -> Unit)? =
+    tupletKey(event)?.let { { entering.tuplet(it) } }
 
 /** Plus, minus and T act on the note just entered, which is selected. */
 private fun noteKey(event: KeyEvent, editing: EditorViewModel.Editing): (() -> Unit)? {

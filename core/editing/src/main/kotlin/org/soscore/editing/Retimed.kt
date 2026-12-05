@@ -91,7 +91,7 @@ private class Stretch(private val score: Score, private val start: Int, private 
                 var t = starts[i]
                 for (piece in score.pieces(p, s, start + i, start + i + 1)) {
                     t += piece.ticks
-                    if ((piece as Fixed).event is NoteEvent) last = maxOf(last, t)
+                    if (piece.hasNotes) last = maxOf(last, t)
                 }
             }
             val marked = i > 0 && (measure.key != null || measure.startRepeat || measure.staves.any { it.clef != null })

@@ -26,8 +26,8 @@ object Entry {
      * A note [duration] long at [cursor]: [step] in the octave nearest the note before, or the cursor's pitch if
      * [step] is null. Its sharp or flat is the one a note written there without an accidental would have.
      */
-    fun note(cursor: InputCursor, duration: Duration, step: Step? = null): Edit =
-        Enter(cursor, duration, step, rest = false)
+    fun note(cursor: InputCursor, duration: Duration, step: Step? = null, slurFrom: ElementId? = null): Edit =
+        Enter(cursor, duration, step, rest = false, slurFrom)
 
     /** A rest [duration] long at [cursor]. */
     fun rest(cursor: InputCursor, duration: Duration): Edit = Enter(cursor, duration, null, rest = true)
@@ -50,6 +50,8 @@ private class Enter(
     private val duration: Duration,
     private val step: Step?,
     private val rest: Boolean,
+    /** The note an open slur starts on, which a note entered now ends: Add mode's slurring, with `S`. */
+    private val slurFrom: ElementId? = null,
 ) : Edit {
     override val name = if (rest) "Enter rest" else "Enter note"
 
@@ -77,12 +79,16 @@ private class Enter(
             return EditResult.Refused(e.message.orEmpty())
         }
         // A note tied into what now follows it, a different note or a rest, loses that tie.
-        val entered = result.score.withoutBrokenTieInto(event.id)
+        val untied = result.score.withoutBrokenTieInto(event.id)
+        val slurred = if (rest) null else slurFrom?.let { untied.slurredTo(it, event.id) }
+        val entered = slurred ?: untied
         val step = if (rest) c.step else score.clefAt(c.part, c.staff, c.measure).staffStep(pitch)
         val after = Cursors.advanced(entered, c.copy(step = step), length.ticks)
         val selected = if (rest) ElementRef.EventRef(event.id) else ElementRef.NoteRef(event.id, 0)
         val instead = replaced?.let { " in place of ${noteWords(it)}" }.orEmpty()
-        return EditResult.Done(entered, setOf(selected), "Entered$instead${consequences(result, event.id)}", after)
+        val slur = if (slurred != null) ", slurred" else ""
+        val done = "Entered$instead$slur${consequences(result, event.id)}"
+        return EditResult.Done(entered, setOf(selected), done, after)
     }
 
     private fun pitchFor(score: Score, c: InputCursor): Pitch {
@@ -186,6 +192,13 @@ internal fun Score.withEntry(c: InputCursor, entered: Piece, ids: IdSource): Reb
             }
         }
     }
+
+/** This score with the slur from [from] ending on [to], or null if [from] isn't a note before [to] any more. */
+private fun Score.slurredTo(from: ElementId, to: ElementId): Score? {
+    val start = staffLines().event(from)?.event as? NoteEvent ?: return null
+    val changed = replacingEvents(mapOf(from to start.copy(slurTo = to)))
+    return changed.takeIf { SlurEdits.slurEnd(it, start) == to }
+}
 
 /** The event at [c] on its staff, if there's one there. */
 internal fun Score.eventAt(c: InputCursor): Event? =

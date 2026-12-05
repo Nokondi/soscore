@@ -17,6 +17,7 @@ import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 import org.soscore.model.Tuplet
@@ -169,6 +170,16 @@ object TupletNames {
     )
 }
 
+/** ", slur ends, slur starts": [ends] slurs ending on a note, and one starting there if [starts], as they're met. */
+private fun slurWords(ends: Int, starts: Boolean): String {
+    val ending = when (ends) {
+        0 -> ""
+        1 -> ", slur ends"
+        else -> ", $ends slurs end"
+    }
+    return ending + if (starts) ", slur starts" else ""
+}
+
 /** Keys by name, for the key signature panel. */
 object KeyNames {
     /** The keys [key] is written for: "D major or B minor", "B flat major or G minor". */
@@ -209,10 +220,18 @@ class ScoreDescriber(score: Score) {
     private val tiedForward = mutableSetOf<Pair<ElementId, Int>>()
     private val tiedBack = mutableSetOf<Pair<ElementId, Int>>()
 
+    /** The notes and chords slurs start on, and how many slurs end on each. */
+    private val slurStarts = mutableSetOf<ElementId>()
+    private val slurEnds = mutableMapOf<ElementId, Int>()
+
     init {
         for (part in score.parts) {
             for (staff in 0 until part.staves) {
                 val events = part.measures.flatMap { it.staves.getOrNull(staff)?.events.orEmpty() }
+                for (slur in Slurs.of(events)) {
+                    slurStarts += slur.from
+                    slurEnds.merge(slur.to, 1, Int::plus)
+                }
                 events.forEachIndexed { e, event ->
                     val next = events.getOrNull(e + 1) as? NoteEvent
                     (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
@@ -302,7 +321,8 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
-        return "$pitch, $value note$chord$tie, ${measure(located, ref.eventId)}"
+        val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
+        return "$pitch, $value note$chord$tie$slurs, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -317,7 +337,7 @@ class ScoreDescriber(score: Score) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            }
+            } + slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }

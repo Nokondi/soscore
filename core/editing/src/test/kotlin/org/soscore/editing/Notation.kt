@@ -15,6 +15,7 @@ import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.Slurs
 import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
@@ -25,14 +26,36 @@ import org.soscore.model.Tuplet
  * pitch (letter, `#` or `b`, octave) and a length: `w h q e s t` for whole to thirty-second, `.` per dot, `~` if
  * it's tied to the next. Notes of a chord are joined with `+`: `C5+E5q`. `r:` and a length is a rest; `R` is a
  * measure rest. A tuplet follows the length: `^3e` is a triplet of eighths (`C5q^3e` a triplet quarter in one), `^5s`
- * a quintuplet of sixteenths, `^2e` a duplet of eighths, each in the time it's usually in. IDs are made in order,
- * "t0", "t1", …, so tests can find events by their text.
+ * a quintuplet of sixteenths, `^2e` a duplet of eighths, each in the time it's usually in. A slur starts after `(`
+ * and ends after `)`, last of all, nesting as brackets do: `C5q( D5q E5q) F5q`, `E5q)(` ending one and starting
+ * another. IDs are made in order, "t0", "t1", …, so tests can find events by their text, without its slur marks.
  */
 internal class Notation {
     private var n = 0
     private fun id() = ElementId("t${n++}")
 
-    fun events(measure: String): List<Event> = measure.split(" ").filter { it.isNotBlank() }.map(::event)
+    /** Slurs begun and not yet ended, innermost last; and each slur's end, by the note it starts on. */
+    private val openSlurs = ArrayDeque<ElementId>()
+    private val slurEnds = mutableMapOf<ElementId, ElementId>()
+
+    fun events(measure: String): List<Event> = measure.split(" ").filter { it.isNotBlank() }.map { token ->
+        val marks = token.takeLastWhile { it in "()" }
+        val event = event(token.dropLast(marks.length))
+        for (mark in marks) {
+            if (mark ==
+                ')'
+            ) {
+                slurEnds[openSlurs.removeLast()] = event.id
+            } else {
+                openSlurs.addLast(event.id)
+            }
+        }
+        event
+    }
+
+    /** [events] with the slurs [events] marked on the notes they start on. */
+    private fun slurred(events: List<Event>): List<Event> =
+        events.map { e -> slurEnds[e.id]?.let { (e as NoteEvent).copy(slurTo = it) } ?: e }
 
     private fun event(token: String): Event = when {
         token == "R" -> RestEvent(id(), Duration.WHOLE, fullMeasure = true)
@@ -66,24 +89,31 @@ internal class Notation {
         final: Boolean = false,
     ): Part {
         val staves = measures.first().split("|").size
-        return Part(
-            id(),
-            name,
-            measures.mapIndexed { i, m ->
-                Measure(
-                    id(),
-                    m.split("|").mapIndexed { s, text ->
-                        StaffMeasure(events(text), if (i == 0) (if (s == 0) Clef.TREBLE else Clef.BASS) else null)
-                    },
-                    key = if (i == 0) key else null,
-                    time = if (i == 0) time else null,
-                    pickup = pickup && i == 0,
-                    endBarline = if (final && i == measures.lastIndex) Barline.FINAL else Barline.REGULAR,
-                )
-            },
-            staves = staves,
+        return withSlurs(
+            Part(
+                id(),
+                name,
+                measures.mapIndexed { i, m ->
+                    Measure(
+                        id(),
+                        m.split("|").mapIndexed { s, text ->
+                            StaffMeasure(events(text), if (i == 0) (if (s == 0) Clef.TREBLE else Clef.BASS) else null)
+                        },
+                        key = if (i == 0) key else null,
+                        time = if (i == 0) time else null,
+                        pickup = pickup && i == 0,
+                        endBarline = if (final && i == measures.lastIndex) Barline.FINAL else Barline.REGULAR,
+                    )
+                },
+                staves = staves,
+            ),
         )
     }
+
+    /** [part] with the slurs read so far on the notes they start on. */
+    private fun withSlurs(part: Part): Part = part.copy(
+        measures = part.measures.map { m -> m.copy(staves = m.staves.map { it.copy(events = slurred(it.events)) }) },
+    )
 
     companion object {
         private const val LENGTHS = "whqest"
@@ -134,9 +164,17 @@ internal class Notation {
     }
 }
 
-/** Staff [staff] of every measure of part [part], in [Notation]. */
-internal fun Score.staffText(part: Int = 0, staff: Int = 0): List<String> =
-    parts[part].measures.map { Notation.text(it.staves[staff].events) }
+/** Staff [staff] of every measure of part [part], in [Notation], with its slurs (as [Slurs] has them). */
+internal fun Score.staffText(part: Int = 0, staff: Int = 0): List<String> {
+    val slurs = Slurs.of(parts[part], staff)
+    val starts = slurs.map { it.from }.toSet()
+    val ends = slurs.groupingBy { it.to }.eachCount()
+    return parts[part].measures.map { m ->
+        m.staves[staff].events.joinToString(" ") { e ->
+            Notation.text(e) + ")".repeat(ends[e.id] ?: 0) + if (e.id in starts) "(" else ""
+        }
+    }
+}
 
 /** The event of part 0 written [text] in [Notation], the first if several are. */
 internal fun Score.find(text: String): Event = parts.flatMap { p ->

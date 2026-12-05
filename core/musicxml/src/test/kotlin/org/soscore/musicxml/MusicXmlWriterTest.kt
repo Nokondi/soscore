@@ -24,6 +24,7 @@ import org.soscore.model.Placement
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.Slurs
 import org.soscore.model.StaffMeasure
 import org.soscore.model.StemDirection
 import org.soscore.model.Step
@@ -35,8 +36,19 @@ import org.soscore.model.Tuplet
 internal fun Score.withPlainIds(): Score {
     var n = 0
     fun next() = ElementId("${n++}")
+    // Events are numbered in order, as below, so a slur's end can be found by its number before it's reached.
+    val numbers = HashMap<ElementId, ElementId>()
+    var counted = 0
+    for (part in parts) {
+        counted++
+        for (m in part.measures) {
+            counted++
+            for (s in m.staves) s.events.forEach { numbers[it.id] = ElementId("${counted++}") }
+            counted += m.directions.size
+        }
+    }
     fun Event.renumbered(): Event = when (this) {
-        is NoteEvent -> copy(id = next())
+        is NoteEvent -> copy(id = next(), slurTo = slurTo?.let { numbers[it] ?: it })
         is RestEvent -> copy(id = next())
     }
     return copy(
@@ -174,6 +186,39 @@ class MusicXmlWriterTest {
         assertTrue("<divisions>3</divisions>" in xml, "a triplet eighth is one unit of three to a quarter")
         val read = readMusicXml(xml).score.parts[0].measures[0].staves[0].events
         assertEquals(events.map { it.duration }, read.map { it.duration })
+    }
+
+    @Test
+    fun `slurs are written on the notes they start and stop on, an elided one with the other number`() {
+        val e = note(Step.E, 5, Duration.QUARTER)
+        val f = note(Step.F, 5, Duration.QUARTER)
+        val d = note(Step.D, 5, Duration.QUARTER).copy(slurTo = e.id)
+        val c = note(Step.C, 5, Duration.QUARTER).copy(slurTo = d.id)
+        val chained = e.copy(slurTo = f.id)
+        val m = Measure.singleStaff(
+            id(),
+            listOf(c, d, chained, f),
+            Clef.TREBLE,
+            KeySignature.C_MAJOR,
+            TimeSignature(4, 4),
+        )
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m))))
+        val notes = score.toMusicXml().split("<note>").drop(1)
+        val marks = notes.map { n ->
+            Regex("""<slur type="(\w+)" number="(\d)"""").findAll(n).map { it.value }.toList()
+        }
+        // C to D, then D to E, then E to F: each slur starting where one ends takes the other number.
+        assertEquals(
+            listOf(
+                listOf("""<slur type="start" number="1""""),
+                listOf("""<slur type="stop" number="1"""", """<slur type="start" number="2""""),
+                listOf("""<slur type="stop" number="2"""", """<slur type="start" number="1""""),
+                listOf("""<slur type="stop" number="1""""),
+            ),
+            marks,
+        )
+        val read = readMusicXml(score.toMusicXml()).score.parts[0]
+        assertEquals(3, Slurs.of(read, 0).size)
     }
 
     private fun String.squeezed() = replace(Regex(""">\s+<"""), "><")

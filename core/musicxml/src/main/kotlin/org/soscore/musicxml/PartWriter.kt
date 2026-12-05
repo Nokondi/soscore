@@ -3,6 +3,7 @@ package org.soscore.musicxml
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -10,6 +11,7 @@ import org.soscore.model.Measure
 import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
+import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 
@@ -26,6 +28,28 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
 
     /** For each staff, the clef in effect at the measure being written. */
     val clefs = MutableList(part.staves) { Clef.TREBLE }
+
+    /**
+     * The `<slur>` marks each note or chord carries, by event: (type, number) pairs, stops first. Each slur takes the
+     * lowest number not in use by the slurs open there, counting those stopping on its note, so nested slurs and
+     * slurs starting where another ends are told apart.
+     */
+    val slurMarks: Map<ElementId, List<Pair<String, Int>>> = buildMap<ElementId, MutableList<Pair<String, Int>>> {
+        for (staff in 0 until part.staves) {
+            val slurs = Slurs.of(part, staff)
+            val starting = slurs.associateBy { it.from }
+            val open = HashMap<ElementId, MutableList<Int>>()
+            for (event in part.measures.flatMap { it.staves[staff].events }) {
+                val stopping = open.remove(event.id).orEmpty()
+                stopping.forEach { getOrPut(event.id) { mutableListOf() } += "stop" to it }
+                val slur = starting[event.id] ?: continue
+                val inUse = open.values.flatten().toSet() + stopping
+                val number = generateSequence(1) { it + 1 }.first { it !in inUse }
+                getOrPut(event.id) { mutableListOf() } += "start" to number
+                open.getOrPut(slur.to) { mutableListOf() } += number
+            }
+        }
+    }
 
     /** For each staff, the pitches tied into the next event, carried across barlines. */
     val tiedIn = List(part.staves) { mutableSetOf<Pitch>() }

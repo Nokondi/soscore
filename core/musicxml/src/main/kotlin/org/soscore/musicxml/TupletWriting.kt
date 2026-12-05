@@ -4,7 +4,10 @@ import org.soscore.model.Duration
 import org.soscore.model.Event
 import org.soscore.model.Tuplets
 
-/* Writing tuplets, for StaffWriting: each note's `<time-modification>`, and where each group starts and stops. */
+/*
+ * Writing tuplets and other notations, for StaffWriting: each note's `<time-modification>`, where each tuplet
+ * group starts and stops, and a note's `<notations>`.
+ */
 
 /** Where a tuplet group starts and stops, by event index, and whether each is drawn with a bracket. */
 internal fun tupletMarks(events: List<Event>, beamGroups: List<List<Int>>): Map<Int, TupletMark> = buildMap {
@@ -33,4 +36,15 @@ internal fun Xml.tupletNotation(mark: TupletMark) {
     val bracket = if (mark.bracket) "yes" else "no"
     if (mark.start) tag("tuplet", "type" to "start", "number" to "1", "bracket" to bracket)
     if (mark.stop) tag("tuplet", "type" to "stop", "number" to "1")
+}
+
+/** A note's `<notations>`, if it has any: the ties into and out of it, its slurs' stops and starts, its tuplet. */
+internal fun Xml.notations(tieStop: Boolean, tieStart: Boolean, slurs: List<Pair<String, Int>>, tuplet: TupletMark?) {
+    if (listOf(tieStop, tieStart, slurs.isNotEmpty(), tuplet != null).none { it }) return
+    tag("notations") {
+        if (tieStop) tag("tied", "type" to "stop")
+        if (tieStart) tag("tied", "type" to "start")
+        for ((type, number) in slurs) tag("slur", "type" to type, "number" to "$number")
+        tuplet?.let { tupletNotation(it) }
+    }
 }

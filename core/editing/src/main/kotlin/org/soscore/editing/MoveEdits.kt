@@ -122,6 +122,7 @@ private class Paste(private val copied: Event) : Edit {
                 id = ids.next(),
                 notes = copied.notes.map { it.copy(tiedToNext = false) },
                 duration = length,
+                slurTo = null,
             ) to length.ticks
 
             is RestEvent -> if (copied.fullMeasure) {

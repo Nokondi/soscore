@@ -29,7 +29,12 @@ internal object NoteReading {
         val staff = (n.childText("staff")?.toIntOrNull() ?: 1) - 1
         val event = event(m, n, staff, length)
         m.lastSkipped = event == null
-        if (event != null) place(m.placed[staff], Placed(start, event, length), isChord)
+        if (event != null) {
+            place(m.placed[staff], Placed(start, event, length), isChord)
+            // A chord's note is merged into the chord's event, which its slurs belong to.
+            val placed = m.placed[staff].last().event
+            m.part.slurs.read(n, placed.id, staff, placed is RestEvent)
+        }
     }
 
     /** The note or rest [n] stands for, or null (with a warning) if it is left out. */
@@ -164,9 +169,8 @@ internal object NoteReading {
         (0..2).mapNotNull { dots -> runCatching { Duration(value, dots) }.getOrNull() }
     }
 
-    /** What is lost for each kind of `<notations>` child. Ties and tuplets are handled elsewhere. */
+    /** What is lost for each kind of `<notations>` child. Ties, tuplets and slurs are handled elsewhere. */
     private val NOTATIONS = mapOf(
-        "slur" to "Slurs were left out",
         "articulations" to "Articulations, such as staccato and accents, were left out",
         "ornaments" to "Ornaments, such as trills, were left out",
         "fermata" to "Fermatas were left out",

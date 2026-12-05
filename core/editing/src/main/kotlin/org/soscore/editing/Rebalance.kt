@@ -310,6 +310,8 @@ internal class Pour(private val ids: IdSource) {
                 id = if (i == 0) event.id else ids.next(),
                 notes = if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
                 duration = d,
+                // Its slur starts on the first.
+                slurTo = event.slurTo.takeIf { i == 0 },
             )
         }
     }
@@ -323,7 +325,7 @@ internal class Pour(private val ids: IdSource) {
         }
         split += event.id
         val head = event.copy(notes = event.notes.map { it.copy(tiedToNext = true) })
-        return Fixed(head, at) to Fixed(event.copy(id = ids.next()), piece.ticks - at)
+        return Fixed(head, at) to Fixed(event.copy(id = ids.next(), slurTo = null), piece.ticks - at)
     }
 
     /** Rests from [start] to [end] of a measure: one measure rest if they fill a whole measure on their own. */

@@ -2,6 +2,7 @@ package org.soscore.editing
 
 import org.soscore.layout.ElementRef
 import org.soscore.model.Direction
+import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.IdSource
 import org.soscore.model.NoteEvent
@@ -111,7 +112,7 @@ private fun Score.pasted(part: Int, staff: Int, from: Int, row: ClipRow, ids: Id
     var until = from
     var room = 0
     while (room < row.ticks) room += score.capacity(part, until++, staff)
-    val pieces = row.pieces.map { it.fresh(ids) }.toMutableList()
+    val pieces = fresh(row.pieces, ids).toMutableList()
     if (room > row.ticks) pieces += Gap(room - row.ticks)
     val poured = score.untiedBefore(part, staff, from).rebalanced(part, staff, from, pieces, ids, until)
     val last = until - 1
@@ -131,15 +132,39 @@ private fun Score.withRoomFor(part: Int, staff: Int, from: Int, ticks: Int, ids:
     return copy(parts = parts.map { it.withMeasuresAdded(count, ids) })
 }
 
-/** A copy of this piece with new IDs, so a pasted copy never shares them with what it was copied from. */
-private fun Piece.fresh(ids: IdSource): Piece {
-    if (this is Bundle) return Bundle(events.map { (Fixed(it).fresh(ids) as Fixed).event })
-    if (this !is Fixed) return this
-    val copy: Event = when (val e = event) {
-        is NoteEvent -> e.copy(id = ids.next())
-        is RestEvent -> if (e.fullMeasure) return Gap(ticks) else RestEvent(ids.next(), e.duration)
+/**
+ * A copy of [pieces] with new IDs, so a pasted copy never shares them with what it was copied from. A slur within the
+ * copy runs between the copied notes; one reaching past it is left out.
+ */
+private fun fresh(pieces: List<Piece>, ids: IdSource): List<Piece> {
+    val renamed = HashMap<ElementId, ElementId>()
+    fun copy(e: Event): Event = when (e) {
+        is NoteEvent -> e.copy(id = ids.next().also { renamed[e.id] = it })
+        is RestEvent -> RestEvent(ids.next(), e.duration)
     }
-    return Fixed(copy, ticks)
+    val copied = pieces.map { piece ->
+        when (piece) {
+            is Bundle -> Bundle(piece.events.map(::copy))
+
+            is Fixed -> if ((piece.event as? RestEvent)?.fullMeasure ==
+                true
+            ) {
+                Gap(piece.ticks)
+            } else {
+                Fixed(copy(piece.event), piece.ticks)
+            }
+
+            is Gap -> piece
+        }
+    }
+    fun slurred(e: Event): Event = if (e is NoteEvent) e.copy(slurTo = e.slurTo?.let(renamed::get)) else e
+    return copied.map { piece ->
+        when (piece) {
+            is Bundle -> Bundle(piece.events.map(::slurred))
+            is Fixed -> Fixed(slurred(piece.event), piece.ticks)
+            is Gap -> piece
+        }
+    }
 }
 
 /** This score with the last event before measure [m] on that staff tied to nothing, as what follows is replaced. */

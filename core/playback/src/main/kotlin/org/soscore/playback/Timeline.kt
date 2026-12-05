@@ -4,9 +4,18 @@ import org.soscore.model.Duration
 
 /**
  * A note to sound: MIDI [pitch] (middle C is 60), from [start] for [length] ticks of the played score, as hard as
- * [velocity] (1 to 127), in [part] on its [staff]. Tied notes are one note.
+ * [velocity] (1 to 127), in [part] on its [staff]. Tied notes are one note. A [legato] note, under a slur, runs into
+ * the next with no gap.
  */
-data class TimedNote(val part: Int, val staff: Int, val pitch: Int, val start: Int, val length: Int, val velocity: Int)
+data class TimedNote(
+    val part: Int,
+    val staff: Int,
+    val pitch: Int,
+    val start: Int,
+    val length: Int,
+    val velocity: Int,
+    val legato: Boolean = false,
+)
 
 /** From [at] ticks of the played score, the music goes at [quarterPerMinute] quarter notes a minute. */
 data class TempoChange(val at: Int, val quarterPerMinute: Double)

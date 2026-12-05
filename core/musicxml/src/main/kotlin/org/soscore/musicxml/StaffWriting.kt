@@ -75,6 +75,7 @@ internal object StaffWriting {
         tuplet: TupletMark?,
     ) {
         val tiedIn = p.tiedIn[s].toSet()
+        val slurs = p.slurMarks[event.id].orEmpty()
         val stem = stemUp?.takeIf { Stems.hasStem(event) }?.let { if (it) "up" else "down" }
         event.notes.forEachIndexed { i, note ->
             note(
@@ -89,6 +90,8 @@ internal object StaffWriting {
                 if (i == 0) beams else emptyList(),
                 stem,
                 tuplet.takeIf { i == 0 },
+                // Slurs too.
+                if (i == 0) slurs else emptyList(),
             )
         }
         p.tiedIn[s].clear()
@@ -107,6 +110,7 @@ internal object StaffWriting {
         beams: List<BeamType>,
         stem: String?,
         tuplet: TupletMark?,
+        slurs: List<Pair<String, Int>>,
     ) =
         tag("note") {
             if (chord) tag("chord")
@@ -125,13 +129,7 @@ internal object StaffWriting {
             stem?.let { text("stem", it) }
             if (p.part.staves > 1) text("staff", s + 1)
             beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
-            if (tieStop || note.tiedToNext || tuplet != null) {
-                tag("notations") {
-                    if (tieStop) tag("tied", "type" to "stop")
-                    if (note.tiedToNext) tag("tied", "type" to "start")
-                    tuplet?.let { tupletNotation(it) }
-                }
-            }
+            notations(tieStop, note.tiedToNext, slurs, tuplet)
         }
 
     private fun Xml.durationType(d: Duration) {

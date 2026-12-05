@@ -20,6 +20,8 @@ import org.soscore.model.Pitch
 import org.soscore.model.Placement
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Slur
+import org.soscore.model.Slurs
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
@@ -318,15 +320,52 @@ class MusicXmlReaderTest {
         )
     }
 
+    private fun slur(type: String, number: Int = 1) = """<notations><slur type="$type" number="$number"/></notations>"""
+
+    @Test
+    fun `slurs are read onto the note they start from, across barlines, paired by number`() {
+        val m1 = attributes() + note("C", 5, "half", 2, slur("start")) + note("D", 5, "half", 2)
+        // A second slur, number 2, starts where the first ends: an elision.
+        val m2 = note("E", 5, "half", 2, slur("stop") + slur("start", 2)) + note("F", 5, "half", 2, slur("stop", 2))
+        val result = read(doc(m1, m2))
+        assertEquals(emptyList(), result.warnings)
+        val (c, d) = result.score.staff(0).map { it as NoteEvent }
+        val (e, f) = result.score.staff(1).map { it as NoteEvent }
+        assertEquals(e.id, c.slurTo)
+        assertEquals(null, d.slurTo)
+        assertEquals(f.id, e.slurTo)
+        assertEquals(listOf(Slur(c.id, e.id), Slur(e.id, f.id)), Slurs.of(result.score.parts[0], 0))
+    }
+
+    @Test
+    fun `slurs may nest, but those crossing another, or on rests, are left out with a warning`() {
+        // C to F, with D to E inside it; E to G would cross C to F; G to the rest is on a rest.
+        val m = attributes() + note("C", 5, "eighth", 1, slur("start")) + note("D", 5, "eighth", 1, slur("start", 2)) +
+            note("E", 5, "eighth", 1, slur("stop", 2) + slur("start", 3)) + note("F", 5, "eighth", 1, slur("stop")) +
+            note("G", 5, "eighth", 1, slur("stop", 3) + slur("start")) + rest("eighth", 1, slur("stop")) +
+            rest("quarter", 2)
+        val result = read(doc(m))
+        val ids = result.score.staff(0).map { it.id }
+        assertEquals(listOf(Slur(ids[0], ids[3]), Slur(ids[1], ids[2])), Slurs.of(result.score.parts[0], 0))
+        assertEquals(null, (result.score.staff(0)[2] as NoteEvent).slurTo, "a slur not shown isn't kept")
+        assertEquals(
+            listOf(
+                "Slurs between staves, on rests, crossing another slur, or without an end were left out: Piano, " +
+                    "measure 1.",
+            ),
+            result.warnings.map { it.message },
+        )
+    }
+
     @Test
     fun `markings outside the v1 scope are reported once per kind, with where they were`() {
-        val slur = "<notations><slur type=\"start\"/></notations>"
-        val measures = (1..8).map { note("C", 5, "whole", 4, slur) }.toTypedArray()
+        val trill = "<notations><ornaments><trill-mark/></ornaments></notations>"
+        val measures = (1..8).map { note("C", 5, "whole", 4, trill) }.toTypedArray()
         measures[0] = "<attributes><divisions>1</divisions></attributes>" + measures[0]
         val partList = """<part-list><score-part id="P1"><part-name>Oboe</part-name></score-part></part-list>"""
         val result = read(doc(*measures, partList = partList))
         assertEquals(
-            listOf("Slurs were left out: Oboe, measures 1, 2, 3, 4, 5 and 3 more."),
+            listOf("Ornaments, such as trills, were left out: Oboe, measures 1, 2, 3, 4, 5 and 3 more."),
             result.warnings.map { it.message },
         )
     }

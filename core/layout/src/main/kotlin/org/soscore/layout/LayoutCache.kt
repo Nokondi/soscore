@@ -95,7 +95,8 @@ internal class PageCache {
 /**
  * Everything the drawing of line [sys] depends on: its measures and the ones either side of it (ties run in from
  * the measure before and out to the one after, and a clef change in the one after is warned of at the end of the
- * line), the clef, key and time on each staff, the barlines, and the part names.
+ * line), the clef, key and time on each staff, the barlines, the part names, and the slurs it shows some of, which
+ * can start and end lines away.
  */
 internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val range = sys.measureIndices
@@ -104,7 +105,8 @@ internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     }
     val barlines = range.flatMap { i -> parts.map { endBarline(it, i) } }
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }
-    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names)
+    val slurs = staves.indices.map { s -> slurs(s, range).map { it.key } }
+    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs)
 }
 
 /** The lines of music the last layout drew, reused for lines that would be drawn the same. */

@@ -12,6 +12,7 @@ import org.soscore.editing.Edit
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
+import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.ElementRef
 import org.soscore.model.NoteValue
@@ -73,7 +74,8 @@ internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit
  * The edit [event] asks for in Edit mode, if any:
  * - up and down arrows move the selected notes a step, or an octave with Control;
  * - plus and minus sharpen and flatten them; T ties them to the next note, or removes the tie; X turns their stems
- *   up, then down, then back to automatic;
+ *   up, then down, then back to automatic; S slurs the selected note to the next, or extends its slur, and Shift S
+ *   shortens it;
  * - 2 to 7 make the selected notes and rests a thirty-second to a whole, as in other notation programs (1, their
  *   sixty-fourth, explains there are none yet); the period adds or removes a dot;
  * - Control with 2 to 6 makes the selected note or rest a tuplet of that many notes, or removes it;
@@ -109,6 +111,8 @@ private fun fixedEdit(event: KeyEvent): Edit? {
 
         event.key in SIGN_KEYS -> SIGN_KEYS[event.key]
 
+        event.key == Key.S && event.isShiftPressed -> SlurEdits.shorten
+
         // Shift with a letter will add that note to a chord, in Add mode.
         event.isShiftPressed -> null
 
@@ -140,6 +144,7 @@ private val SIGN_KEYS: Map<Key, Edit> = mapOf(
 /** Edits picked by what's selected when they're made. */
 private val CHOSEN_KEYS: Map<Key, EditChoice> = mapOf(
     Key.T to NoteEdits::tieOrUntie,
+    Key.S to SlurEdits::addOrExtend,
     Key.X to Inspector::nextStem,
     Key.Period to LengthEdits::dotOrUndot,
     Key.NumPadDot to LengthEdits::dotOrUndot,

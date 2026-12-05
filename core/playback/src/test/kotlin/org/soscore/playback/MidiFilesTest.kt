@@ -149,6 +149,16 @@ class MidiFilesTest {
     }
 
     @Test
+    fun `a note under a slur sounds its whole length, into the next`() {
+        val d = note(Step.D)
+        val c = note(Step.C).copy(slurTo = d.id)
+        val m = Measure.singleStaff(id(), listOf(c, d, note(Step.E, Duration.HALF)))
+        val shorts = read(MidiFiles.write(Score(ScoreMetadata(), listOf(part("Oboe", null, m))))).shorts(1)
+        val offs = shorts.filter { it.second.command == ShortMessage.NOTE_OFF }.map { it.first }
+        assertEquals(listOf(q.toLong(), ends(q, q), ends(2 * q, 2 * q)), offs)
+    }
+
+    @Test
     fun `a note repeated at once ends before it starts again`() {
         val m = Measure.singleStaff(id(), listOf(note(Step.C), note(Step.C), note(Step.C, Duration.HALF)))
         val shorts = read(MidiFiles.write(Score(ScoreMetadata(), listOf(part("Oboe", null, m))))).shorts(1)

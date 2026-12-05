@@ -16,14 +16,17 @@ import org.soscore.render.ScoreCursor
  * - left and right arrows move the cursor by the note length, or over a note; Home and End to the staff's ends;
  * - up and down arrows move it a staff position, an octave with Control, and to the staff above or below with Alt;
  * - A to G enter that note, in the octave nearest the note before; with Shift, add it above the chord just entered;
- * - Enter enters a note at the cursor's pitch, and R a rest;
+ * - Enter enters a note at the cursor's pitch, and R a rest; S starts a slur at the note just entered, which the
+ *   notes entered next join, and S again ends it;
  * - 2 to 7 choose the length entered, and the period dots it; Control with 2 to 6 enters a tuplet of that many
  *   notes in its time, whose notes are entered next;
  * - plus, minus and T sharpen, flatten and tie the note just entered, as in Edit mode.
  */
 internal fun handleAddKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
     val action = cursorKey(event, viewModel.inputCursor) ?: tupletEntry(event, viewModel.entering)
-        ?: entryKey(event, viewModel.entering) ?: noteKey(event, viewModel.editing) ?: return false
+        ?: slurKey(event, viewModel.slurring) ?: entryKey(event, viewModel.entering)
+        ?: noteKey(event, viewModel.editing)
+        ?: return false
     action()
     return true
 }
@@ -54,6 +57,12 @@ private fun entryKey(event: KeyEvent, entering: EditorViewModel.Entering): (() -
         event.key in LENGTHS -> ({ entering.length(LENGTHS.getValue(event.key)) })
         else -> null
     }
+}
+
+/** S, alone, starts or ends the slur being entered. */
+private fun slurKey(event: KeyEvent, slurring: EditorViewModel.Slurring): (() -> Unit)? {
+    val alone = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed
+    return if (event.key == Key.S && alone) slurring::toggle else null
 }
 
 /** Control with 2 to 6 enters a tuplet of that many notes at the cursor. */

@@ -41,6 +41,8 @@ import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
 import org.soscore.model.Step
@@ -86,6 +88,8 @@ data class EditorUiState(
     val inputDuration: Duration = Duration.QUARTER,
     /** Whether tapping the page in Add mode places rests rather than notes. */
     val inputRest: Boolean = false,
+    /** In Add mode, the note a slur starts on that the notes entered next join, after `S`; null if none is open. */
+    val slurFrom: ElementId? = null,
     /** The context menu, while it's open. */
     val menu: ContextMenu? = null,
     /** Whether something has been copied, so paste can be offered. */
@@ -884,7 +888,7 @@ class EditorViewModel : ViewModel() {
     fun setMode(mode: EditMode) {
         val from = _state.value.selection.firstOrNull()
         val status = if (mode == EditMode.ADD) "Add mode" else "Edit mode"
-        update { it.copy(mode = mode, selection = emptySet(), status = status) }
+        update { it.copy(mode = mode, selection = emptySet(), status = status, slurFrom = null) }
         if (mode != EditMode.ADD) return
         val length = lengthName(_state.value.inputDuration)
         moveCursor { s ->
@@ -1015,12 +1019,42 @@ class EditorViewModel : ViewModel() {
         val placing = Placing(::ghostAt, ::placeAt)
     }
 
+    /** Slurring the notes entered in Add mode, with `S`. */
+    val slurring = Slurring()
+
+    inner class Slurring {
+        /**
+         * Starts a slur at the note just entered, which the notes entered next join, or ends the slur being entered.
+         * Made in turn with the edits, so it starts on the note typed just before it.
+         */
+        fun toggle() = moveCursor { s ->
+            val note = Edits.selectedEvent(s.score, s.selection) as? NoteEvent
+            when {
+                _state.value.slurFrom != null -> {
+                    _state.update { it.copy(slurFrom = null) }
+                    "Slur ended"
+                }
+
+                note == null -> "Enter a note first. S then slurs the notes entered after it to it."
+
+                else -> {
+                    _state.update { it.copy(slurFrom = note.id) }
+                    val name = s.describer.describe(s.selection.first()).substringBefore(",")
+                    "Slur started on $name. The notes entered next are slurred; S again ends it."
+                }
+            }
+        }
+    }
+
     /** Entering music in Add mode, at the input cursor. */
     val entering = Entering()
 
     inner class Entering {
-        /** Enters a note at the cursor: [step] in the octave nearest the note before, or at the cursor's pitch. */
-        fun note(step: Step? = null) = enter { c, d -> Entry.note(c, d, step) }
+        /**
+         * Enters a note at the cursor: [step] in the octave nearest the note before, or at the cursor's pitch. A slur
+         * being entered ends on it. Both are read in turn with the edits before it, so fast typing comes out right.
+         */
+        fun note(step: Step? = null) = enter { c, d -> Entry.note(c, d, step, _state.value.slurFrom) }
 
         fun rest() = enter { c, d -> Entry.rest(c, d) }
 
@@ -1069,6 +1103,7 @@ class EditorViewModel : ViewModel() {
             ScoreAction("Place rest here", ::rest),
             ScoreAction("Add this pitch to the chord before") { chord() },
             ScoreAction("Enter a triplet here") { tuplet(TRIPLET) },
+            ScoreAction("Start or end a slur") { slurring.toggle() },
             ScoreAction("Longer notes", ::longer),
             ScoreAction("Shorter notes", ::shorter),
         )

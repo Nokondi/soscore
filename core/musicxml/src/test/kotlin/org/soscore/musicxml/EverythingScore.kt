@@ -29,8 +29,8 @@ import org.soscore.model.Tuplet
 /**
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
- * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, and all the metadata. Used by the
- * writer tests and the sample export.
+ * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, and all the metadata. Used by
+ * the writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -78,7 +78,9 @@ internal class EverythingScore {
             listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4, Pitch.FLAT)), Note(Pitch(Step.G, 4))),
             Duration.HALF,
         )
-        val top = listOf(note(Step.C, 5, Duration(NoteValue.QUARTER, 1)), note(Step.D, 5, Duration.EIGHTH), chord)
+        // A slur from the dotted quarter over the eighth to the chord.
+        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id)
+        val top = listOf(start, note(Step.D, 5, Duration.EIGHTH), chord)
         return Measure(
             id(),
             listOf(StaffMeasure(top), StaffMeasure(listOf(measureRest()))),

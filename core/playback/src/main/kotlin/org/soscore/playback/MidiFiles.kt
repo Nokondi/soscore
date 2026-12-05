@@ -107,7 +107,8 @@ object MidiFiles {
         events += TimedEvent(0, 1, byteArrayOf((PROGRAM or channel).toByte(), GeneralMidi.programFor(part).toByte()))
         for (note in timeline.notes) {
             if (note.part != p) continue
-            val sounding = note.length - minOf(note.length / SHORTER_BY, MOST_SHORTER)
+            // A note sounds a little short, so the next is heard apart from it; under a slur, its whole length.
+            val sounding = if (note.legato) note.length else note.length - minOf(note.length / SHORTER_BY, MOST_SHORTER)
             val velocity = note.velocity.coerceIn(1, MAX_DATA)
             // Notes ending sort before notes starting at the same moment, so a repeated note sounds again.
             val key = keyOf(note.pitch).toByte()

@@ -60,6 +60,7 @@ import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.editing.SelectionSummary
+import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.TupletNames
 import org.soscore.model.NoteValue
@@ -87,6 +88,8 @@ internal class PaletteState(
     val playing: Boolean = false,
     /** The tuplet the selection is in, by name ("triplet"), in Edit mode; null if it's in none. */
     val tuplet: String? = null,
+    /** Whether the selected note starts a slur (Edit mode), or a slur is being entered (Add mode). */
+    val slurred: Boolean = false,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -101,6 +104,7 @@ internal class PaletteState(
                 canPlace = true,
                 panel = state.signPanel,
                 playing = state.playing,
+                slurred = state.slurFrom != null,
             )
         } else {
             PaletteState(
@@ -115,6 +119,7 @@ internal class PaletteState(
                 panel = state.signPanel,
                 playing = state.playing,
                 tuplet = selected?.duration?.tuplet?.let(TupletNames::of),
+                slurred = selected != null && !selected.rest && SlurEdits.startsSlur(state.score, state.selection),
             )
         }
     }
@@ -136,6 +141,8 @@ internal class PaletteActions(
     val play: () -> Unit = {},
     /** Makes a triplet, or removes the tuplet the selection is in. */
     val tuplet: () -> Unit = {},
+    /** Adds or removes a slur from the selected note; in Add mode, starts or ends the slur being entered. */
+    val slur: () -> Unit = {},
 )
 
 /**
@@ -163,6 +170,8 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Action("Flat", state.noteSelected, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
                 Action("Natural", state.noteSelected, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
                 Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
+                val canSlur = state.noteSelected || (state.adding && state.slurred)
+                Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }
             }
             Divider(across)
             Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
@@ -318,6 +327,30 @@ private fun TieIcon() {
     }
 }
 
+/** A slur over two notes a step or two apart, longer and higher than the tie's. */
+@Composable
+private fun SlurIcon() {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(ICON)) {
+        val left = size.width * TIE_SIDE
+        val right = size.width * (1 - TIE_SIDE)
+        val path = Path().apply {
+            moveTo(left, size.height * SLUR_LEFT_END)
+            quadraticTo(size.width / 2, -size.height * SLUR_TOP, right, size.height * SLUR_RIGHT_END)
+        }
+        drawPath(path, color, style = Stroke(width = TIE_WIDTH.toPx()))
+        drawCircle(color, TIE_WIDTH.toPx(), Offset(left, size.height * SLUR_LEFT_HEAD))
+        drawCircle(color, TIE_WIDTH.toPx(), Offset(right, size.height * SLUR_RIGHT_HEAD))
+    }
+}
+
+/** The slur icon's shape, as fractions of its size: its ends, how far above the top its curve's pull is, its heads. */
+private const val SLUR_LEFT_END = 0.7f
+private const val SLUR_RIGHT_END = 0.45f
+private const val SLUR_TOP = 0.15f
+private const val SLUR_LEFT_HEAD = 0.9f
+private const val SLUR_RIGHT_HEAD = 0.65f
+
 private val SIZE: Dp = 52.dp
 
 // A few dp spare, so rounding to pixels never pushes the second button onto a row of its own.
@@ -376,6 +409,15 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         choose = viewModel.signs::choose,
         setMode = viewModel::setMode,
         play = viewModel.playback::toggle,
+        slur = {
+            if (adding()) {
+                viewModel.slurring.toggle()
+            } else {
+                viewModel.editing.chosen { score, selection ->
+                    if (SlurEdits.startsSlur(score, selection)) SlurEdits.remove else SlurEdits.add
+                }
+            }
+        },
         tuplet = {
             if (adding()) {
                 viewModel.entering.tuplet(TRIPLET)

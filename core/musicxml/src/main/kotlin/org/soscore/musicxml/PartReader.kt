@@ -53,6 +53,9 @@ internal class PartReader(
 
     val measures = mutableListOf<Measure>()
 
+    /** The part's slurs, paired as its notes are read. */
+    val slurs = SlurReading(this)
+
     /** True while reading the first measure, where the number of staves can be set. */
     val isFirstMeasure: Boolean get() = measures.isEmpty()
 
@@ -113,7 +116,8 @@ internal class PartReader(
     }
 
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
-    fun build(): Part = StemReading.kept(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))
+    fun build(): Part =
+        StemReading.kept(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram)))
 
     companion object {
         /**

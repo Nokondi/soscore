@@ -108,6 +108,39 @@ class EditorFlowTest {
     }
 
     @Test
+    fun `in Add mode S starts a slur the notes entered next join, and S again ends it`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        // Typed straight on, as fast as the keys go: each is made in turn.
+        for (key in listOf(Key.C, Key.S, Key.D, Key.E)) keys { pressKey(key) }
+        status("Entered, slurred. E 5, quarter note, slur ends")
+        keys { pressKey(Key.S) }
+        status("Slur ended")
+        keys { pressKey(Key.F) }
+        status("Entered. F 5")
+        val notes = firstEvents.map { it as NoteEvent }
+        assertEquals(notes[2].id, notes[0].slurTo)
+        assertEquals(listOf(null, null, null), notes.drop(1).map { it.slurTo })
+    }
+
+    @Test
+    fun `in Edit mode S slurs a note to the next and extends it, Shift S shortens it, and the palette removes it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { pressKey(Key.S) }
+        status("Slurred to D 5")
+        keys { pressKey(Key.S) }
+        status("Slur extended to E 5")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.S) } }
+        status("Slur shortened to D 5")
+        val first = firstEvents.first() as NoteEvent
+        assertEquals(firstEvents[1].id, first.slurTo)
+        compose.onNodeWithContentDescription("Slur").performClick()
+        status("Removed the slur")
+        assertEquals(null, (firstEvents.first() as NoteEvent).slurTo)
+    }
+
+    @Test
     fun `the input cursor offers assistive technology a triplet, as Control 3 does`() {
         compose.onNodeWithText("Add").performClick()
         status("Add mode")

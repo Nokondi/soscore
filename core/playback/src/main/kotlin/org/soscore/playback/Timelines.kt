@@ -2,11 +2,13 @@ package org.soscore.playback
 
 import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
+import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 
 /**
@@ -118,7 +120,7 @@ object Timelines {
     private fun notes(p: Int, part: Part, played: List<PlayedMeasure>, dynamics: Dynamics): List<TimedNote> {
         val out = mutableListOf<TimedNote>()
         for (staff in 0 until part.staves) {
-            val line = StaffNotes(p, staff, dynamics, out)
+            val line = StaffNotes(p, staff, dynamics, out, slurred(part, staff))
             for (measure in played) {
                 var at = measure.start
                 for (event in part.measures.getOrNull(measure.index)?.staves?.getOrNull(staff)?.events.orEmpty()) {
@@ -128,14 +130,29 @@ object Timelines {
         }
         return out
     }
+
+    /** The notes and chords under a slur on staff [staff] of [part]: from each slur's first up to its last. */
+    private fun slurred(part: Part, staff: Int): Set<ElementId> {
+        val events = part.measures.flatMap { it.staves[staff].events }
+        val slurs = Slurs.of(events)
+        if (slurs.isEmpty()) return emptySet()
+        val index = events.withIndex().associate { (i, e) -> e.id to i }
+        return slurs.flatMapTo(HashSet()) { s ->
+            events.subList(index.getValue(s.from), index.getValue(s.to)).map { it.id }
+        }
+    }
 }
 
-/** The notes of staff [staff] of part [part], played event by event into [out], ties joined. */
+/**
+ * The notes of staff [staff] of part [part], played event by event into [out], ties joined; those in [slurred]
+ * legato.
+ */
 private class StaffNotes(
     private val part: Int,
     private val staff: Int,
     private val dynamics: Dynamics,
     private val out: MutableList<TimedNote>,
+    private val slurred: Set<ElementId>,
 ) {
     /** Notes tied on into what comes next: by pitch, their place in [out]. */
     private val tied = mutableMapOf<Int, Int>()
@@ -151,16 +168,17 @@ private class StaffNotes(
         }
         val length = event.duration.ticks
         val sounding = (event as? NoteEvent)?.notes.orEmpty()
+        val legato = event.id in slurred
         // A tie to a pitch that doesn't come next is let go.
         tied.keys.retainAll(sounding.map { it.pitch.midi }.toSet())
         for (note in sounding) {
             val pitch = note.pitch.midi
             val held = tied[pitch]?.takeIf { out[it].start + out[it].length == at }
             val index = if (held != null) {
-                out[held] = out[held].copy(length = out[held].length + length)
+                out[held] = out[held].copy(length = out[held].length + length, legato = legato)
                 held
             } else {
-                out += TimedNote(part, staff, pitch, at, length, dynamics.at(at))
+                out += TimedNote(part, staff, pitch, at, length, dynamics.at(at), legato)
                 out.lastIndex
             }
             if (note.tiedToNext) tied[pitch] = index else tied.remove(pitch)

@@ -87,6 +87,16 @@ class TimelineTest {
     }
 
     @Test
+    fun `notes under a slur are played legato, up to the note it ends on`() {
+        val f = note(Step.F)
+        val e = note(Step.E)
+        val d = note(Step.D)
+        val c = note(Step.C).copy(slurTo = e.id)
+        val t = Timelines.of(score(measure(c, d, e, f)))
+        assertEquals(listOf(true, true, false, false), t.notes.map { it.legato })
+    }
+
+    @Test
     fun `a chord's notes start together`() {
         val t = Timelines.of(score(measure(chord(Step.C, Step.E, Step.G, d = Duration.WHOLE))))
         assertEquals(listOf(60, 64, 67), t.notes.map { it.pitch })

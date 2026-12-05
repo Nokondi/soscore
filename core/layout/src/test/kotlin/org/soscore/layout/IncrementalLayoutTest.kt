@@ -152,6 +152,33 @@ class IncrementalLayoutTest {
     }
 
     @Test
+    fun `a slur across lines is redrawn on every line it reaches, wherever it changes`() {
+        val layouter = ScoreLayouter()
+        var score = LongScore.create(measures = 60, seed = 5)
+        check(layouter, score, "the first layout")
+        val systems = layouter.layout(score).pages.first().systems
+        val ids = score.parts[0].measures.map { it.id }
+        val from = ids.indexOf(systems[0].measures.first().measureId)
+        val to = ids.indexOf(systems[2].measures.first().measureId)
+        val end = firstNote(score.parts[0].measures[to]).second
+        score = edit(score, 0, from) { m -> withNote(m) { it.copy(slurTo = end.id) } }
+        check(layouter, score, "a slur from the first line to the third")
+        // Its end moves up an octave, on the third line only: the lines it runs through keep it, the first redraws.
+        score = edit(score, 0, to) { m ->
+            withNote(m) { n ->
+                n.copy(notes = n.notes.map { it.copy(pitch = Pitch(it.pitch.step, it.pitch.octave + 1)) })
+            }
+        }
+        check(layouter, score, "moving a slur's end on another line")
+        // Its end made a rest: the slur goes from every line.
+        score = edit(score, 0, to) { m ->
+            val (i, note) = firstNote(m)
+            m.withEvents(m.staves[0].events.toMutableList().also { it[i] = RestEvent(note.id, note.duration) })
+        }
+        check(layouter, score, "removing a slur's end")
+    }
+
+    @Test
     fun `a change at the start of a line redraws the end of the line before`() {
         val layouter = ScoreLayouter()
         var score = LongScore.create(measures = 60, seed = 3)

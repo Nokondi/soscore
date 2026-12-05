@@ -74,6 +74,11 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 lineEnd =
                     right - 1f,
             )
+            d.slurs(
+                plan.slurs(s, sys.measureIndices),
+                lineStart = measures.first().contentLeft - SLUR_INSET,
+                lineEnd = right - SLUR_INSET,
+            )
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
             d
@@ -259,6 +264,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
     }
 
     private companion object {
+        /** How far inside the line's music a slur continued from or to another line starts or ends. */
+        const val SLUR_INSET = 0.5f
+
         /** The narrowest a staff label's tap target is, where a line has no part names. */
         const val MIN_LABEL_WIDTH = 3f
 

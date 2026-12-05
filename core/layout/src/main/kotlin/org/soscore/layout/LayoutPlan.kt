@@ -42,6 +42,9 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
         )
     }
 
+    /** Each staff's slurs, as they're drawn: worked out once, as they can run across many measures. */
+    val slurSpans: List<List<SlurSpan>> by lazy { staves.indices.map { slurSpans(this, it) } }
+
     /** The clef, key and time on staff [staff] at measure [measure], or null if its part has no such measure. */
     fun ctx(staff: Int, measure: Int): Context? = contexts[staff].getOrNull(measure)
 

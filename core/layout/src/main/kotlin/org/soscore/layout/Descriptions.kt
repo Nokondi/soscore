@@ -9,6 +9,8 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
+import org.soscore.model.Endings
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -181,6 +183,20 @@ object TupletNames {
     )
 }
 
+/** Endings by name: "first ending", "first and second ending", "ending 7". */
+object EndingNames {
+    fun of(ending: Ending): String {
+        val words = ending.numbers.map {
+            ORDINALS.getOrNull(it - 1)
+                ?: return "ending ${ending.numbers.joinToString(", ")}"
+        }
+        val joined = if (words.size == 1) words[0] else words.dropLast(1).joinToString(", ") + " and " + words.last()
+        return "$joined ending"
+    }
+
+    private val ORDINALS = listOf("first", "second", "third", "fourth", "fifth", "sixth")
+}
+
 /** Hairpins by name: "crescendo hairpin", "diminuendo hairpin". */
 object HairpinNames {
     fun of(crescendo: Boolean): String = if (crescendo) "crescendo hairpin" else "diminuendo hairpin"
@@ -317,6 +333,7 @@ class ScoreDescriber(score: Score) {
         is ElementRef.TextRef -> text(ref)
         is ElementRef.BarlineRef -> barline(ref)
         is ElementRef.DirectionRef -> direction(ref)
+        is ElementRef.EndingRef -> measures[ref.measureId]?.let { endingWords(it.part, it.index) }.orEmpty()
         is ElementRef.RangeRef -> range(ref)
     }
 
@@ -459,6 +476,21 @@ class ScoreDescriber(score: Score) {
         }
         return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}${end.orEmpty()}"
     }
+}
+
+/**
+ * The ending starting at measure [index] of [part]: "first ending, measures 3 to 4", "first and second ending,
+ * measure 5".
+ */
+private fun endingWords(part: Part, index: Int): String {
+    val bracket = Endings.of(part.measures).firstOrNull { it.first == index } ?: return ""
+    val first = Descriptions.measureNumber(part, bracket.first)
+    val span = if (bracket.last == bracket.first) {
+        "measure $first"
+    } else {
+        "measures $first to ${Descriptions.measureNumber(part, bracket.last)}"
+    }
+    return "${EndingNames.of(bracket.ending)}, $span"
 }
 
 /** Where a hairpin ends, at [end] in measure number [number]: "beat 3, measure 5", or "the end of measure 5". */

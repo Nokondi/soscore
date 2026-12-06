@@ -3,6 +3,8 @@ package org.soscore.layout
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
+import org.soscore.model.EndingBracket
+import org.soscore.model.Endings
 import org.soscore.model.Measure
 import org.soscore.model.MeasureTimes
 import org.soscore.model.NoteEvent
@@ -45,6 +47,9 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
 
     /** Where each measure starts in the score's time, and last, where it ends ([MeasureTimes]). */
     val starts: List<Int> by lazy { MeasureTimes.starts(score) }
+
+    /** The first part's ending brackets, drawn over each line's top staff. */
+    val endingBrackets: List<EndingBracket> by lazy { Endings.of(parts.firstOrNull()?.measures.orEmpty()) }
 
     /** Each staff's hairpins, with where they start and end. */
     val hairpinSpans: List<List<HairpinSpan>> by lazy { staves.indices.map { hairpinSpans(this, it) } }

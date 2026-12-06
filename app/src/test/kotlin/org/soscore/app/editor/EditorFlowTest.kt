@@ -226,6 +226,20 @@ class EditorFlowTest {
     }
 
     @Test
+    fun `a first ending is added from the barlines panel, read as a symbol, and deleted`() {
+        enterFourNotes()
+        selectFirstNote()
+        compose.onNodeWithContentDescription("Barlines and endings…").performClick()
+        compose.onNodeWithContentDescription("First ending").performClick()
+        status("Added a first ending, with an end repeat. first ending, measure 1")
+        val measure = viewModel.state.value.score.parts[0].measures[0]
+        assertEquals(listOf(1), measure.ending?.numbers)
+        keys { pressKey(Key.Delete) }
+        status("Removed the first ending")
+        assertEquals(null, viewModel.state.value.score.parts[0].measures[0].ending)
+    }
+
+    @Test
     fun `the input cursor offers assistive technology a triplet, as Control 3 does`() {
         compose.onNodeWithText("Add").performClick()
         status("Add mode")

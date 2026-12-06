@@ -8,6 +8,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -92,6 +93,7 @@ internal class EverythingScore {
             time = TimeSignature.COMMON,
             startRepeat = true,
             endBarline = Barline.REPEAT_END,
+            ending = Ending(listOf(1, 2)),
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),

@@ -120,6 +120,8 @@ data class Measure(
     val endBarline: Barline = Barline.REGULAR,
     /** Dynamics, text and tempo marks, in time order. */
     val directions: List<Direction> = emptyList(),
+    /** The first, second or later ending this measure is in, or null; see [Endings]. */
+    val ending: Ending? = null,
 ) {
     init {
         require(staves.isNotEmpty()) { "a measure needs at least one staff" }
@@ -146,6 +148,19 @@ data class Measure(
             key: KeySignature? = null,
             time: TimeSignature? = null,
         ): Measure = Measure(id, listOf(StaffMeasure(events, clef)), key, time)
+    }
+}
+
+/**
+ * A first, second or later ending: measures played only the times through a repeat that [numbers] says (1 the first
+ * time). Measures in a row with the same ending make one bracket ([Endings]).
+ */
+data class Ending(val numbers: List<Int>) {
+    init {
+        require(numbers.isNotEmpty()) { "an ending needs a number" }
+        require(numbers.all { it >= 1 } && numbers == numbers.distinct().sorted()) {
+            "an ending's numbers count up from 1, in order, was $numbers"
+        }
     }
 }
 

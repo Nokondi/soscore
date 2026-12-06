@@ -107,7 +107,11 @@ internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }
     val slurs = staves.indices.map { s -> slurs(s, range).map { it.key } }
     val hairpins = staves.indices.map { s -> hairpins(s, range).map { it.key } }
-    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs, hairpins)
+    // An ending running on from the line before, or into the next, is drawn open at that end.
+    val endings = parts.firstOrNull()?.measures?.let {
+        listOf(it.getOrNull(range.first - 1)?.ending, it.getOrNull(range.last + 1)?.ending)
+    }
+    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs, hairpins, endings)
 }
 
 /** The lines of music the last layout drew, reused for lines that would be drawn the same. */

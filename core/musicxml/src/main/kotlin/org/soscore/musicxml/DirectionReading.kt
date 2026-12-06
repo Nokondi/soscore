@@ -5,6 +5,7 @@ import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
+import org.soscore.model.Ending
 import org.soscore.model.Placement
 
 /** Reads `<direction>`: dynamics, hairpins, text and tempo marks. */
@@ -108,7 +109,7 @@ internal object BarlineReading {
 
     fun read(m: MeasureReader, b: XmlNode) {
         val part = m.part
-        if (b.has("ending")) part.warn("Repeat endings (first and second time bars) were left out")
+        b.child("ending")?.let { ending(m, it, left = b.attr("location") == "left") }
         if (b.has("fermata") || b.has("segno") || b.has("coda")) part.warn("Other barline markings were left out")
         val style = b.childText("bar-style")
         val repeat = b.child("repeat")?.attr("direction")
@@ -120,10 +121,33 @@ internal object BarlineReading {
         when (b.attr("location") ?: "right") {
             "left" -> readLeft(m, style, repeat)
 
-            "right" -> m.endBarline = right(m, style, repeat)
+            // A barline holding only an ending (or a fermata) leaves the barline as another set it.
+            "right" -> if (style != null || repeat != null) m.endBarline = right(m, style, repeat)
 
             // A barline partway through a measure.
             else -> part.warn(STYLE_WARNING)
+        }
+    }
+
+    /**
+     * An `<ending>`: its start, from this measure on, with its numbers ("1", "1, 2"), or its stop or discontinue, at
+     * this measure's end (or, on its [left] barline, before it). An ending with numbers SOScore can't read is left
+     * out with a warning.
+     */
+    private fun ending(m: MeasureReader, e: XmlNode, left: Boolean) {
+        when (e.attr("type")) {
+            "start" -> {
+                val numbers = e.attr("number").orEmpty().split(Regex("[^0-9]+")).mapNotNull { it.toIntOrNull() }
+                    .filter { it >= 1 }.distinct().sorted()
+                m.part.ending = if (numbers.isEmpty()) {
+                    m.part.warn("Endings without numbers were left out")
+                    null
+                } else {
+                    Ending(numbers)
+                }
+            }
+
+            "stop", "discontinue" -> if (left) m.part.ending = null else m.endingStops = true
         }
     }
 

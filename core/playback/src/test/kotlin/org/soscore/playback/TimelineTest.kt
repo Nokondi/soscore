@@ -11,6 +11,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.LongScore
 import org.soscore.model.Measure
@@ -129,6 +130,31 @@ class TimelineTest {
         val rest = RestEvent(id(), Duration.WHOLE, fullMeasure = true, articulations = setOf(Articulation.FERMATA))
         val measureRest = Timelines.of(score(measure(rest), measure(note(Step.C, d = Duration.WHOLE))))
         assertEquals(4_000, measureRest.millisAt(4 * q), "a whole measure's rest held")
+    }
+
+    @Test
+    fun `first and second endings are each played the time through they're for`() {
+        fun m(ending: List<Int>? = null) =
+            measure(note(Step.C, d = Duration.WHOLE)).copy(ending = ending?.let(::Ending))
+        // |: 0 [1. 1 :| [2. 2 | 3: 0 1 0 2 3.
+        val two =
+            score(m().copy(startRepeat = true), m(listOf(1)).copy(endBarline = Barline.REPEAT_END), m(listOf(2)), m())
+        assertEquals(listOf(0, 1, 0, 2, 3), Timelines.order(two))
+        // |: 0 [1, 2. 1 :| [3. 2: three times through, the first ending twice.
+        val three = score(m(), m(listOf(1, 2)).copy(endBarline = Barline.REPEAT_END), m(listOf(3)))
+        assertEquals(listOf(0, 1, 0, 1, 0, 2), Timelines.order(three))
+        // |: 0 [1. 1 :| [2. 2 :| [3. 3.
+        val each = score(
+            m(),
+            m(listOf(1)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(2)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(3)),
+        )
+        assertEquals(listOf(0, 1, 0, 2, 0, 3), Timelines.order(each))
+        // Played alone, a second ending is played as the second time through.
+        assertEquals(listOf(2, 3), Timelines.order(two, 2..3))
+        val t = Timelines.of(two)
+        assertEquals(listOf(0, 1, 0, 2, 3), t.measures.map { it.index })
     }
 
     @Test

@@ -11,6 +11,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -319,6 +320,23 @@ class MusicXmlReaderTest {
             listOf("Tuplets SOScore can't show yet, such as septuplets, were replaced by rests: Piano, measure 1."),
             result.warnings.map { it.message },
         )
+    }
+
+    @Test
+    fun `endings are read from where they start to where they stop, with their numbers`() {
+        fun barline(location: String, inner: String) = """<barline location="$location">$inner</barline>"""
+        val m1 = attributes() + note("C", 5, "whole", 4)
+        val m2 = barline("left", """<ending number="1, 2" type="start"/>""") + note("D", 5, "whole", 4) +
+            barline("right", """<bar-style>light-heavy</bar-style><repeat direction="backward"/>""") +
+            barline("right", """<ending number="1, 2" type="stop"/>""")
+        val m3 = barline("left", """<ending number="3" type="start"/>""") + note("E", 5, "whole", 4) +
+            barline("right", """<ending number="3" type="discontinue"/>""")
+        val m4 = note("F", 5, "whole", 4)
+        val result = read(doc(m1, m2, m3, m4))
+        assertEquals(emptyList(), result.warnings)
+        val measures = result.score.parts[0].measures
+        assertEquals(listOf(null, Ending(listOf(1, 2)), Ending(listOf(3)), null), measures.map { it.ending })
+        assertEquals(Barline.REPEAT_END, measures[1].endBarline, "a barline with only an ending keeps the repeat")
     }
 
     private fun wedge(type: String, number: Int = 1) =

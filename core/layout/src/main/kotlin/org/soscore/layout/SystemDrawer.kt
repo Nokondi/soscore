@@ -77,6 +77,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             )
             val hairpins = plan.hairpins(s, sys.measureIndices)
             if (hairpins.isNotEmpty()) inReadingOrder(d, s, d.hairpins(plan, s, hairpins, measures, space))
+            if (s == 0) d.endings(plan, measures, options.pageWidth)
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
             d
@@ -147,6 +148,11 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         if (measure.startRepeat && g.startRepeatX != null) {
             val ref = ElementRef.BarlineRef(measure.id, start = true, staffInPart)
             d.hits += HitTarget(ref, staffBox(d, g.startRepeatX, g.startRepeatX + Barlines.startRepeatWidth))
+        }
+        // An ending starting here is read next, before the notes; it's put in place once it's drawn ([endings]).
+        if (s == 0 && plan.endingBrackets.any { it.first == g.index }) {
+            val ref = ElementRef.EndingRef(plan.parts.first().measures[g.index].id)
+            d.hits += HitTarget(ref, staffBox(d, g.left, g.right))
         }
         val columnHits = events(d, s, g)
         space.catchUp(d.items)

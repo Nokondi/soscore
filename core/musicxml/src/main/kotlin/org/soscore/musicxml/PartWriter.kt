@@ -5,6 +5,8 @@ import org.soscore.model.Clef
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
+import org.soscore.model.EndingBracket
+import org.soscore.model.Endings
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -142,10 +144,13 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         val hasPickup = part.measures.first().pickup
         val number = if (hasPickup) index else index + 1
         tag("measure", "number" to "$number", "implicit" to if (m.pickup) "yes" else null) {
-            if (m.startRepeat) {
+            val bracket = brackets.firstOrNull { index in it.first..it.last }
+            val starts = bracket?.first == index
+            if (m.startRepeat || starts) {
                 tag("barline", "location" to "left") {
-                    text("bar-style", "heavy-light")
-                    tag("repeat", "direction" to "forward")
+                    if (m.startRepeat) text("bar-style", "heavy-light")
+                    if (bracket != null && starts) tag("ending", "number" to numbers(bracket), "type" to "start")
+                    if (m.startRepeat) tag("repeat", "direction" to "forward")
                 }
             }
             attributes(index == 0, m)
@@ -154,7 +159,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
                 if (s > 0) tag("backup") { text("duration", units(previousLength)) }
                 previousLength = StaffWriting.write(this, this@PartWriter, index, m, s, staff.events)
             }
-            rightBarline(m.endBarline)
+            rightBarline(m.endBarline, bracket?.takeIf { it.last == index })
         }
     }
 
@@ -189,13 +194,26 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         }
     }
 
-    private fun Xml.rightBarline(barline: Barline) {
-        if (barline == Barline.REGULAR) return
+    /** The barline ending a measure, with the ending [stopping] there, if one is: stopped with a hook, or not. */
+    private fun Xml.rightBarline(barline: Barline, stopping: EndingBracket?) {
+        if (barline == Barline.REGULAR && stopping == null) return
         tag("barline", "location" to "right") {
-            text("bar-style", if (barline == Barline.DOUBLE) "light-light" else "light-heavy")
+            if (barline != Barline.REGULAR) {
+                text("bar-style", if (barline == Barline.DOUBLE) "light-light" else "light-heavy")
+            }
+            stopping?.let {
+                val type = if (Endings.closed(part.measures, it)) "stop" else "discontinue"
+                tag("ending", "number" to numbers(it), "type" to type)
+            }
             if (barline == Barline.REPEAT_END) tag("repeat", "direction" to "backward")
         }
     }
+
+    /** The part's ending brackets. */
+    private val brackets = Endings.of(part.measures)
+
+    /** An ending's numbers as MusicXML writes them: "1", "1, 2". */
+    private fun numbers(bracket: EndingBracket) = bracket.ending.numbers.joinToString(", ")
 
     /** The largest number of ticks that divides every length, staff length and direction offset in the part. */
     private fun commonUnit(): Int {

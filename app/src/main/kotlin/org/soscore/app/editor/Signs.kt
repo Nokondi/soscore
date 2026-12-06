@@ -3,19 +3,23 @@ package org.soscore.app.editor
 import androidx.compose.ui.input.key.Key
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
+import org.soscore.editing.EndingEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
 import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
+import org.soscore.layout.EndingNames
 import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
+import org.soscore.layout.endingLabel
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
+import org.soscore.model.Ending
 import org.soscore.model.KeySignature
 import org.soscore.model.TimeSignature
 
@@ -29,7 +33,7 @@ enum class SignKind(val label: String, val glyph: String, val key: Key, val text
     CLEF("Clef", "", Key.C),
     KEY("Key signature", "", Key.K),
     TIME("Time signature", "", Key.T),
-    BARLINE("Barline", "", Key.B),
+    BARLINE("Barlines and endings", "", Key.B),
     DYNAMICS("Dynamics", "", Key.D),
     TEXT("Text", "abc", Key.X, text = true),
     TEMPO("Tempo", "", Key.M),
@@ -106,7 +110,13 @@ object Signs {
         SignChoice("Start repeat") { at -> MarkEdits.startRepeat(at) },
         SignChoice("End repeat") { at -> MarkEdits.barline(Barline.REPEAT_END, at) },
         SignChoice("Plain barline") { at -> MarkEdits.barline(Barline.REGULAR, at) },
-    )
+    ) + ENDINGS.map { numbers ->
+        val name = EndingNames.of(Ending(numbers)).replaceFirstChar { it.uppercase() }
+        SignChoice("$name (${endingLabel(Ending(numbers))})", name) { at -> EndingEdits.ending(numbers, at) }
+    }
+
+    /** The endings the barline panel offers: first, second, third, and first and second together. */
+    private val ENDINGS = listOf(listOf(1), listOf(2), listOf(3), listOf(1, 2))
 
     /** Each articulation's sign, in Bravura: above a note. */
     val ARTICULATION_GLYPHS = mapOf(

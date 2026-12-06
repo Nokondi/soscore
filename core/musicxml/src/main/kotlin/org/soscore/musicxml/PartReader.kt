@@ -4,6 +4,7 @@ import kotlin.math.roundToInt
 import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.Part
@@ -55,6 +56,9 @@ internal class PartReader(
 
     /** The part's slurs, paired as its notes are read. */
     val slurs = SlurReading(this)
+
+    /** The ending the measure being read is in, from the measure it starts on until one it stops on. */
+    var ending: Ending? = null
 
     /** The part's hairpins, paired as its directions are read. */
     val hairpins = HairpinReading(this)

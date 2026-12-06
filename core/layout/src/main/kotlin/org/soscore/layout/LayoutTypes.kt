@@ -72,6 +72,9 @@ sealed interface ElementRef {
     /** A dynamic, text or tempo mark. */
     data class DirectionRef(val directionId: ElementId) : ElementRef
 
+    /** A first, second or later ending's bracket, by the first part's measure it starts on. */
+    data class EndingRef(val measureId: ElementId) : ElementRef
+
     /**
      * A range of whole measures on a run of staves: from measure [anchorMeasureId] to [focusMeasureId] (the first
      * part's IDs, which every part's measures line up with), and from staff [anchorStaff] to [focusStaff], counted

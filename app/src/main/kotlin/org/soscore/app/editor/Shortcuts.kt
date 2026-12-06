@@ -39,7 +39,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Shift+C", "Control Shift C", "Add a clef"),
             Shortcut("Ctrl+Shift+K", "Control Shift K", "Add a key signature"),
             Shortcut("Ctrl+Shift+T", "Control Shift T", "Add a time signature"),
-            Shortcut("Ctrl+Shift+B", "Control Shift B", "Add a barline or repeat"),
+            Shortcut("Ctrl+Shift+B", "Control Shift B", "Add a barline, repeat, or first or second ending"),
             Shortcut("Ctrl+Shift+D", "Control Shift D", "Add a dynamic"),
             Shortcut("Ctrl+Shift+X", "Control Shift X", "Add text"),
             Shortcut("Ctrl+Shift+M", "Control Shift M", "Add a tempo mark"),

@@ -12,6 +12,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -240,6 +241,23 @@ class MusicXmlWriterTest {
         )
         assertTrue("<articulations>" !in notes[1] && "<fermata" !in notes[1], "only on the chord's first note")
         assertTrue("<notations><fermata type=\"upright\" /></notations>" in notes[2], notes[2])
+    }
+
+    @Test
+    fun `an ending is written on the barlines where it starts and stops, open where the music runs on`() {
+        fun m(ending: List<Int>?, barline: Barline = Barline.REGULAR) =
+            Measure.singleStaff(id(), listOf(note(Step.C, 5, Duration.WHOLE)))
+                .copy(ending = ending?.let(::Ending), endBarline = barline)
+        val first = m(null).copy(staves = listOf(StaffMeasure(listOf(note(Step.C, 5, Duration.WHOLE)), Clef.TREBLE)))
+        val measures = listOf(first, m(listOf(1), Barline.REPEAT_END), m(listOf(2)), m(null, Barline.FINAL))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", measures))).toMusicXml().squeezed()
+        val written = xml.split("<measure ").drop(1)
+        assertTrue("""<ending number="1" type="start" />""" in written[1], written[1])
+        assertTrue("""<ending number="1" type="stop" /><repeat direction="backward" />""" in written[1], written[1])
+        assertTrue("""<ending number="2" type="start" />""" in written[2], written[2])
+        assertTrue("""<barline location="right"><ending number="2" type="discontinue" /></barline>""" in written[2])
+        val read = readMusicXml(xml).score.parts[0].measures.map { it.ending }
+        assertEquals(listOf(null, Ending(listOf(1)), Ending(listOf(2)), null), read)
     }
 
     @Test

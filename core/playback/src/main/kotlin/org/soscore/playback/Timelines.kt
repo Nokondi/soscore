@@ -16,7 +16,8 @@ import org.soscore.model.Slurs
  * Makes a [Timeline] of a score: what it sounds like, played.
  *
  * - **Order:** the measures in turn, each end repeat going back once to the last start repeat, or, if there's none
- *   since the last repeat ended, to just after it (or the start). The first part's measures say where repeats are.
+ *   since the last repeat ended, to just after it (or the start); each time through plays only its endings
+ *   ([PlayOrder]). The first part's measures say where repeats and endings are.
  * - **Lengths:** a measure lasts its time signature, or longer if a staff holds more; a pickup, what it holds. Every
  *   part's measure starts together, as they're drawn.
  * - **Notes:** each note of each event, in time on its staff; a full-measure rest is silent for the whole measure.
@@ -74,38 +75,9 @@ object Timelines {
         return played.drop(start).takeWhile { it.index in first..last }
     }
 
-    /**
-     * The order measures are played in, by index: repeats taken once. Within [range] alone, if given: a repeat that
-     * would go back to before it isn't taken.
-     */
-    internal fun order(score: Score, range: IntRange? = null): List<Int> {
-        val measures = score.parts.firstOrNull()?.measures.orEmpty()
-        val from = range?.first ?: 0
-        val to = minOf(range?.last ?: Int.MAX_VALUE, measures.size - 1)
-        val order = mutableListOf<Int>()
-        val repeated = mutableSetOf<Int>()
-        // Where an end repeat goes back to, as it would be on reaching [from].
-        var back = 0
-        for (j in 0 until from) {
-            if (measures.getOrNull(j)?.startRepeat == true) back = j
-            if (measures.getOrNull(j)?.endBarline == Barline.REPEAT_END) back = j + 1
-        }
-        var i = from
-        while (i <= to) {
-            if (measures[i].startRepeat) back = i
-            order += i
-            if (measures[i].endBarline == Barline.REPEAT_END) {
-                if (back >= from && repeated.add(i)) {
-                    i = back
-                    continue
-                }
-                // Repeated, or going back out of the range: a later end repeat with no start repeat goes back to here.
-                back = i + 1
-            }
-            i++
-        }
-        return order
-    }
+    /** The order measures are played in, by index, repeats and endings taken: see [PlayOrder]. */
+    internal fun order(score: Score, range: IntRange? = null): List<Int> =
+        PlayOrder(score.parts.firstOrNull()?.measures.orEmpty(), range).order()
 
     /**
      * Part [p]'s notes, as [played], ties joined, each as hard as [dynamics] says at its start. Adds when each of its

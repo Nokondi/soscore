@@ -33,19 +33,22 @@ import org.soscore.model.Articulation
 /**
  * One of the palette's sign buttons: articulations, clef, key, time, barline, dynamics, text or tempo, by [kind]. It
  * pops out a panel, a standard menu, so screen readers announce it as one, the arrow keys move through it and Escape
- * closes it. Choosing an item adds that sign at the input cursor in Add mode, or at the selection in Edit mode,
- * replacing a selected one. An articulation's item is a checkbox, checked (and ticked) when the selection has it;
- * choosing it puts it on the selected notes, or the note just entered, or takes it off.
+ * closes it. Choosing an item in Add mode chooses that sign for a tap on the score, or Enter, to place, as a note
+ * length chooses notes; the button shows it's chosen. In Edit mode it adds the sign at the selection, replacing a
+ * selected one. An articulation's item is a checkbox: in Edit mode, checked (and ticked) when the selection has it,
+ * and choosing it puts it on the selected notes or takes it off; in Add mode, checked when it's the sign chosen.
  */
 @Composable
 internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteActions) {
     Box {
+        val armed = state.armed?.takeIf { it.kind == kind }
         PaletteButton(
             "${kind.label}…",
-            selected = state.panel == kind,
+            selected = state.panel == kind || armed != null,
             enabled = state.canPlace,
             modifier = Modifier.clickable(enabled = state.canPlace, role = Role.Button) { actions.openPanel(kind) },
             needs = A_PLACE,
+            chosen = armed?.name,
         ) {
             if (kind.text) Text(kind.glyph, fontStyle = FontStyle.Italic) else Glyph(kind.glyph)
         }
@@ -85,9 +88,9 @@ private fun ArticulationItem(choice: SignChoice, mark: Articulation, on: Boolean
 private const val A_PLACE = "a note, rest or sign"
 
 /**
- * The sign panels and their dialogs: which is open, and putting what's chosen in the score. The palette's choices go
- * through [place], which makes the edit at the input cursor in Add mode and at the selection in Edit mode; the
- * inspector's go through [toSelection], which always changes the selection, as the inspector shows the selection.
+ * The sign panels and their dialogs: which is open, and putting what's chosen in the score. In Add mode, the palette's
+ * choices go to [arm], for a tap or Enter to place; in Edit mode, through [place], which makes the edit at the
+ * selection. The inspector's go through [toSelection], which always changes the selection, as the inspector shows it.
  */
 class SignPlacing internal constructor(
     private val state: StateFlow<EditorUiState>,
@@ -98,9 +101,11 @@ class SignPlacing internal constructor(
     private val articulate: (Articulation) -> Unit = {},
     /** What `<` (true) or `>` (false) does. */
     private val hairpin: (Boolean) -> Unit = {},
+    /** Chooses a sign for a tap or Enter to place, in Add mode. */
+    private val arm: (Armed) -> Unit = {},
 ) {
-    /** Where the open "Other…" dialog's sign goes: where the choice that opened it would have gone. */
-    private var dialogTarget = place
+    /** Where the open "Other…" dialog's sign, and its name, go: where the choice that opened it would have gone. */
+    private var dialogTarget: (String, (InputCursor?) -> Edit) -> Unit = placing(place)
 
     /** Opens [kind]'s panel, if the sign has somewhere to go: from its palette button, or Control, Shift and a key. */
     fun open(kind: SignKind) {
@@ -113,16 +118,28 @@ class SignPlacing internal constructor(
 
     fun close() = setState { it.copy(signPanel = null) }
 
-    /** Adds [choice] from the palette, or, for "Other…", asks for the details in [kind]'s dialog. */
-    fun choose(kind: SignKind, choice: SignChoice) = choose(kind, choice, place)
+    /**
+     * Chooses [choice] from the palette: in Add mode, for a tap or Enter to place; in Edit mode, adds it at the
+     * selection. For "Other…", asks for the details in [kind]'s dialog first.
+     */
+    fun choose(kind: SignKind, choice: SignChoice) {
+        if (state.value.mode != EditMode.ADD) return choose(kind, choice, placing(place))
+        val armed = Armed.of(kind, choice)
+        if (armed != null) {
+            close()
+            arm(armed)
+        } else {
+            choose(kind, choice) { name, make -> arm(Armed.Sign(name, kind, make)) }
+        }
+    }
 
     /**
      * Changes the selected sign to [choice] from the inspector, in Add mode as in Edit mode, or, for "Other…", asks
      * for the details in [kind]'s dialog, whose sign then changes the selection too.
      */
-    fun chooseForSelection(kind: SignKind, choice: SignChoice) = choose(kind, choice, toSelection)
+    fun chooseForSelection(kind: SignKind, choice: SignChoice) = choose(kind, choice, placing(toSelection))
 
-    private fun choose(kind: SignKind, choice: SignChoice, target: ((InputCursor?) -> Edit) -> Unit) {
+    private fun choose(kind: SignKind, choice: SignChoice, target: (String, (InputCursor?) -> Edit) -> Unit) {
         choice.mark?.let { mark ->
             close()
             articulate(mark)
@@ -135,18 +152,18 @@ class SignPlacing internal constructor(
         }
         val make = choice.make
         setState { it.copy(signPanel = null, signDialog = if (make == null) kind else null) }
-        if (make == null) dialogTarget = target else target(make)
+        if (make == null) dialogTarget = target else target(choice.spoken, make)
     }
 
-    /** Adds the sign a dialog made where the choice that opened it would have gone, and closes it. */
-    fun placeFromDialog(make: (InputCursor?) -> Edit) {
+    /** Adds the sign a dialog made, called [name], where the choice that opened it would have gone, and closes it. */
+    fun placeFromDialog(name: String, make: (InputCursor?) -> Edit) {
         val target = dialogTarget
         closeDialog()
-        target(make)
+        target(name, make)
     }
 
     fun closeDialog() {
-        dialogTarget = place
+        dialogTarget = placing(place)
         setState { it.copy(signDialog = null, signDialogValues = emptyList()) }
     }
 
@@ -155,11 +172,15 @@ class SignPlacing internal constructor(
      * replaces it: from the mark's menu ("Change text…").
      */
     fun change(kind: SignKind, values: List<String>) {
-        dialogTarget = toSelection
+        dialogTarget = placing(toSelection)
         setState { it.copy(signPanel = null, signDialog = kind, signDialogValues = values) }
     }
 
     companion object {
+        /** A dialog target that makes the edit with [place], whatever the sign's called. */
+        private fun placing(place: ((InputCursor?) -> Edit) -> Unit): (String, (InputCursor?) -> Edit) -> Unit =
+            { _, make -> place(make) }
+
         /** Whether a sign has somewhere to go: the cursor in Add mode, or a selected note, rest or sign in Edit. */
         fun canPlace(state: EditorUiState): Boolean = state.mode == EditMode.ADD ||
             state.selection.any { it is ElementRef.NoteRef || it is ElementRef.EventRef || MarkEdits.isMark(it) }

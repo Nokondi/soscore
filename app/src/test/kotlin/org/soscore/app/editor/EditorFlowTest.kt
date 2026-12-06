@@ -1,8 +1,11 @@
 package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
@@ -445,6 +448,8 @@ class EditorFlowTest {
         // A forte at the cursor, on beat 3: it's selected.
         keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.D) } } }
         compose.onNodeWithContentDescription("forte").performClick()
+        status("Forte chosen")
+        keys { pressKey(Key.Enter) }
         status("Added. forte, beat 3")
         // The cursor moves back to beat 2; the forte stays selected, and the inspector shows it.
         keys { pressKey(Key.DirectionLeft) }
@@ -464,6 +469,99 @@ class EditorFlowTest {
             org.soscore.model.DirectionContent.Dynamic(org.soscore.model.DynamicMark.P),
             directions.single().content,
         )
+    }
+
+    /** Taps the first staff where a note [ticks] into the first measure at staff position [step] would go. */
+    private fun tap(ticks: Int, step: Int = 4) = compose.runOnIdle {
+        val s = viewModel.state.value
+        val point = s.layout.pointAt(s.score.parts[0].measures[0].id, 0, 0, ticks)!!
+        viewModel.touch.placeAt(point.page, point.x + HALF_NOTEHEAD, point.staff.yOf(step))
+    }
+
+    @Test
+    fun `in Add mode a dynamic chosen in the palette is placed by each tap on the staff, until a length is`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        for (key in listOf(Key.C, Key.D, Key.E, Key.F)) keys { pressKey(key) }
+        status("Entered. F 5")
+        compose.onNodeWithContentDescription("Dynamics…").performClick()
+        compose.onNodeWithContentDescription("forte").performClick()
+        status("Forte chosen. Tap the score to place it there")
+        assertEquals(emptyList(), firstDirections, "choosing it places nothing yet")
+        compose.onNodeWithContentDescription("Dynamics…")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "forte chosen"))
+        // The top bar says what a tap places now, in place of the note length.
+        compose.onNodeWithText("Forte").assertExists()
+        tap(2 * Duration.QUARTER.ticks)
+        status("Added. forte, beat 3")
+        tap(0)
+        status("Added. forte, beat 1")
+        assertEquals(listOf(0, 2 * Duration.QUARTER.ticks), firstDirections.map { it.offset }.sorted())
+        compose.onNodeWithContentDescription("Quarter note").performClick()
+        status("Quarter notes")
+        assertEquals(null, viewModel.state.value.armed)
+        // A tap above the D adds an F to it, as a chord, as taps do without a sign chosen.
+        tap(Duration.QUARTER.ticks, step = 8)
+        status("Added F 5 to the chord")
+        compose.runOnIdle {
+            assertEquals(2, (firstEvents[1] as NoteEvent).notes.size)
+            assertEquals(2, firstDirections.size)
+        }
+    }
+
+    @Test
+    fun `in Add mode a hairpin chosen in the palette starts at one tap and ends at the next`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        for (key in listOf(Key.C, Key.D, Key.E, Key.F)) keys { pressKey(key) }
+        status("Entered. F 5")
+        compose.onNodeWithContentDescription("Dynamics…").performClick()
+        compose.onNodeWithContentDescription("Diminuendo hairpin").performClick()
+        status("Diminuendo hairpin chosen")
+        tap(0)
+        status("Diminuendo hairpin started. Tap where it ends")
+        tap(3 * Duration.QUARTER.ticks)
+        status("Added diminuendo hairpin")
+        assertEquals(
+            listOf(DirectionContent.Hairpin(false, 3 * Duration.QUARTER.ticks)),
+            firstDirections.map { it.content },
+        )
+    }
+
+    @Test
+    fun `in Add mode Enter puts the staccato chosen on the note at the cursor, and Escape goes back to notes`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        keys { pressKey(Key.DirectionLeft) }
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.A) } } }
+        compose.onNodeWithContentDescription("Staccato").performClick()
+        status("Staccato chosen")
+        keys { pressKey(Key.Enter) }
+        status("Added staccato")
+        compose.runOnIdle { assertEquals(setOf(Articulation.STACCATO), firstEvents[1].articulations) }
+        keys { pressKey(Key.Escape) }
+        status("Placing notes")
+        assertEquals(null, viewModel.state.value.armed)
+    }
+
+    /** The palette's Triplet switch, not the top bar's word for what a tap places. */
+    private fun tripletSwitch() = compose.onNode(hasContentDescription("Triplet") and isToggleable())
+
+    @Test
+    fun `in Add mode the triplet button chooses a triplet, which a tap places, then goes back to notes`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        tripletSwitch().performClick()
+        status("Triplet chosen")
+        tripletSwitch().assertIsOn()
+        compose.onNode(hasText("Triplet") and !isToggleable()).assertExists()
+        tap(0)
+        status("Entered a triplet of eighths")
+        compose.runOnIdle { assertEquals(null, viewModel.state.value.armed) }
+        tripletSwitch().assertIsOff()
     }
 
     @Test
@@ -496,6 +594,8 @@ class EditorFlowTest {
         keys { pressKey(Key.DirectionLeft) }
         keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.X) } } }
         compose.onNodeWithContentDescription("dolce").performClick()
+        status("Dolce chosen")
+        keys { pressKey(Key.Enter) }
         status("Added. text, dolce")
         val field = compose.onNode(hasSetTextAction())
         field.performClick()
@@ -529,6 +629,8 @@ class EditorFlowTest {
         keys { pressKey(Key.DirectionLeft) }
         keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.M) } } }
         compose.onNodeWithContentDescription("Allegro, quarter note equals 130").performClick()
+        status("Allegro, quarter note equals 130 chosen")
+        keys { pressKey(Key.Enter) }
         status("Added. tempo, Allegro")
         // A dotted-quarter beat, as an imported mark might have.
         compose.onNodeWithContentDescription("Beat, Quarter").performClick()
@@ -551,6 +653,9 @@ class EditorFlowTest {
     }
 
     private companion object {
+        /** How far right of a note's column a tap lands on its head, as the snapping expects. */
+        const val HALF_NOTEHEAD = 0.6f
+
         const val TIMEOUT = 10_000L
         const val MAX_STEPS = 20
     }

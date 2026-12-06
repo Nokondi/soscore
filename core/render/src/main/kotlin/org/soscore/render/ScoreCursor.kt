@@ -14,7 +14,7 @@ import org.soscore.model.ElementId
  * Add mode's input cursor, as the view shows it: [offset] ticks into the measure [measureId] (the first part's
  * measure, which every part's lines up with), on staff [staff] of part [part], at staff position [step] (0 is the
  * bottom line). Assistive technology reads it as [description], offers [actions] on it, and activating it runs
- * [place], which places a note there.
+ * [place], which places a note there, or what [placing] names ("note", or a sign chosen in the palette).
  */
 class ScoreCursor(
     val measureId: ElementId,
@@ -25,6 +25,7 @@ class ScoreCursor(
     val description: String,
     val actions: List<ScoreAction>,
     val place: () -> Unit,
+    val placing: String = "note",
 ) {
     /** What moves the cursor on the page, for scrolling it into view when it moves. */
     internal val position: List<Any> get() = listOf(measureId, part, staff, offset, step)
@@ -50,8 +51,8 @@ private fun headBounds(
 
 /**
  * Draws [ghost]: a filled, see-through notehead where a note would go, with ledger lines off the staff, or a filled
- * block for a rest, each outlined so it stands out on the paper. Filled, it differs from the cursor's outline;
- * see-through, from the notes already there.
+ * block for a rest, or a bar through the staff for a sign, each outlined so it stands out on the paper. Filled, it
+ * differs from the cursor's outline; see-through, from the notes already there.
  */
 internal fun DrawScope.drawGhost(layout: ScoreLayout, state: ScoreViewState, ghost: Ghost, colors: ScoreColors) {
     val (page, box) = headBounds(layout, ghost.measureId, ghost.part, ghost.staff, ghost.offset, ghost.step) ?: return
@@ -59,6 +60,21 @@ internal fun DrawScope.drawGhost(layout: ScoreLayout, state: ScoreViewState, gho
     val s = state.scale
     val screen = state.toScreen(layout, page, box)
     val fill = colors.cursor.copy(alpha = GHOST_ALPHA)
+    if (ghost.sign) {
+        val top = state.toScreen(layout, page, Rect(0f, point.staff.top, 0f, 0f)).top - s
+        val bottom = state.toScreen(layout, page, Rect(0f, point.staff.bottom, 0f, 0f)).top + s
+        val topLeft = Offset(screen.left, top)
+        val bar = Size(screen.right - screen.left, bottom - top)
+        drawRoundRect(fill, topLeft, bar, CornerRadius(HEAD_HALF_HEIGHT * s))
+        drawRoundRect(
+            colors.cursor,
+            topLeft,
+            bar,
+            CornerRadius(HEAD_HALF_HEIGHT * s),
+            style = Stroke(OUTLINE_WIDTH * s),
+        )
+        return
+    }
     if (ghost.rest) {
         val middle = state.toScreen(layout, page, Rect(0f, point.staff.yOf(MIDDLE), 0f, 0f)).top
         val topLeft = Offset(screen.left, middle - REST_HALF * s)

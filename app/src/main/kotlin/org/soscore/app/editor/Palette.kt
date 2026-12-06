@@ -63,6 +63,7 @@ import org.soscore.editing.NoteEdits
 import org.soscore.editing.SelectionSummary
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
+import org.soscore.layout.Descriptions
 import org.soscore.layout.TupletNames
 import org.soscore.model.Articulation
 import org.soscore.model.NoteValue
@@ -92,16 +93,19 @@ internal class PaletteState(
     val tuplet: String? = null,
     /** Whether the selected note starts a slur (Edit mode), or a slur is being entered (Add mode). */
     val slurred: Boolean = false,
-    /** The articulations the selection has: in Add mode, the note just entered. */
+    /** The articulations the selection has (Edit mode), or the one chosen to place (Add mode). */
     val articulations: Set<Articulation> = emptySet(),
+    /** The sign a tap or Enter places in Add mode, chosen in a panel, instead of a note or rest. */
+    val armed: Armed? = null,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
             PaletteState(
                 adding = true,
-                value = state.inputDuration.value,
+                // With a sign chosen, no length is: choosing one goes back to notes or rests.
+                value = state.inputDuration.value.takeIf { state.armed == null },
                 dotted = state.inputDuration.dots > 0,
-                rests = state.inputRest,
+                rests = state.inputRest && state.armed == null,
                 enabled = true,
                 noteSelected = selected != null && !selected.rest,
                 tied = selected?.tied == true,
@@ -109,7 +113,8 @@ internal class PaletteState(
                 panel = state.signPanel,
                 playing = state.playing,
                 slurred = state.slurFrom != null,
-                articulations = ArticulationEdits.on(state.score, state.selection),
+                articulations = setOfNotNull((state.armed as? Armed.Mark)?.mark),
+                armed = state.armed,
             )
         } else {
             PaletteState(
@@ -168,8 +173,12 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Toggle("Dotted", state.dotted, state.enabled, actions.dot) { Glyph(DOT) }
                 val rests = if (state.adding) "Rests" else "Rest"
                 Toggle(rests, state.rests, state.enabled, actions.rests) { Glyph(REST_GLYPHS[QUARTER]) }
-                val tuplet = state.tuplet?.let { "Remove $it" } ?: "Make triplet"
-                Action(tuplet, state.enabled, actions.tuplet, needs = A_NOTE_OR_REST) { Glyph(TUPLET_3) }
+                if (state.adding) {
+                    Toggle("Triplet", state.armed is Armed.Tuplet, state.enabled, actions.tuplet) { Glyph(TUPLET_3) }
+                } else {
+                    val tuplet = state.tuplet?.let { "Remove $it" } ?: "Make triplet"
+                    Action(tuplet, state.enabled, actions.tuplet, needs = A_NOTE_OR_REST) { Glyph(TUPLET_3) }
+                }
             }
             Divider(across)
             Group(across) {
@@ -250,7 +259,7 @@ private fun Action(
 /**
  * One palette button, [SIZE] square, named [name] for assistive technology. Selected, it's filled and outlined, so
  * it's told apart by shape as well as color; greyed out when not [enabled]; and outlined boldly while it has
- * keyboard focus.
+ * keyboard focus. A sign button says which of its signs is [chosen] for a tap to place ("piano chosen").
  */
 @Composable
 internal fun PaletteButton(
@@ -259,6 +268,7 @@ internal fun PaletteButton(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     needs: String = A_NOTE_OR_REST,
+    chosen: String? = null,
     icon: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -281,7 +291,11 @@ internal fun PaletteButton(
             .semantics {
                 contentDescription = name
                 // Disabled buttons say why, not just that they are.
-                if (!enabled) stateDescription = "unavailable: select $needs first"
+                if (!enabled) {
+                    stateDescription = "unavailable: select $needs first"
+                } else if (chosen != null) {
+                    stateDescription = Descriptions.spoken("$chosen chosen")
+                }
             }
             .alpha(if (enabled) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center,
@@ -393,7 +407,8 @@ private const val TUPLET_3 = "\uE883"
 private const val SHARP = ""
 
 /**
- * The palette's buttons: in Add mode they set what's entered; in Edit mode they change the selected notes and rests,
+ * The palette's buttons: in Add mode they set what's entered, and the triplet button chooses a triplet for a tap or
+ * Enter to place; in Edit mode they change the selected notes and rests,
  * as the keys do.
  */
 internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
@@ -428,7 +443,7 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         },
         tuplet = {
             if (adding()) {
-                viewModel.entering.tuplet(TRIPLET)
+                viewModel.arming.toggle(Armed.Tuplet("triplet", TRIPLET))
             } else {
                 viewModel.editing.chosen(TupletEdits::tripletOrRemove)
             }

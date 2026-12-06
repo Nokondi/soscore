@@ -258,7 +258,7 @@ private fun cursorNode(c: NodeContent, cursor: ScoreCursor): ScoreNode? {
         description = "Input cursor: ${cursor.description}",
         // At least the minimum touch target each way, so it's easy to find by touch with TalkBack.
         bounds = c.state.toScreen(c.layout, page, box).atLeast(c.minTargetPx),
-        click = ScoreAction("place note", cursor.place),
+        click = ScoreAction("place ${cursor.placing}", cursor.place),
         actions = cursor.actions,
     )
 }

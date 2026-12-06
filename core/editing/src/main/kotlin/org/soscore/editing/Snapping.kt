@@ -5,6 +5,7 @@ import org.soscore.layout.ScoreLayout
 import org.soscore.layout.StaffSlot
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
+import org.soscore.model.Event
 import org.soscore.model.NoteEvent
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
@@ -31,8 +32,7 @@ object Snapping {
         // A tap lands on a notehead's middle, half a notehead right of where its column starts.
         val tick = ticks.minBy { abs(slot.positions.xAt(it) + HALF_NOTEHEAD - x) }
         val cursor = InputCursor(staff.part, staff.staff, measure, tick, step(staff, y))
-        val here = score.placedIn(staff.part, staff.staff, measure).firstOrNull { it.start == tick }?.event
-        return Snapped(cursor, (here as? NoteEvent)?.id)
+        return Snapped(cursor, (Cursors.eventAt(score, cursor) as? NoteEvent)?.id)
     }
 
     private fun step(staff: StaffSlot, y: Float): Int = staff.staffStepAt(y).coerceIn(InputCursor.STEPS)
@@ -41,6 +41,10 @@ object Snapping {
     private const val REACH = 4f
     private const val HALF_NOTEHEAD = 0.6f
 }
+
+/** The note, chord or rest that starts where [cursor] is, if one does. */
+fun Cursors.eventAt(score: Score, cursor: InputCursor): Event? =
+    score.placedIn(cursor.part, cursor.staff, cursor.measure).firstOrNull { it.start == cursor.tick }?.event
 
 /**
  * The moments in measure [measure] of staff [staff] of part [part] the cursor can stop at, as ticks into the

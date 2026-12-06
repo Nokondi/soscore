@@ -1,5 +1,7 @@
 package org.soscore.app.editor
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isAltPressed
@@ -9,6 +11,7 @@ import androidx.compose.ui.input.key.key
 import org.soscore.editing.Cursors
 import org.soscore.model.NoteValue
 import org.soscore.model.Step
+import org.soscore.render.ScoreAction
 import org.soscore.render.ScoreCursor
 
 /**
@@ -16,7 +19,8 @@ import org.soscore.render.ScoreCursor
  * - left and right arrows move the cursor by the note length, or over a note; Home and End to the staff's ends;
  * - up and down arrows move it a staff position, an octave with Control, and to the staff above or below with Alt;
  * - A to G enter that note, in the octave nearest the note before; with Shift, add it above the chord just entered;
- * - Enter enters a note at the cursor's pitch, and R a rest; S starts a slur at the note just entered, which the
+ * - Enter enters a note at the cursor's pitch, or the sign chosen in the palette, and R a rest; Escape goes back from
+ *   a chosen sign to notes; S starts a slur at the note just entered, which the
  *   notes entered next join, and S again ends it; `<` and `>` start a crescendo or diminuendo hairpin at the cursor,
  *   and either again ends it at the cursor;
  * - 2 to 7 choose the length entered, and the period dots it; Control with 2 to 6 enters a tuplet of that many
@@ -25,7 +29,8 @@ import org.soscore.render.ScoreCursor
  *   articulation on it or take it off, as in Edit mode.
  */
 internal fun handleAddKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
-    val action = cursorKey(event, viewModel.inputCursor) ?: tupletEntry(event, viewModel.entering)
+    val action = cursorKey(event, viewModel.inputCursor) ?: armedKey(event, viewModel)
+        ?: tupletEntry(event, viewModel.entering)
         ?: slurKey(event, viewModel.slurring) ?: hairpinKey(event, viewModel.hairpinning)
         ?: entryKey(event, viewModel.entering)
         ?: noteKey(event, viewModel.editing)
@@ -54,12 +59,19 @@ private fun entryKey(event: KeyEvent, entering: EditorViewModel.Entering): (() -
         step != null && event.isShiftPressed -> ({ entering.chord(step) })
         step != null -> ({ entering.note(step) })
         event.isShiftPressed -> null
-        event.key == Key.Enter || event.key == Key.NumPadEnter -> ({ entering.note() })
         event.key == Key.R -> entering::rest
         event.key == Key.Period || event.key == Key.NumPadDot -> entering::dot
         event.key in LENGTHS -> ({ entering.length(LENGTHS.getValue(event.key)) })
         else -> null
     }
+}
+
+/** Enter places the sign chosen in the palette at the cursor, or a note; Escape goes back from the sign to notes. */
+private fun armedKey(event: KeyEvent, viewModel: EditorViewModel): (() -> Unit)? = when {
+    event.isCtrlPressed || event.isAltPressed || event.isShiftPressed -> null
+    event.key == Key.Enter || event.key == Key.NumPadEnter -> viewModel.arming::placeHere
+    event.key == Key.Escape && viewModel.state.value.armed != null -> viewModel.arming::disarm
+    else -> null
 }
 
 /** S, alone, starts or ends the slur being entered. */
@@ -85,8 +97,18 @@ private fun noteKey(event: KeyEvent, editing: EditorViewModel.Editing): (() -> U
     return { editing.chosen(choice) }
 }
 
+/** The cursor for the view to draw and offer to assistive technology, made again when it or what it places changes. */
+@Composable
+internal fun rememberScoreCursor(state: EditorUiState, viewModel: EditorViewModel): ScoreCursor? =
+    remember(state.mode, state.score, state.cursor, state.armed) {
+        state.scoreCursor(viewModel.entering, viewModel.arming)
+    }
+
 /** The cursor for the view to draw and offer to assistive technology, in [score]. */
-internal fun EditorUiState.scoreCursor(entering: EditorViewModel.Entering): ScoreCursor? {
+internal fun EditorUiState.scoreCursor(
+    entering: EditorViewModel.Entering,
+    arming: EditorViewModel.Arming,
+): ScoreCursor? {
     if (mode != EditMode.ADD) return null
     val c = Cursors.valid(score, cursor)
     val measures = score.parts.first().measures
@@ -97,8 +119,10 @@ internal fun EditorUiState.scoreCursor(entering: EditorViewModel.Entering): Scor
         offset = c.tick,
         step = c.step,
         description = Cursors.describe(score, c),
-        actions = entering.actions,
-        place = { entering.note() },
+        actions = armed?.let { listOf(ScoreAction("Place ${it.name} here", arming::placeHere)) }.orEmpty() +
+            entering.actions,
+        place = arming::placeHere,
+        placing = armed?.name ?: "note",
     )
 }
 

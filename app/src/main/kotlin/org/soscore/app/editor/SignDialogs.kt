@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import org.soscore.editing.Edit
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
+import org.soscore.layout.Descriptions
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.TimeSignature
@@ -42,7 +43,7 @@ private class Field(val label: String, val number: Boolean = false) {
 internal fun SignDialog(
     kind: SignKind,
     values: List<String>,
-    onDone: ((InputCursor?) -> Edit) -> Unit,
+    onDone: (String, (InputCursor?) -> Edit) -> Unit,
     onClose: () -> Unit,
 ) {
     val fields = remember(kind, values) {
@@ -87,7 +88,7 @@ internal fun SignDialog(
         confirmButton = {
             TextButton(onClick = {
                 when (val made = made(kind, fields.map { it.value.text.trim() })) {
-                    is Made.Sign -> onDone(made.make)
+                    is Made.Sign -> onDone(made.name, made.make)
                     is Made.Wrong -> error = made
                 }
             }) { Text(if (values.isEmpty()) "Add" else "Change") }
@@ -118,7 +119,8 @@ private val TITLES = mapOf(
 
 /** What a sign dialog's fields make: a sign, or what's wrong with them. */
 internal sealed interface Made {
-    class Sign(val make: (InputCursor?) -> Edit) : Made
+    /** A sign, [name]d as the status line says it ("5 over 8"), and how to make it at a cursor. */
+    class Sign(val name: String, val make: (InputCursor?) -> Edit) : Made
 
     /** What's wrong, and with which of the dialog's fields. */
     class Wrong(val reason: String, val field: Int = 0) : Made
@@ -136,8 +138,12 @@ internal fun made(kind: SignKind, values: List<String>, beat: Duration = Duratio
 
 private fun madeTime(beats: Int?, beatType: Int?): Made = when {
     beats == null || beats !in 1..MAX_BEATS -> Made.Wrong("Beats must be a number from 1 to $MAX_BEATS.")
+
     beatType == null || beatType !in BEAT_TYPES -> Made.Wrong("The beat must be 2, 4, 8 or 16.", field = 1)
-    else -> TimeSignature(beats, beatType).let { time -> Made.Sign { at -> MarkEdits.time(time, at) } }
+
+    else -> TimeSignature(beats, beatType).let { time ->
+        Made.Sign(Signs.timeSpoken(time)) { at -> MarkEdits.time(time, at) }
+    }
 }
 
 private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
@@ -150,7 +156,7 @@ private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
 
         else -> {
             val tempo = DirectionContent.Tempo(text, speed?.let { beat }, speed)
-            Made.Sign { at -> MarkEdits.direction(tempo, at) }
+            Made.Sign(Descriptions.direction(tempo).removePrefix("tempo, ")) { at -> MarkEdits.direction(tempo, at) }
         }
     }
 }
@@ -158,7 +164,7 @@ private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
 private fun madeText(text: String): Made = if (text.isEmpty()) {
     Made.Wrong("Type the text first.")
 } else {
-    Made.Sign { at -> MarkEdits.direction(DirectionContent.Text(text), at) }
+    Made.Sign(text) { at -> MarkEdits.direction(DirectionContent.Text(text), at) }
 }
 
 /** Limits for what's typed: few pieces need more than 32 beats in a measure, or a speed over 400. */

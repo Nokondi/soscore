@@ -75,7 +75,8 @@ internal val SHORTCUTS = listOf(
             Shortcut("Home and End", "Home and End", "Start and end of the staff"),
             Shortcut("A to G", "A to G", "Enter that note at the cursor, nearest the note before"),
             Shortcut("Shift+A to G", "Shift A to G", "Add that note above the chord just entered"),
-            Shortcut("Enter", "Enter", "Enter a note at the cursor's pitch"),
+            Shortcut("Enter", "Enter", "Enter a note at the cursor's pitch, or the sign chosen in the palette"),
+            Shortcut("Esc", "Escape", "Go back from a sign chosen in the palette to entering notes"),
             Shortcut("R", "R", "Enter a rest"),
             Shortcut("S", "S", "Start a slur at the note just entered, which the next notes join; S again ends it"),
             Shortcut(

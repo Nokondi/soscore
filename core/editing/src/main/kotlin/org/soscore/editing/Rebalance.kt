@@ -1,6 +1,9 @@
 package org.soscore.editing
 
+import org.soscore.editing.ArticulationEdits.onFirst
+import org.soscore.editing.ArticulationEdits.onLast
 import org.soscore.layout.TupletNames
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
@@ -310,8 +313,9 @@ internal class Pour(private val ids: IdSource) {
                 id = if (i == 0) event.id else ids.next(),
                 notes = if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
                 duration = d,
-                // Its slur starts on the first.
+                // Its slur starts on the first; an accent marks the first, a staccato or fermata the last.
                 slurTo = event.slurTo.takeIf { i == 0 },
+                articulations = marksOf(event, first = i == 0, last = last),
             )
         }
     }
@@ -324,9 +328,22 @@ internal class Pour(private val ids: IdSource) {
             return Gap(at, id) to Gap(piece.ticks - at)
         }
         split += event.id
-        val head = event.copy(notes = event.notes.map { it.copy(tiedToNext = true) })
-        return Fixed(head, at) to Fixed(event.copy(id = ids.next(), slurTo = null), piece.ticks - at)
+        val head = event.copy(
+            notes = event.notes.map { it.copy(tiedToNext = true) },
+            articulations = marksOf(event, first = true, last = false),
+        )
+        val tail = event.copy(
+            id = ids.next(),
+            slurTo = null,
+            articulations = marksOf(event, first = false, last = true),
+        )
+        return Fixed(head, at) to Fixed(tail, piece.ticks - at)
     }
+
+    /** The articulations a part of [event], split into tied notes, keeps: the [first] part's, the [last]'s, or both. */
+    private fun marksOf(event: NoteEvent, first: Boolean, last: Boolean): Set<Articulation> =
+        (if (first) event.articulations.onFirst() else emptySet()) +
+            (if (last) event.articulations.onLast() else emptySet())
 
     /** Rests from [start] to [end] of a measure: one measure rest if they fill a whole measure on their own. */
     private fun rests(

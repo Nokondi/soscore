@@ -4,6 +4,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
@@ -93,7 +94,41 @@ class TimelineTest {
         val d = note(Step.D)
         val c = note(Step.C).copy(slurTo = e.id)
         val t = Timelines.of(score(measure(c, d, e, f)))
-        assertEquals(listOf(true, true, false, false), t.notes.map { it.legato })
+        assertEquals(listOf(true, true, false, false), t.notes.map { it.touch == Touch.HELD })
+    }
+
+    @Test
+    fun `staccato shortens a note, tenuto holds it, and accents and marcato play it louder`() {
+        fun marked(step: Step, vararg marks: Articulation) = note(step).copy(articulations = marks.toSet())
+        val f = note(Step.F)
+        // Under a slur, a staccato note is still short.
+        val c = marked(Step.C, Articulation.STACCATO, Articulation.ACCENT).copy(slurTo = f.id)
+        val t = Timelines.of(
+            score(
+                measure(
+                    c,
+                    marked(Step.D, Articulation.STACCATISSIMO, Articulation.MARCATO),
+                    marked(Step.E, Articulation.TENUTO),
+                    f,
+                ),
+            ),
+        )
+        assertEquals(listOf(Touch.STACCATO, Touch.STACCATISSIMO, Touch.HELD, Touch.NORMAL), t.notes.map { it.touch })
+        val mf = Dynamics.VELOCITIES[3]
+        assertEquals(listOf(mf + Timelines.ACCENT, mf + Timelines.MARCATO, mf, mf), t.notes.map { it.velocity })
+    }
+
+    @Test
+    fun `a fermata holds its note or rest twice as long, in every part, then the tempo goes on as before`() {
+        val held = note(Step.E).copy(articulations = setOf(Articulation.FERMATA))
+        val t = Timelines.of(score(measure(note(Step.C), note(Step.D), held, note(Step.F))))
+        // The ticks are as written; the time stretches.
+        assertEquals(listOf(0, q, 2 * q, 3 * q), t.starts())
+        assertEquals(listOf(TempoChange(0, 120.0), TempoChange(2 * q, 60.0), TempoChange(3 * q, 120.0)), t.tempos)
+        assertEquals(2_500, t.millisAt(4 * q))
+        val rest = RestEvent(id(), Duration.WHOLE, fullMeasure = true, articulations = setOf(Articulation.FERMATA))
+        val measureRest = Timelines.of(score(measure(rest), measure(note(Step.C, d = Duration.WHOLE))))
+        assertEquals(4_000, measureRest.millisAt(4 * q), "a whole measure's rest held")
     }
 
     @Test

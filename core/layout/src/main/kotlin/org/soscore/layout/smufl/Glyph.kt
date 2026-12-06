@@ -66,7 +66,19 @@ enum class Glyph(val codepoint: Int) {
     Tuplet6(0xE886),
     Tuplet7(0xE887),
     Tuplet8(0xE888),
-    Tuplet9(0xE889);
+    Tuplet9(0xE889),
+    ArticAccentAbove(0xE4A0),
+    ArticAccentBelow(0xE4A1),
+    ArticStaccatoAbove(0xE4A2),
+    ArticStaccatoBelow(0xE4A3),
+    ArticTenutoAbove(0xE4A4),
+    ArticTenutoBelow(0xE4A5),
+    ArticStaccatissimoAbove(0xE4A6),
+    ArticStaccatissimoBelow(0xE4A7),
+    ArticMarcatoAbove(0xE4AC),
+    ArticMarcatoBelow(0xE4AD),
+    FermataAbove(0xE4C0),
+    FermataBelow(0xE4C1);
 
     /** The glyph as a string, ready to draw with the Bravura font. */
     val text: String get() = String(Character.toChars(codepoint))

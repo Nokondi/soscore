@@ -61,7 +61,7 @@ internal object StaffWriting {
         durationType(rest.duration)
         timeModification(rest.duration)
         if (p.part.staves > 1) text("staff", s + 1)
-        tuplet?.let { tag("notations") { tupletNotation(it) } }
+        notations(tieStop = false, tieStart = false, emptyList(), tuplet, rest.articulations)
         p.tiedIn[s].clear()
     }
 
@@ -129,7 +129,8 @@ internal object StaffWriting {
             stem?.let { text("stem", it) }
             if (p.part.staves > 1) text("staff", s + 1)
             beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
-            notations(tieStop, note.tiedToNext, slurs, tuplet)
+            // A chord's articulations go on its first note, as its slurs do.
+            notations(tieStop, note.tiedToNext, slurs, tuplet, if (chord) emptySet() else event.articulations)
         }
 
     private fun Xml.durationType(d: Duration) {

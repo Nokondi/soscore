@@ -1,6 +1,7 @@
 package org.soscore.layout
 
 import kotlin.math.abs
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -170,6 +171,15 @@ object TupletNames {
     )
 }
 
+/** Articulations by name: "staccato", "accent", "fermata". */
+object ArticulationNames {
+    fun of(a: Articulation): String = a.name.lowercase()
+
+    /** ", staccato, accent": [marks] as they're spoken after a note's length, in a fixed order. */
+    fun words(marks: Set<Articulation>): String =
+        Articulation.entries.filter { it in marks }.joinToString("") { ", ${of(it)}" }
+}
+
 /** ", slur ends, slur starts": [ends] slurs ending on a note, and one starting there if [starts], as they're met. */
 private fun slurWords(ends: Int, starts: Boolean): String {
     val ending = when (ends) {
@@ -321,8 +331,9 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
+        val marks = ArticulationNames.words(event.articulations)
         val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
-        return "$pitch, $value note$chord$tie$slurs, ${measure(located, ref.eventId)}"
+        return "$pitch, $value note$chord$marks$tie$slurs, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -331,13 +342,15 @@ class ScoreDescriber(score: Score) {
         val what = when (event) {
             // A rest filling the measure is drawn as a whole rest whatever the time signature, so musicians call it
             // a measure rest rather than by its length.
-            is RestEvent -> if (event.fullMeasure) "measure rest" else "$value rest"
+            is RestEvent -> (if (event.fullMeasure) "measure rest" else "$value rest") +
+                ArticulationNames.words(event.articulations)
 
             is NoteEvent -> if (event.notes.size == 1) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            } + slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
+            } + ArticulationNames.words(event.articulations) +
+                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }

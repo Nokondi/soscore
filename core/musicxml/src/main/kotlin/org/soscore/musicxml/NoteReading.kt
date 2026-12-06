@@ -50,14 +50,16 @@ internal object NoteReading {
         }
         warnAboutMarkings(m, n)
         val pitch = n.child("pitch")?.let { pitch(m, it) }
+        val marks = ArticulationReading.of(m, n, rest = rest != null || pitch == null)
         return when {
-            rest != null -> RestEvent(m.part.newId(), duration, fullMeasure)
+            rest != null -> RestEvent(m.part.newId(), duration, fullMeasure, marks)
 
             pitch != null -> NoteEvent(
                 m.part.newId(),
                 listOf(Note(pitch, tiedToNext = tieStarts(n))),
                 duration,
                 StemReading.direction(n.childText("stem")),
+                articulations = marks,
             )
 
             else -> null
@@ -70,7 +72,11 @@ internal object NoteReading {
         val chord = previous?.takeIf { isChord && it.start == p.start }?.event as? NoteEvent
         val event = p.event
         when {
-            chord != null && event is NoteEvent -> previous.event = chord.copy(notes = chord.notes + event.notes)
+            // A chord's articulations are those of any of its notes.
+            chord != null && event is NoteEvent -> previous.event = chord.copy(
+                notes = chord.notes + event.notes,
+                articulations = chord.articulations + event.articulations,
+            )
 
             isChord && event is RestEvent -> Unit
 
@@ -169,11 +175,12 @@ internal object NoteReading {
         (0..2).mapNotNull { dots -> runCatching { Duration(value, dots) }.getOrNull() }
     }
 
-    /** What is lost for each kind of `<notations>` child. Ties, tuplets and slurs are handled elsewhere. */
+    /**
+     * What is lost for each kind of `<notations>` child. Ties, tuplets, slurs, articulations and fermatas are handled
+     * elsewhere.
+     */
     private val NOTATIONS = mapOf(
-        "articulations" to "Articulations, such as staccato and accents, were left out",
         "ornaments" to "Ornaments, such as trills, were left out",
-        "fermata" to "Fermatas were left out",
         "technical" to "Fingerings and other technical marks were left out",
         "arpeggiate" to "Other note markings were left out",
         "non-arpeggiate" to "Other note markings were left out",

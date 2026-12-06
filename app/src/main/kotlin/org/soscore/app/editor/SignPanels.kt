@@ -18,19 +18,24 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
 import kotlinx.coroutines.flow.StateFlow
 import org.soscore.editing.Edit
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
 import org.soscore.layout.ElementRef
+import org.soscore.model.Articulation
 
 /**
- * One of the palette's sign buttons: clef, key, time, barline, dynamics, text or tempo, by [kind]. It pops out a
- * panel, a standard menu, so screen readers announce it as one, the arrow keys move through it and Escape closes it.
- * Choosing an item adds that sign at the input cursor in Add mode, or at the selection in Edit mode, replacing a
- * selected one.
+ * One of the palette's sign buttons: articulations, clef, key, time, barline, dynamics, text or tempo, by [kind]. It
+ * pops out a panel, a standard menu, so screen readers announce it as one, the arrow keys move through it and Escape
+ * closes it. Choosing an item adds that sign at the input cursor in Add mode, or at the selection in Edit mode,
+ * replacing a selected one. An articulation's item is a checkbox, checked (and ticked) when the selection has it;
+ * choosing it puts it on the selected notes, or the note just entered, or takes it off.
  */
 @Composable
 internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteActions) {
@@ -46,15 +51,35 @@ internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteAct
         }
         DropdownMenu(expanded = state.panel == kind, onDismissRequest = actions.closePanel) {
             for (choice in Signs.choices(kind)) {
-                DropdownMenuItem(
-                    text = { Text(choice.label) },
-                    modifier = Modifier.semantics { contentDescription = choice.spoken },
-                    onClick = { actions.choose(kind, choice) },
-                )
+                val mark = choice.mark
+                if (mark != null) {
+                    ArticulationItem(choice, mark, on = mark in state.articulations) { actions.choose(kind, choice) }
+                } else {
+                    DropdownMenuItem(
+                        text = { Text(choice.label) },
+                        modifier = Modifier.semantics { contentDescription = choice.spoken },
+                        onClick = { actions.choose(kind, choice) },
+                    )
+                }
             }
         }
     }
 }
+
+/** An articulation in its panel: its sign, its name, and a tick if it's [on]; a checkbox to screen readers. */
+@Composable
+private fun ArticulationItem(choice: SignChoice, mark: Articulation, on: Boolean, onClick: () -> Unit) =
+    DropdownMenuItem(
+        text = { Text(choice.label) },
+        leadingIcon = { Glyph(Signs.ARTICULATION_GLYPHS.getValue(mark)) },
+        trailingIcon = { Text(if (on) "✓" else "") },
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = choice.spoken
+            role = Role.Checkbox
+            toggleableState = ToggleableState(on)
+        },
+        onClick = onClick,
+    )
 
 /** What a disabled sign button needs selected, as TalkBack is told. */
 private const val A_PLACE = "a note, rest or sign"
@@ -69,6 +94,8 @@ class SignPlacing internal constructor(
     private val setState: ((EditorUiState) -> EditorUiState) -> Unit,
     private val place: ((InputCursor?) -> Edit) -> Unit,
     private val toSelection: ((InputCursor?) -> Edit) -> Unit,
+    /** Puts an articulation on the selected notes, or takes it off. */
+    private val articulate: (Articulation) -> Unit = {},
 ) {
     /** Where the open "Other…" dialog's sign goes: where the choice that opened it would have gone. */
     private var dialogTarget = place
@@ -94,6 +121,11 @@ class SignPlacing internal constructor(
     fun chooseForSelection(kind: SignKind, choice: SignChoice) = choose(kind, choice, toSelection)
 
     private fun choose(kind: SignKind, choice: SignChoice, target: ((InputCursor?) -> Edit) -> Unit) {
+        choice.mark?.let { mark ->
+            close()
+            articulate(mark)
+            return
+        }
         val make = choice.make
         setState { it.copy(signPanel = null, signDialog = if (make == null) kind else null) }
         if (make == null) dialogTarget = target else target(make)

@@ -43,6 +43,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Shift+D", "Control Shift D", "Add a dynamic"),
             Shortcut("Ctrl+Shift+X", "Control Shift X", "Add text"),
             Shortcut("Ctrl+Shift+M", "Control Shift M", "Add a tempo mark"),
+            Shortcut("Ctrl+Shift+A", "Control Shift A", "Add or remove an articulation or fermata, from a list"),
             Shortcut("Insert", "Insert", "Insert measures before the selection, or the cursor's measure"),
             Shortcut("Ctrl+B", "Control B", "Add a measure at the end"),
             Shortcut(
@@ -88,6 +89,11 @@ internal val SHORTCUTS = listOf(
                 "Enter a triplet in the time of the length chosen, or a duplet, quadruplet, quintuplet or sextuplet",
             ),
             Shortcut("+, − and T", "Plus, minus and T", "Sharpen, flatten or tie the note just entered"),
+            Shortcut(
+                "Shift+P, W, N, V, O and H",
+                "Shift P, W, N, V, O and H",
+                "Add or remove a staccato, staccatissimo, tenuto, accent, marcato or fermata on the note just entered",
+            ),
         ),
     ),
     ShortcutGroup(
@@ -111,6 +117,12 @@ internal val SHORTCUTS = listOf(
             Shortcut("S", "S", "Slur the note to the next, or extend its slur to the note after"),
             Shortcut("Shift+S", "Shift S", "Shorten the slur by a note, or remove it"),
             Shortcut("X", "X", "Turn the stem up, then down, then back to automatic"),
+            Shortcut("Shift+P", "Shift P", "Add or remove a staccato"),
+            Shortcut("Shift+W", "Shift W", "Add or remove a staccatissimo"),
+            Shortcut("Shift+N", "Shift N", "Add or remove a tenuto"),
+            Shortcut("Shift+V", "Shift V", "Add or remove an accent"),
+            Shortcut("Shift+O", "Shift O", "Add or remove a marcato"),
+            Shortcut("Shift+H", "Shift H", "Add or remove a fermata, on notes or rests"),
             Shortcut(
                 "2 to 7",
                 "2 to 7",

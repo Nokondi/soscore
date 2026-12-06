@@ -1,5 +1,6 @@
 package org.soscore.musicxml
 
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -77,13 +78,17 @@ internal class EverythingScore {
             id(),
             listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4, Pitch.FLAT)), Note(Pitch(Step.G, 4))),
             Duration.HALF,
+            articulations = setOf(Articulation.TENUTO, Articulation.MARCATO, Articulation.FERMATA),
         )
         // A slur from the dotted quarter over the eighth to the chord.
         val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id)
-        val top = listOf(start, note(Step.D, 5, Duration.EIGHTH), chord)
+        val staccato = note(Step.D, 5, Duration.EIGHTH)
+            .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT))
+        val top = listOf(start, staccato, chord)
+        val held = measureRest().copy(articulations = setOf(Articulation.FERMATA))
         return Measure(
             id(),
-            listOf(StaffMeasure(top), StaffMeasure(listOf(measureRest()))),
+            listOf(StaffMeasure(top), StaffMeasure(listOf(held))),
             time = TimeSignature.COMMON,
             startRepeat = true,
             endBarline = Barline.REPEAT_END,
@@ -99,7 +104,7 @@ internal class EverythingScore {
         // E major has G sharp, so G natural needs a sign, once: it carries through the measure.
         val top = listOf(
             note(Step.G, 4, Duration(NoteValue.HALF, 2), Pitch.NATURAL, tied = true),
-            note(Step.G, 4, Duration.EIGHTH),
+            note(Step.G, 4, Duration.EIGHTH).copy(articulations = setOf(Articulation.STACCATISSIMO)),
         )
         val bottom = listOf(rest(Duration.HALF), rest(Duration.QUARTER), note(Step.F, 3, alter = Pitch.DOUBLE_SHARP))
         return Measure(

@@ -42,6 +42,22 @@ data class Note(
 sealed interface Event {
     val id: ElementId
     val duration: Duration
+
+    /** How it's played: staccato, accents and the like, and a fermata. A rest can have only a fermata. */
+    val articulations: Set<Articulation>
+}
+
+/**
+ * A mark on a note or chord saying how it's played, or, for a [FERMATA], held; a rest can have a fermata. Staccato
+ * and staccatissimo shorten a note, tenuto holds it its whole length, accent and marcato make it louder.
+ */
+enum class Articulation {
+    STACCATO,
+    STACCATISSIMO,
+    TENUTO,
+    ACCENT,
+    MARCATO,
+    FERMATA,
 }
 
 /** Which way a note's stem points, when it's set rather than left to the layout. */
@@ -50,7 +66,7 @@ enum class StemDirection { UP, DOWN }
 /**
  * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
  * it's null, the way engraving rules give for its notes. [slurTo] is the note or chord a slur from this one ends on,
- * later on its staff; whether it's drawn and played is up to [Slurs].
+ * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's.
  */
 data class NoteEvent(
     override val id: ElementId,
@@ -58,6 +74,7 @@ data class NoteEvent(
     override val duration: Duration,
     val stem: StemDirection? = null,
     val slurTo: ElementId? = null,
+    override val articulations: Set<Articulation> = emptySet(),
 ) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }
@@ -68,10 +85,15 @@ data class NoteEvent(
  * A rest. A [fullMeasure] rest fills its whole measure, whatever the time signature, and is drawn as a whole
  * rest centred in the measure; its [duration] is then always [Duration.WHOLE].
  */
-data class RestEvent(override val id: ElementId, override val duration: Duration, val fullMeasure: Boolean = false) :
-    Event {
+data class RestEvent(
+    override val id: ElementId,
+    override val duration: Duration,
+    val fullMeasure: Boolean = false,
+    override val articulations: Set<Articulation> = emptySet(),
+) : Event {
     init {
         require(!fullMeasure || duration == Duration.WHOLE) { "a full-measure rest has a whole rest's duration" }
+        require(articulations.all { it == Articulation.FERMATA }) { "a rest can have a fermata, but no articulation" }
     }
 }
 

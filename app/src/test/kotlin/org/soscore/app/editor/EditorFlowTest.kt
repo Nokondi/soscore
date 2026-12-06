@@ -3,9 +3,12 @@ package org.soscore.app.editor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.soscore.layout.ElementRef
+import org.soscore.model.Articulation
 import org.soscore.model.Duration
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
@@ -138,6 +142,49 @@ class EditorFlowTest {
         compose.onNodeWithContentDescription("Slur").performClick()
         status("Removed the slur")
         assertEquals(null, (firstEvents.first() as NoteEvent).slurTo)
+    }
+
+    @Test
+    fun `in Add mode Shift P puts a staccato on the note just entered, and Shift H a fermata`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        status("Entered. C 5")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.P) } }
+        status("Added staccato")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.H) } }
+        status("Added fermata")
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        assertEquals(setOf(Articulation.STACCATO, Articulation.FERMATA), firstEvents[0].articulations)
+        assertEquals(emptySet(), firstEvents[1].articulations)
+    }
+
+    @Test
+    fun `in Edit mode the keys and the articulations panel put marks on a note and take them off`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.V) } }
+        status("Added accent")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.O) } }
+        status("Added marcato")
+        assertEquals(setOf(Articulation.MARCATO), firstEvents[0].articulations, "marcato replaces the accent")
+        // The panel shows which the note has, as checkboxes, and takes one off.
+        compose.onNodeWithContentDescription("Articulations…").performClick()
+        compose.onNode(hasContentDescription("Marcato") and isToggleable()).assertIsOn()
+        compose.onNode(hasContentDescription("Tenuto") and isToggleable()).assertIsOff().performClick()
+        status("Added tenuto")
+        compose.onNodeWithContentDescription("Articulations…").performClick()
+        compose.onNode(hasContentDescription("Marcato") and isToggleable()).performClick()
+        status("Removed marcato")
+        assertEquals(setOf(Articulation.TENUTO), firstEvents[0].articulations)
+        // Spoken with the note, and in its menu of actions, to take it off.
+        assertEquals(
+            "C 5, quarter note, tenuto, beat 1, measure 1",
+            viewModel.describe(viewModel.state.value.selection.first()),
+        )
+        val actions = viewModel.editing.actionsFor(viewModel.state.value.selection.first()).map { it.label }
+        assertEquals(true, "Remove tenuto" in actions && "Articulations…" in actions, actions.toString())
     }
 
     @Test

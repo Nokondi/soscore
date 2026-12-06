@@ -20,7 +20,8 @@ import org.soscore.render.ScoreCursor
  *   notes entered next join, and S again ends it;
  * - 2 to 7 choose the length entered, and the period dots it; Control with 2 to 6 enters a tuplet of that many
  *   notes in its time, whose notes are entered next;
- * - plus, minus and T sharpen, flatten and tie the note just entered, as in Edit mode.
+ * - plus, minus and T sharpen, flatten and tie the note just entered, and Shift with P, W, N, V, O and H put an
+ *   articulation on it or take it off, as in Edit mode.
  */
 internal fun handleAddKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
     val action = cursorKey(event, viewModel.inputCursor) ?: tupletEntry(event, viewModel.entering)
@@ -69,10 +70,10 @@ private fun slurKey(event: KeyEvent, slurring: EditorViewModel.Slurring): (() ->
 private fun tupletEntry(event: KeyEvent, entering: EditorViewModel.Entering): (() -> Unit)? =
     tupletKey(event)?.let { { entering.tuplet(it) } }
 
-/** Plus, minus and T act on the note just entered, which is selected. */
+/** Plus, minus, T and the articulation keys act on the note just entered, which is selected. */
 private fun noteKey(event: KeyEvent, editing: EditorViewModel.Editing): (() -> Unit)? {
     val plusMinusOrTie = event.key in setOf(Key.Plus, Key.NumPadAdd, Key.Minus, Key.NumPadSubtract, Key.T) ||
-        (event.key == Key.Equals && event.isShiftPressed)
+        (event.key == Key.Equals && event.isShiftPressed) || articulationKey(event) != null
     if (!plusMinusOrTie || event.isCtrlPressed) return null
     val choice = editFor(event) ?: return null
     return { editing.chosen(choice) }

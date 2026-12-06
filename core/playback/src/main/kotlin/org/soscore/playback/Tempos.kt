@@ -66,6 +66,25 @@ internal object Tempos {
     }
 
     /**
+     * [changes] with the music going [FERMATA_SLOWER] times slower over each of [held], the ticks a fermata sounds,
+     * so it lasts that much longer, then back to the speed it was.
+     */
+    fun held(changes: List<TempoChange>, held: List<IntRange>): List<TempoChange> {
+        if (held.isEmpty()) return changes
+        val points = (changes.map { it.at } + held.flatMap { listOf(it.first, it.last + 1) }).toSortedSet()
+        val out = mutableListOf<TempoChange>()
+        for (at in points) {
+            val speed = changes.last { it.at <= at }.quarterPerMinute
+            val now = if (held.any { at in it }) maxOf(SLOWEST, speed / FERMATA_SLOWER) else speed
+            if (out.lastOrNull()?.quarterPerMinute != now) out += TempoChange(at, now)
+        }
+        return out
+    }
+
+    /** How many times slower the music goes while a fermata is held. */
+    const val FERMATA_SLOWER = 2.0
+
+    /**
      * The speeds marked in measure [index], each with its offset into the measure, in order. Two marks at once, as
      * in two parts: the first part's.
      */

@@ -25,7 +25,7 @@ private object TupletMetrics {
  * Draws the number of [plan], and its bracket if it has one, on the side of the staff it goes: clear of everything
  * drawn since [from] in [items] that belongs to its notes and rests (heads, stems, flags, dots), of its beams, and of
  * the staff. [x] gives where each event's column is. The number is centred over the group, from the first event's
- * left edge to the last one's right.
+ * left edge to the last one's right; the bracket is left out where the number is wider than the group.
  */
 internal fun StaffDrawer.tuplet(plan: TupletPlan, x: (ElementId) -> Float, from: Int) {
     val ids = plan.events.map { it.event.id }.toSet()
@@ -51,11 +51,12 @@ internal fun StaffDrawer.tuplet(plan: TupletPlan, x: (ElementId) -> Float, from:
         glyph(digit, digitX, baseline, owner = null)
         digitX += Bravura.metrics(digit).advance
     }
-    if (plan.bracketed) {
+    val gapLeft = (left + right - width) / 2 - TupletMetrics.NUMBER_GAP
+    val gapRight = (left + right + width) / 2 + TupletMetrics.NUMBER_GAP
+    // Over a single note there's no room for a bracket each side of the number: the number alone says it.
+    if (plan.bracketed && gapLeft > left) {
         val middle = baseline - TupletMetrics.digitHeight / 2
         val toward = if (plan.above) TupletMetrics.HOOK else -TupletMetrics.HOOK
-        val gapLeft = (left + right - width) / 2 - TupletMetrics.NUMBER_GAP
-        val gapRight = (left + right + width) / 2 + TupletMetrics.NUMBER_GAP
         val t = TupletMetrics.thickness
         line(left, middle + toward, left, middle - t / 2, t)
         line(left - t / 2, middle, gapLeft, middle, t)

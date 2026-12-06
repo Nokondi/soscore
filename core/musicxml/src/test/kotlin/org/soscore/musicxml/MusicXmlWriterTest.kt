@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -219,6 +220,26 @@ class MusicXmlWriterTest {
         )
         val read = readMusicXml(score.toMusicXml()).score.parts[0]
         assertEquals(3, Slurs.of(read, 0).size)
+    }
+
+    @Test
+    fun `articulations are written on a chord's first note, and a rest's fermata on the rest`() {
+        val chord = NoteEvent(
+            id(),
+            listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4))),
+            Duration.HALF,
+            articulations = setOf(Articulation.ACCENT, Articulation.STACCATO, Articulation.FERMATA),
+        )
+        val rest = RestEvent(id(), Duration.HALF, articulations = setOf(Articulation.FERMATA))
+        val m = Measure.singleStaff(id(), listOf(chord, rest), Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(4, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m)))).toMusicXml().squeezed()
+        val notes = xml.split("<note>").drop(1)
+        assertTrue(
+            "<articulations><staccato /><accent /></articulations><fermata type=\"upright\" />" in notes[0],
+            notes[0],
+        )
+        assertTrue("<articulations>" !in notes[1] && "<fermata" !in notes[1], "only on the chord's first note")
+        assertTrue("<notations><fermata type=\"upright\" /></notations>" in notes[2], notes[2])
     }
 
     private fun String.squeezed() = replace(Regex(""">\s+<"""), "><")

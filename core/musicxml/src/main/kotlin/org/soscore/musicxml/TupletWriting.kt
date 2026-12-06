@@ -1,5 +1,6 @@
 package org.soscore.musicxml
 
+import org.soscore.model.Articulation
 import org.soscore.model.Duration
 import org.soscore.model.Event
 import org.soscore.model.Tuplets
@@ -38,13 +39,30 @@ internal fun Xml.tupletNotation(mark: TupletMark) {
     if (mark.stop) tag("tuplet", "type" to "stop", "number" to "1")
 }
 
-/** A note's `<notations>`, if it has any: the ties into and out of it, its slurs' stops and starts, its tuplet. */
-internal fun Xml.notations(tieStop: Boolean, tieStart: Boolean, slurs: List<Pair<String, Int>>, tuplet: TupletMark?) {
-    if (listOf(tieStop, tieStart, slurs.isNotEmpty(), tuplet != null).none { it }) return
+/**
+ * A note's `<notations>`, if it has any: the ties into and out of it, its slurs' stops and starts, its tuplet, its
+ * articulations and fermata ([marks]).
+ */
+internal fun Xml.notations(
+    tieStop: Boolean,
+    tieStart: Boolean,
+    slurs: List<Pair<String, Int>>,
+    tuplet: TupletMark?,
+    marks: Set<Articulation>,
+) {
+    if (listOf(tieStop, tieStart, slurs.isNotEmpty(), tuplet != null, marks.isNotEmpty()).none { it }) return
     tag("notations") {
         if (tieStop) tag("tied", "type" to "stop")
         if (tieStart) tag("tied", "type" to "start")
         for ((type, number) in slurs) tag("slur", "type" to type, "number" to "$number")
         tuplet?.let { tupletNotation(it) }
+        articulations(marks)
     }
+}
+
+/** [marks] as `<articulations>` and a `<fermata>`, inside a note's `<notations>`. */
+private fun Xml.articulations(marks: Set<Articulation>) {
+    val names = Articulation.entries.filter { it in marks }.mapNotNull(ArticulationReading::name)
+    if (names.isNotEmpty()) tag("articulations") { names.forEach { tag(it) } }
+    if (Articulation.FERMATA in marks) tag("fermata", "type" to "upright")
 }

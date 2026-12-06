@@ -21,6 +21,7 @@ import org.soscore.app.files.ScoreFile
 import org.soscore.app.files.ScoreOpener
 import org.soscore.app.files.ScoreSaver
 import org.soscore.app.sample.SampleScore
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
@@ -204,7 +205,13 @@ class EditorViewModel : ViewModel() {
     }
 
     /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
-    val signs = SignPlacing(state, { change -> _state.update(change) }, placeEdit) { make -> editing.edit(make(null)) }
+    val signs = SignPlacing(
+        state,
+        { change -> _state.update(change) },
+        placeEdit,
+        { make -> editing.edit(make(null)) },
+        { mark -> editing.chosen { score, selection -> ArticulationEdits.toggle(mark, score, selection) } },
+    )
 
     /** Selecting ranges of measures, and inserting, adding and deleting measures. */
     val ranges = RangeSelection(
@@ -215,7 +222,9 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play)
+    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play) {
+        signs.open(SignKind.ARTICULATIONS)
+    }
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -249,12 +258,17 @@ class EditorViewModel : ViewModel() {
                     edit(action)
                 }
             }
+            // The articulations panel, to put one on or take one off: those on it are also taken off as actions.
+            val marks = ScoreAction(ARTICULATIONS) {
+                update { it.copy(selection = selection) }
+                signs.open(SignKind.ARTICULATIONS)
+            }.takeIf { ArticulationEdits.events(score, selection).isNotEmpty() }
             val play = PlayStart.at(score, ref)?.let { start ->
                 ScoreAction(if (ref is ElementRef.RangeRef) "Play these measures" else "Play from here") {
                     playback.play(start)
                 }
             }
-            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(play)
+            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(marks, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */

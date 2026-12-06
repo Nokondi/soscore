@@ -1,5 +1,6 @@
 package org.soscore.playback
 
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
 import org.soscore.model.ElementId
@@ -20,8 +21,11 @@ import org.soscore.model.TimeSignature
  *   part's measure starts together, as they're drawn.
  * - **Notes:** each note of each event, in time on its staff; a full-measure rest is silent for the whole measure.
  *   A note tied to the next note of the same pitch sounds as one note with it; a tie to nothing is let go.
+ * - **Articulations:** under a slur or tenuto, a note sounds its whole length; staccato, half; staccatissimo, a
+ *   quarter ([Touch]). An accent plays it [ACCENT] louder, and marcato [MARCATO] louder.
  * - **Dynamics:** how hard a part's notes are played, from its latest dynamic mark ([Dynamics]); mf before any.
- * - **Tempo:** from tempo marks in any part ([Tempos]); quarter = 120 until the first.
+ * - **Tempo:** from tempo marks in any part ([Tempos]); quarter = 120 until the first. While a note or rest with a
+ *   fermata sounds, in any part, the music goes half as fast, so it's held twice its length.
  */
 object Timelines {
     fun of(score: Score): Timeline {
@@ -34,17 +38,20 @@ object Timelines {
             at += lengths[index]
         }
         if (structure.isEmpty()) return Timeline(emptyList(), listOf(TempoChange(0, Tempos.DEFAULT)), emptyList())
-        val notes = score.parts.flatMapIndexed { p, part -> notes(p, part, played, Dynamics.of(part, played)) }
+        val fermatas = mutableListOf<IntRange>()
+        val notes = score.parts.flatMapIndexed { p, part ->
+            notes(p, part, played, Dynamics.of(part, played), fermatas)
+        }
         return Timeline(
-            notes.sortedWith(
-                compareBy({
-                    it.start
-                }, { it.part }, { it.pitch }),
-            ),
-            Tempos.of(score, played),
+            notes.sortedWith(compareBy({ it.start }, { it.part }, { it.pitch })),
+            Tempos.held(Tempos.of(score, played), fermatas),
             played,
         )
     }
+
+    /** How much louder an accent plays a note, and marcato, in MIDI velocity. */
+    const val ACCENT = 20
+    const val MARCATO = 32
 
     /**
      * The measures of [timeline] (made from [score]) that playing measures [first] to [last] alone plays: from
@@ -116,15 +123,28 @@ object Timelines {
         }
     }
 
-    /** Part [p]'s notes, as [played], ties joined, each as hard as [dynamics] says at its start. */
-    private fun notes(p: Int, part: Part, played: List<PlayedMeasure>, dynamics: Dynamics): List<TimedNote> {
+    /**
+     * Part [p]'s notes, as [played], ties joined, each as hard as [dynamics] says at its start. Adds when each of its
+     * notes and rests with a fermata sounds to [fermatas].
+     */
+    private fun notes(
+        p: Int,
+        part: Part,
+        played: List<PlayedMeasure>,
+        dynamics: Dynamics,
+        fermatas: MutableList<IntRange>,
+    ): List<TimedNote> {
         val out = mutableListOf<TimedNote>()
         for (staff in 0 until part.staves) {
             val line = StaffNotes(p, staff, dynamics, out, slurred(part, staff))
             for (measure in played) {
                 var at = measure.start
                 for (event in part.measures.getOrNull(measure.index)?.staves?.getOrNull(staff)?.events.orEmpty()) {
-                    at += line.play(event, at)
+                    val length = line.play(event, at)
+                    // A full-measure rest takes no time of its own: it fills the measure.
+                    val held = if (length == 0) measure.length else length
+                    if (Articulation.FERMATA in event.articulations && held > 0) fermatas += at until at + held
+                    at += length
                 }
             }
         }
@@ -145,7 +165,7 @@ object Timelines {
 
 /**
  * The notes of staff [staff] of part [part], played event by event into [out], ties joined; those in [slurred]
- * legato.
+ * legato, unless staccato.
  */
 private class StaffNotes(
     private val part: Int,
@@ -168,22 +188,45 @@ private class StaffNotes(
         }
         val length = event.duration.ticks
         val sounding = (event as? NoteEvent)?.notes.orEmpty()
-        val legato = event.id in slurred
+        val touch = touchOf(event)
+        val velocity = (dynamics.at(at) + loudnessOf(event)).coerceAtMost(MAX_VELOCITY)
         // A tie to a pitch that doesn't come next is let go.
         tied.keys.retainAll(sounding.map { it.pitch.midi }.toSet())
         for (note in sounding) {
             val pitch = note.pitch.midi
             val held = tied[pitch]?.takeIf { out[it].start + out[it].length == at }
             val index = if (held != null) {
-                out[held] = out[held].copy(length = out[held].length + length, legato = legato)
+                out[held] = out[held].copy(length = out[held].length + length, touch = touch)
                 held
             } else {
-                out += TimedNote(part, staff, pitch, at, length, dynamics.at(at), legato)
+                out += TimedNote(part, staff, pitch, at, length, velocity, touch)
                 out.lastIndex
             }
             if (note.tiedToNext) tied[pitch] = index else tied.remove(pitch)
         }
         return length
+    }
+
+    /** How much of its length [event] sounds: as its articulations say, or whole under a slur. */
+    private fun touchOf(event: Event): Touch {
+        val marks = event.articulations
+        return when {
+            Articulation.STACCATISSIMO in marks -> Touch.STACCATISSIMO
+            Articulation.STACCATO in marks -> Touch.STACCATO
+            Articulation.TENUTO in marks || event.id in slurred -> Touch.HELD
+            else -> Touch.NORMAL
+        }
+    }
+
+    /** How much louder [event] is played for an accent or marcato. */
+    private fun loudnessOf(event: Event): Int = when {
+        Articulation.MARCATO in event.articulations -> Timelines.MARCATO
+        Articulation.ACCENT in event.articulations -> Timelines.ACCENT
+        else -> 0
+    }
+
+    private companion object {
+        const val MAX_VELOCITY = 127
     }
 }
 

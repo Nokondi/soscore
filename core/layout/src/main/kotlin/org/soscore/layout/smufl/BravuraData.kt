@@ -402,6 +402,78 @@ internal object BravuraData {
             bBoxSW = Point(0.04f, -0.032f),
             bBoxNE = Point(1.256f, 1.5f),
             anchors = mapOf(),
+        ),
+        Glyph.ArticAccentAbove to GlyphMetrics(
+            advance = 1.356f,
+            bBoxSW = Point(0.0f, 0.004f),
+            bBoxNE = Point(1.356f, 0.98f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticAccentBelow to GlyphMetrics(
+            advance = 1.356f,
+            bBoxSW = Point(0.0f, -0.976f),
+            bBoxNE = Point(1.356f, 0.0f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticStaccatoAbove to GlyphMetrics(
+            advance = 0.336f,
+            bBoxSW = Point(0.0f, 0.0f),
+            bBoxNE = Point(0.336f, 0.336f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticStaccatoBelow to GlyphMetrics(
+            advance = 0.336f,
+            bBoxSW = Point(0.0f, -0.336f),
+            bBoxNE = Point(0.336f, 0.0f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticTenutoAbove to GlyphMetrics(
+            advance = 1.352f,
+            bBoxSW = Point(-0.004f, 0.0f),
+            bBoxNE = Point(1.352f, 0.192f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticTenutoBelow to GlyphMetrics(
+            advance = 1.352f,
+            bBoxSW = Point(-0.004f, -0.192f),
+            bBoxNE = Point(1.352f, 0.0f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticStaccatissimoAbove to GlyphMetrics(
+            advance = 0.408f,
+            bBoxSW = Point(0.004f, -0.008f),
+            bBoxNE = Point(0.4f, 1.172f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticStaccatissimoBelow to GlyphMetrics(
+            advance = 0.408f,
+            bBoxSW = Point(0.004f, -1.18f),
+            bBoxNE = Point(0.4f, 0.0f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticMarcatoAbove to GlyphMetrics(
+            advance = 0.944f,
+            bBoxSW = Point(-0.004f, -0.004f),
+            bBoxNE = Point(0.94f, 1.012f),
+            anchors = mapOf(),
+        ),
+        Glyph.ArticMarcatoBelow to GlyphMetrics(
+            advance = 0.944f,
+            bBoxSW = Point(-0.004f, -1.016f),
+            bBoxNE = Point(0.94f, 0.0f),
+            anchors = mapOf(),
+        ),
+        Glyph.FermataAbove to GlyphMetrics(
+            advance = 2.42f,
+            bBoxSW = Point(0.012f, -0.012f),
+            bBoxNE = Point(2.42f, 1.316f),
+            anchors = mapOf(),
+        ),
+        Glyph.FermataBelow to GlyphMetrics(
+            advance = 2.42f,
+            bBoxSW = Point(0.012f, -1.328f),
+            bBoxNE = Point(2.42f, 0.0f),
+            anchors = mapOf(),
         )
     )
 }

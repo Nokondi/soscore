@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.DirectionContent
@@ -317,6 +318,43 @@ class MusicXmlReaderTest {
         assertEquals(
             listOf("Tuplets SOScore can't show yet, such as septuplets, were replaced by rests: Piano, measure 1."),
             result.warnings.map { it.message },
+        )
+    }
+
+    private fun marks(vararg names: String, fermata: Boolean = false) = "<notations>" +
+        (if (names.isEmpty()) "" else "<articulations>${names.joinToString("") { "<$it/>" }}</articulations>") +
+        (if (fermata) "<fermata type=\"upright\"/>" else "") + "</notations>"
+
+    @Test
+    fun `articulations and fermatas are read onto their note, a chord's from any of its notes`() {
+        // The reader takes a chord's notes by their <chord/>, wherever it is.
+        val chord = note("C", 4, "half", 2, marks("staccato")) +
+            note("E", 4, "half", 2, "<chord/>" + marks("strong-accent", fermata = true))
+        val m = attributes() + note("D", 5, "quarter", 1, marks("tenuto", "accent", "staccatissimo")) +
+            rest("quarter", 1, marks(fermata = true)) + chord
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val (d, rest, c) = result.score.staff(0)
+        assertEquals(setOf(Articulation.TENUTO, Articulation.ACCENT, Articulation.STACCATISSIMO), d.articulations)
+        assertEquals(setOf(Articulation.FERMATA), rest.articulations)
+        assertEquals(setOf(Articulation.STACCATO, Articulation.MARCATO, Articulation.FERMATA), c.articulations)
+    }
+
+    @Test
+    fun `other articulations, and articulations on rests, are left out with a warning`() {
+        val m = attributes() + note("D", 5, "half", 2, marks("spiccato", "accent")) +
+            rest("half", 2, marks("staccato", fermata = true))
+        val result = read(doc(m))
+        val (d, rest) = result.score.staff(0)
+        assertEquals(setOf(Articulation.ACCENT), d.articulations)
+        assertEquals(setOf(Articulation.FERMATA), rest.articulations)
+        assertEquals(
+            listOf(
+                "Articulations other than staccato, staccatissimo, tenuto, accent and marcato, such as breath marks, " +
+                    "were left out",
+                "Articulations on rests were left out",
+            ),
+            result.warnings.map { it.what },
         )
     }
 

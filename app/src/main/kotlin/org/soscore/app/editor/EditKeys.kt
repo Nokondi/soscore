@@ -8,6 +8,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
@@ -15,6 +16,7 @@ import org.soscore.editing.NoteEdits
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.ElementRef
+import org.soscore.model.Articulation
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
 import org.soscore.model.Step
@@ -79,15 +81,19 @@ internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit
  * - 2 to 7 make the selected notes and rests a thirty-second to a whole, as in other notation programs (1, their
  *   sixty-fourth, explains there are none yet); the period adds or removes a dot;
  * - Control with 2 to 6 makes the selected note or rest a tuplet of that many notes, or removes it;
+ * - Shift with P, W, N, V, O and H puts a staccato, staccatissimo, tenuto, accent, marcato or fermata on the selected
+ *   notes, or takes it off ([ARTICULATION_KEYS]);
  * - Delete or Backspace turns a note into a rest, or takes a selected note out of its chord;
  * - A to G turn a selected rest into that note, or change a selected note to it.
  */
 internal fun editFor(event: KeyEvent): EditChoice? {
     val fixed = fixedEdit(event)
     val tuplet = tupletKey(event)
+    val mark = articulationKey(event)
     return when {
         fixed != null -> { _, _ -> fixed }
         tuplet != null -> { score, selection -> TupletEdits.toggle(tuplet, score, selection) }
+        mark != null -> { score, selection -> ArticulationEdits.toggle(mark, score, selection) }
         event.isCtrlPressed || event.isShiftPressed -> null
         else -> CHOSEN_KEYS[event.key]
     }
@@ -119,6 +125,23 @@ private fun fixedEdit(event: KeyEvent): Edit? {
         else -> LENGTH_KEYS[event.key] ?: LETTER_KEYS[event.key]
     }
 }
+
+/** Shift with a key of [ARTICULATION_KEYS] puts that articulation on, or takes it off: the articulation, or null. */
+internal fun articulationKey(event: KeyEvent): Articulation? =
+    ARTICULATION_KEYS[event.key]?.takeIf { event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed }
+
+/**
+ * Shift with these puts an articulation on, or takes it off: P for a staccato's point, W for a staccatissimo's wedge,
+ * N for tenuto and V for accent and O for marcato (as other notation programs have them), H to hold, a fermata.
+ */
+internal val ARTICULATION_KEYS: Map<Key, Articulation> = mapOf(
+    Key.P to Articulation.STACCATO,
+    Key.W to Articulation.STACCATISSIMO,
+    Key.N to Articulation.TENUTO,
+    Key.V to Articulation.ACCENT,
+    Key.O to Articulation.MARCATO,
+    Key.H to Articulation.FERMATA,
+)
 
 /** Control with these makes a tuplet of that many notes: a duplet to a sextuplet. */
 internal val TUPLET_KEYS: Map<Key, Int> = mapOf(

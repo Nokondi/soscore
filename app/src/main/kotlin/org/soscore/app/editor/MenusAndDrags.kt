@@ -24,6 +24,9 @@ import org.soscore.render.Ghost
 import org.soscore.render.ScoreTap
 import org.soscore.render.SymbolDragging
 
+/** The menu item and action that open the articulations panel. */
+internal const val ARTICULATIONS = "Articulations…"
+
 /** The context menu of [ref], open at ([x], [y]) on the score view, in pixels. */
 data class ContextMenu(val ref: ElementRef, val x: Float, val y: Float)
 
@@ -41,6 +44,8 @@ class Menus internal constructor(
     private val editing: EditorViewModel.Editing,
     private val ranges: RangeSelection,
     private val play: (PlayStart) -> Unit = {},
+    /** Opens the articulations panel, for the selection. */
+    private val articulations: () -> Unit = {},
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -131,6 +136,7 @@ class Menus internal constructor(
             MenuItem("Copy", true, ::copy),
             MenuItem("Paste", state.value.canPaste, ::paste),
             MenuItem("Clear", true) { editing.edit(MeasureEdits.clear) },
+            MenuItem(ARTICULATIONS, true, articulations),
             MenuItem("Insert measures before", true, ranges::insert),
             MenuItem("Delete measures", true, ranges::delete),
             MenuItem("Play these measures", start != null) { start?.let(play) },
@@ -166,7 +172,8 @@ class Menus internal constructor(
             item(LengthEdits.dotOrUndot(score, selection)),
             item(MoveEdits.swapPrevious),
             item(MoveEdits.swapNext),
-        ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) }
+        ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) } +
+            MenuItem(ARTICULATIONS, event != null, articulations)
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

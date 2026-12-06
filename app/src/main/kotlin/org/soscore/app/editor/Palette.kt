@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
@@ -63,6 +64,7 @@ import org.soscore.editing.SelectionSummary
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.TupletNames
+import org.soscore.model.Articulation
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 
@@ -90,6 +92,8 @@ internal class PaletteState(
     val tuplet: String? = null,
     /** Whether the selected note starts a slur (Edit mode), or a slur is being entered (Add mode). */
     val slurred: Boolean = false,
+    /** The articulations the selection has: in Add mode, the note just entered. */
+    val articulations: Set<Articulation> = emptySet(),
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -105,6 +109,7 @@ internal class PaletteState(
                 panel = state.signPanel,
                 playing = state.playing,
                 slurred = state.slurFrom != null,
+                articulations = ArticulationEdits.on(state.score, state.selection),
             )
         } else {
             PaletteState(
@@ -120,6 +125,7 @@ internal class PaletteState(
                 playing = state.playing,
                 tuplet = selected?.duration?.tuplet?.let(TupletNames::of),
                 slurred = selected != null && !selected.rest && SlurEdits.startsSlur(state.score, state.selection),
+                articulations = ArticulationEdits.on(state.score, state.selection),
             )
         }
     }
@@ -146,8 +152,9 @@ internal class PaletteActions(
 )
 
 /**
- * The palette: note lengths, a dot, notes or rests, the accidentals and a tie, and buttons that pop out panels of
- * clefs, keys, time signatures, barlines, dynamics, text and tempo marks, as buttons at least 48dp square,
+ * The palette: note lengths, a dot, notes or rests, the accidentals, a tie, a slur and a button that pops out a panel
+ * of articulations, and buttons that pop out panels of clefs, keys, time signatures, barlines, dynamics, text and
+ * tempo marks, as buttons at least 48dp square,
  * drawn with Bravura but named in words. The lengths are a group of radio buttons ("Quarter note, selected"); the
  * dot, rests and tie are switches. Down the left of the score, or [across] the bottom in narrow windows.
  */
@@ -172,9 +179,10 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
                 val canSlur = state.noteSelected || (state.adding && state.slurred)
                 Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }
+                SignButton(SignKind.ARTICULATIONS, state, actions)
             }
             Divider(across)
-            Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
+            Group(across) { for (kind in SignKind.entries - SignKind.ARTICULATIONS) SignButton(kind, state, actions) }
         }
         if (across) {
             Across(state.adding, actions.setMode, groups, play = { PlayButton(state.playing, actions.play) })

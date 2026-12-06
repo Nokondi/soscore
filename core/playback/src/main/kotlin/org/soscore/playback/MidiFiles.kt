@@ -15,7 +15,8 @@ import org.soscore.playback.MidiBytes.variable
  *
  * - **The first track:** the title, the tempo changes, and each time signature where it's played.
  * - **A track for each part:** its name, its instrument ([GeneralMidi]) on its own channel, and its notes, each a
- *   little short of its full length (at most a 32nd note), so repeated notes are heard apart. Channel 10 is left out:
+ *   little short of its full length (at most a 32nd note), so repeated notes are heard apart, or as long as its
+ *   [Touch] says (staccato, half its length). Channel 10 is left out:
  *   General MIDI keeps it for drums. Past 15 parts, channels are shared.
  * - **Length:** to the end of the last measure, rests and all.
  * - **The highest notes:** MIDI's keys go up to G 9 (127), the model's pitches to B double sharp 9 (133). Notes
@@ -107,8 +108,7 @@ object MidiFiles {
         events += TimedEvent(0, 1, byteArrayOf((PROGRAM or channel).toByte(), GeneralMidi.programFor(part).toByte()))
         for (note in timeline.notes) {
             if (note.part != p) continue
-            // A note sounds a little short, so the next is heard apart from it; under a slur, its whole length.
-            val sounding = if (note.legato) note.length else note.length - minOf(note.length / SHORTER_BY, MOST_SHORTER)
+            val sounding = sounding(note)
             val velocity = note.velocity.coerceIn(1, MAX_DATA)
             // Notes ending sort before notes starting at the same moment, so a repeated note sounds again.
             val key = keyOf(note.pitch).toByte()
@@ -118,6 +118,17 @@ object MidiFiles {
             events += TimedEvent(note.start + sounding, ENDS, off)
         }
         return track(events, timeline.length)
+    }
+
+    /**
+     * How long [note] sounds, in ticks: a little short, so the next is heard apart from it; under a slur or tenuto, its
+     * whole length; staccato, half; staccatissimo, a quarter.
+     */
+    private fun sounding(note: TimedNote): Int = when (note.touch) {
+        Touch.NORMAL -> note.length - minOf(note.length / SHORTER_BY, MOST_SHORTER)
+        Touch.HELD -> note.length
+        Touch.STACCATO -> maxOf(1, note.length / 2)
+        Touch.STACCATISSIMO -> maxOf(1, note.length / QUARTER_OF)
     }
 
     /** The MIDI key [pitch] (middle C 60) is played on: itself, or, outside MIDI's 0 to 127, by octaves into it. */
@@ -177,5 +188,6 @@ object MidiFiles {
     private const val CLOCKS_PER_CLICK: Byte = 24
     private const val THIRTY_SECONDS: Byte = 8
     private const val SHORTER_BY = 10
+    private const val QUARTER_OF = 4
     private const val MOST_SHORTER = Timeline.TICKS_PER_QUARTER / 8
 }

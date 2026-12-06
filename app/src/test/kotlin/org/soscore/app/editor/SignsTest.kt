@@ -10,6 +10,7 @@ import org.soscore.editing.EditResult
 import org.soscore.editing.InputCursor
 import org.soscore.layout.ScoreLayouter
 import org.soscore.model.DirectionContent
+import org.soscore.model.DynamicMark
 import org.soscore.model.TimeSignature
 
 /** The sign panels' items are named in words, and the dialogs say what's wrong with what's typed. */
@@ -28,7 +29,8 @@ class SignsTest {
         assertTrue("common time" in times)
         val tempos = Signs.choices(SignKind.TEMPO).map { it.spoken }
         assertTrue("Allegro, quarter note equals 130" in tempos)
-        assertEquals("pianissimo", Signs.choices(SignKind.DYNAMICS).first().spoken)
+        assertEquals("pianississimo", Signs.choices(SignKind.DYNAMICS).first().spoken)
+        assertEquals("Crescendo hairpin", Signs.choices(SignKind.DYNAMICS)[DynamicMark.entries.size].spoken)
     }
 
     @Test

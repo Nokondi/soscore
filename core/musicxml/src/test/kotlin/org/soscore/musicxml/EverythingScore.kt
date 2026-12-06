@@ -95,7 +95,11 @@ internal class EverythingScore {
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
+                // In time order: sfz, a diminuendo above the lower staff, and a crescendo on into the next measure.
+                Direction(id(), 960, DirectionContent.Dynamic(DynamicMark.SFZ)),
+                Direction(id(), 960, DirectionContent.Hairpin(false, 960), staff = 1, placement = Placement.ABOVE),
                 Direction(id(), 1920, DirectionContent.Text("cresc."), placement = Placement.BELOW),
+                Direction(id(), 1920, DirectionContent.Hairpin(true, 2880)),
             ),
         )
     }

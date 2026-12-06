@@ -27,6 +27,7 @@ import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
 import org.soscore.editing.Entry
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
@@ -37,6 +38,7 @@ import org.soscore.editing.Snapping
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HairpinNames
 import org.soscore.layout.LayoutOptions
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
@@ -57,6 +59,9 @@ enum class EditMode(val label: String) {
     ADD("Add"),
     EDIT("Edit"),
 }
+
+/** A hairpin being entered in Add mode: a [crescendo] or a diminuendo, from the cursor [from]. */
+data class HairpinStart(val crescendo: Boolean, val from: InputCursor)
 
 data class EditorUiState(
     val score: Score,
@@ -91,6 +96,8 @@ data class EditorUiState(
     val inputRest: Boolean = false,
     /** In Add mode, the note a slur starts on that the notes entered next join, after `S`; null if none is open. */
     val slurFrom: ElementId? = null,
+    /** In Add mode, the hairpin being entered: where it starts, and its kind. */
+    val hairpinFrom: HairpinStart? = null,
     /** The context menu, while it's open. */
     val menu: ContextMenu? = null,
     /** Whether something has been copied, so paste can be offered. */
@@ -211,6 +218,7 @@ class EditorViewModel : ViewModel() {
         placeEdit,
         { make -> editing.edit(make(null)) },
         { mark -> editing.chosen { score, selection -> ArticulationEdits.toggle(mark, score, selection) } },
+        { crescendo -> hairpinning.key(crescendo) },
     )
 
     /** Selecting ranges of measures, and inserting, adding and deleting measures. */
@@ -902,7 +910,7 @@ class EditorViewModel : ViewModel() {
     fun setMode(mode: EditMode) {
         val from = _state.value.selection.firstOrNull()
         val status = if (mode == EditMode.ADD) "Add mode" else "Edit mode"
-        update { it.copy(mode = mode, selection = emptySet(), status = status, slurFrom = null) }
+        update { it.copy(mode = mode, selection = emptySet(), status = status, slurFrom = null, hairpinFrom = null) }
         if (mode != EditMode.ADD) return
         val length = lengthName(_state.value.inputDuration)
         moveCursor { s ->
@@ -1060,6 +1068,37 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    /** Entering hairpins in Add mode, with `<` and `>`. */
+    val hairpinning = Hairpinning()
+
+    inner class Hairpinning {
+        /** What `<` (a [crescendo]) or `>` does, from the Dynamics panel: as the key does in the mode. */
+        fun key(crescendo: Boolean) {
+            if (_state.value.mode == EditMode.ADD) {
+                toggle(crescendo)
+            } else {
+                editing.chosen { score, selection -> HairpinEdits.key(crescendo, score, selection) }
+            }
+        }
+
+        /**
+         * Starts a hairpin, a [crescendo] or a diminuendo, at the cursor, or ends the one being entered at the cursor
+         * (whichever key ends it). Made in turn with the edits, so it starts and ends where the notes typed before it
+         * left the cursor.
+         */
+        fun toggle(crescendo: Boolean) = runEdit { s ->
+            val open = _state.value.hairpinFrom
+            if (open != null) {
+                _state.update { it.copy(hairpinFrom = null) }
+                s.perform(HairpinEdits.between(open.crescendo, open.from, s.cursor))
+            } else {
+                _state.update { it.copy(hairpinFrom = HairpinStart(crescendo, s.cursor)) }
+                val what = HairpinNames.of(crescendo).replaceFirstChar { it.uppercase() }
+                "$what started. Enter the notes under it, then press less than or greater than again to end it."
+            }
+        }
+    }
+
     /** Entering music in Add mode, at the input cursor. */
     val entering = Entering()
 
@@ -1118,6 +1157,8 @@ class EditorViewModel : ViewModel() {
             ScoreAction("Add this pitch to the chord before") { chord() },
             ScoreAction("Enter a triplet here") { tuplet(TRIPLET) },
             ScoreAction("Start or end a slur") { slurring.toggle() },
+            ScoreAction("Start or end a crescendo hairpin") { hairpinning.toggle(crescendo = true) },
+            ScoreAction("Start or end a diminuendo hairpin") { hairpinning.toggle(crescendo = false) },
             ScoreAction("Longer notes", ::longer),
             ScoreAction("Shorter notes", ::shorter),
         )

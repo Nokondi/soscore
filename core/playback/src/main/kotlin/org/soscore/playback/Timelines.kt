@@ -5,12 +5,12 @@ import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
 import org.soscore.model.ElementId
 import org.soscore.model.Event
+import org.soscore.model.MeasureTimes
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.Slurs
-import org.soscore.model.TimeSignature
 
 /**
  * Makes a [Timeline] of a score: what it sounds like, played.
@@ -30,7 +30,7 @@ import org.soscore.model.TimeSignature
 object Timelines {
     fun of(score: Score): Timeline {
         val structure = score.parts.firstOrNull()?.measures.orEmpty()
-        val lengths = lengths(score)
+        val lengths = MeasureTimes.lengths(score)
         val played = mutableListOf<PlayedMeasure>()
         var at = 0
         for (index in order(score)) {
@@ -105,22 +105,6 @@ object Timelines {
             i++
         }
         return order
-    }
-
-    /** Each measure's length, by index: its time signature's, or more if a staff of any part holds more. */
-    private fun lengths(score: Score): List<Int> {
-        val count = score.parts.maxOfOrNull { it.measures.size } ?: 0
-        var time = TimeSignature.FOUR_FOUR
-        return (0 until count).map { i ->
-            score.parts.firstOrNull()?.measures?.getOrNull(i)?.time?.let { time = it }
-            val held = score.parts.maxOf { part ->
-                part.measures.getOrNull(i)?.staves?.maxOf { staff ->
-                    staff.events.sumOf { if (it is RestEvent && it.fullMeasure) 0 else it.duration.ticks }
-                } ?: 0
-            }
-            val pickup = score.parts.firstOrNull()?.measures?.getOrNull(i)?.pickup == true
-            if (pickup && held > 0) held else maxOf(time.measureTicks, held)
-        }
     }
 
     /**
@@ -227,46 +211,5 @@ private class StaffNotes(
 
     private companion object {
         const val MAX_VELOCITY = 127
-    }
-}
-
-/** How hard a part's notes are played: from its dynamic marks, in the order they're played. */
-internal class Dynamics(private val marks: List<Pair<Int, Int>>) {
-    /** The velocity at [tick]: the latest mark's, or mf's before any. */
-    fun at(tick: Int): Int = marks.lastOrNull { it.first <= tick }?.second ?: MF
-
-    companion object {
-        /** MIDI velocities for pp, p, mp, mf, f and ff. */
-        val VELOCITIES = listOf(33, 49, 64, 80, 96, 112)
-        private val MF = VELOCITIES[3]
-
-        /**
-         * [part]'s dynamic marks, by when they're reached in [played]; and, where a repeat goes back, the dynamic in
-         * force there in the score, so the second time through starts as the first did (p before a repeat and f
-         * near its end: the repeat starts again at p). A mark where the repeat starts is played again itself.
-         */
-        fun of(part: Part, played: List<PlayedMeasure>): Dynamics {
-            // (when, priority, velocity): at one moment a mark comes after, and so wins over, a dynamic restored.
-            val events = mutableListOf<Triple<Int, Int, Int>>()
-            for ((i, measure) in played.withIndex()) {
-                if (i > 0 && measure.index <= played[i - 1].index) {
-                    events += Triple(measure.start, 0, before(part, measure.index))
-                }
-                for ((offset, velocity) in marksIn(part, measure.index)) {
-                    events += Triple(measure.start + offset, 1, velocity)
-                }
-            }
-            return Dynamics(events.sortedWith(compareBy({ it.first }, { it.second })).map { it.first to it.third })
-        }
-
-        /** The velocities of measure [index]'s dynamic marks in [part], each with its offset into the measure. */
-        private fun marksIn(part: Part, index: Int): List<Pair<Int, Int>> =
-            part.measures.getOrNull(index)?.directions.orEmpty().mapNotNull { d ->
-                (d.content as? DirectionContent.Dynamic)?.let { d.offset to VELOCITIES[it.mark.ordinal] }
-            }.sortedBy { it.first }
-
-        /** The velocity in force at the start of measure [index] of [part], reading the score in order. */
-        private fun before(part: Part, index: Int): Int =
-            (index - 1 downTo 0).firstNotNullOfOrNull { marksIn(part, it).lastOrNull()?.second } ?: MF
     }
 }

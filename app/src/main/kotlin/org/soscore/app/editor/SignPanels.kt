@@ -96,6 +96,8 @@ class SignPlacing internal constructor(
     private val toSelection: ((InputCursor?) -> Edit) -> Unit,
     /** Puts an articulation on the selected notes, or takes it off. */
     private val articulate: (Articulation) -> Unit = {},
+    /** What `<` (true) or `>` (false) does. */
+    private val hairpin: (Boolean) -> Unit = {},
 ) {
     /** Where the open "Other…" dialog's sign goes: where the choice that opened it would have gone. */
     private var dialogTarget = place
@@ -124,6 +126,11 @@ class SignPlacing internal constructor(
         choice.mark?.let { mark ->
             close()
             articulate(mark)
+            return
+        }
+        choice.hairpin?.let { crescendo ->
+            close()
+            hairpin(crescendo)
             return
         }
         val make = choice.make

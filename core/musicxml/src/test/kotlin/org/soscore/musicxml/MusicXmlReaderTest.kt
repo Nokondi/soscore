@@ -321,6 +321,42 @@ class MusicXmlReaderTest {
         )
     }
 
+    private fun wedge(type: String, number: Int = 1) =
+        """<direction><direction-type><wedge type="$type" number="$number"/></direction-type></direction>"""
+
+    @Test
+    fun `hairpins are read from their start to their stop, across barlines, by number`() {
+        // A crescendo from beat 2 of measure 1 to beat 2 of measure 2, and a diminuendo, number 2, inside it.
+        val m1 = attributes() + note("C", 5, "quarter", 1) + wedge("crescendo") + note("D", 5, "quarter", 1) +
+            wedge("diminuendo", 2) + note("E", 5, "quarter", 1) + wedge("stop", 2) + note("F", 5, "quarter", 1)
+        val m2 = note("G", 5, "quarter", 1) + wedge("stop") + note("A", 5, "half", 2) +
+            "<direction><direction-type><dynamics><sfz/><fp/><ppp/><fff/><sf/><rfz/></dynamics>" +
+            "</direction-type></direction>" +
+            note("B", 5, "quarter", 1)
+        val result = read(doc(m1, m2))
+        assertEquals(emptyList(), result.warnings)
+        val directions = result.score.parts[0].measures[0].directions
+        val q = Duration.QUARTER.ticks
+        assertEquals(listOf(q, 2 * q), directions.map { it.offset })
+        assertEquals(
+            listOf(DirectionContent.Hairpin(true, 4 * q), DirectionContent.Hairpin(false, q)),
+            directions.map { it.content },
+        )
+        val marks = result.score.parts[0].measures[1].directions.map { (it.content as DirectionContent.Dynamic).mark }
+        assertEquals(
+            listOf(DynamicMark.SFZ, DynamicMark.FP, DynamicMark.PPP, DynamicMark.FFF, DynamicMark.SF, DynamicMark.RFZ),
+            marks,
+        )
+    }
+
+    @Test
+    fun `a hairpin without a stop is left out with a warning`() {
+        val m = attributes() + wedge("crescendo") + note("C", 5, "whole", 4)
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.score.parts[0].measures[0].directions)
+        assertEquals(listOf("Hairpins without an end were left out"), result.warnings.map { it.what })
+    }
+
     private fun marks(vararg names: String, fermata: Boolean = false) = "<notations>" +
         (if (names.isEmpty()) "" else "<articulations>${names.joinToString("") { "<$it/>" }}</articulations>") +
         (if (fermata) "<fermata type=\"upright\"/>" else "") + "</notations>"

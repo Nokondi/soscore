@@ -61,15 +61,37 @@ internal class DirectionSpace(staffTop: Float, width: Float) {
 /**
  * Draws [direction] at [x] (the column of the notes it falls on), placed by [space]. Dynamics go below the staff
  * and are centred under the note; text and tempo marks go above, starting at the note. A direction's own
- * placement overrides this. Returns its tap target, for the caller to put in reading order.
+ * placement overrides this. Returns its tap target, for the caller to put in reading order. Not for a hairpin, which
+ * runs across measures and is drawn with the others on its line ([hairpins]).
  */
 internal fun StaffDrawer.direction(direction: Direction, x: Float, space: DirectionSpace): HitTarget {
     val owner = ElementRef.DirectionRef(direction.id)
     return when (val c = direction.content) {
         is DirectionContent.Dynamic -> dynamic(c.mark, x, direction.placement != Placement.ABOVE, space, owner)
+
         is DirectionContent.Text -> text(c.text, x, direction.placement == Placement.BELOW, space, owner)
+
         is DirectionContent.Tempo -> tempo(c, x, direction.placement == Placement.BELOW, space, owner)
+
+        // Drawn once the line's measures are, as it runs across them: see [hairpins].
+        is DirectionContent.Hairpin -> error("A hairpin is drawn with the line's hairpins")
     }
+}
+
+/** The glyph a dynamic is drawn with. */
+internal fun dynamicGlyph(mark: DynamicMark): Glyph = when (mark) {
+    DynamicMark.PPP -> Glyph.DynamicPPP
+    DynamicMark.PP -> Glyph.DynamicPP
+    DynamicMark.P -> Glyph.DynamicPiano
+    DynamicMark.MP -> Glyph.DynamicMP
+    DynamicMark.MF -> Glyph.DynamicMF
+    DynamicMark.F -> Glyph.DynamicForte
+    DynamicMark.FF -> Glyph.DynamicFF
+    DynamicMark.FFF -> Glyph.DynamicFFF
+    DynamicMark.SF -> Glyph.DynamicSforzando1
+    DynamicMark.SFZ -> Glyph.DynamicSforzato
+    DynamicMark.RFZ -> Glyph.DynamicRinforzando2
+    DynamicMark.FP -> Glyph.DynamicFortePiano
 }
 
 private fun StaffDrawer.dynamic(
@@ -79,14 +101,7 @@ private fun StaffDrawer.dynamic(
     space: DirectionSpace,
     owner: ElementRef,
 ): HitTarget {
-    val glyph = when (mark) {
-        DynamicMark.PP -> Glyph.DynamicPP
-        DynamicMark.P -> Glyph.DynamicPiano
-        DynamicMark.MP -> Glyph.DynamicMP
-        DynamicMark.MF -> Glyph.DynamicMF
-        DynamicMark.F -> Glyph.DynamicForte
-        DynamicMark.FF -> Glyph.DynamicFF
-    }
+    val glyph = dynamicGlyph(mark)
     val m = Bravura.metrics(glyph)
     val left = x + Engraving.headWidth / 2 - m.width / 2
     val top = space.place(left + m.bBoxSW.x, left + m.bBoxNE.x, m.height, above = !below)

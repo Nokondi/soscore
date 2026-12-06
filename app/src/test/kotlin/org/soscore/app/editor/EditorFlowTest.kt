@@ -27,6 +27,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.soscore.layout.ElementRef
 import org.soscore.model.Articulation
+import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
@@ -185,6 +186,43 @@ class EditorFlowTest {
         )
         val actions = viewModel.editing.actionsFor(viewModel.state.value.selection.first()).map { it.label }
         assertEquals(true, "Remove tenuto" in actions && "Articulations…" in actions, actions.toString())
+    }
+
+    private val firstDirections get() = viewModel.state.value.score.parts[0].measures[0].directions
+
+    @Test
+    fun `in Edit mode less than adds a crescendo to the next note, lengthens it, and Alt Shift left shortens it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Added. crescendo hairpin, beat 1, measure 1, to beat 2, measure 1")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Lengthened. crescendo hairpin, beat 1, measure 1, to beat 3, measure 1")
+        keys { withKeyDown(Key.AltLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionLeft) } } }
+        status("Shortened. crescendo hairpin, beat 1, measure 1, to beat 2, measure 1")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Period) } }
+        status("Changed. diminuendo hairpin")
+        val q = Duration.QUARTER.ticks
+        assertEquals(listOf(DirectionContent.Hairpin(false, q)), firstDirections.map { it.content })
+        val actions = viewModel.editing.actionsFor(viewModel.state.value.selection.first()).map { it.label }
+        assertEquals(true, "Lengthen hairpin" in actions && "Remove" in actions, actions.toString())
+    }
+
+    @Test
+    fun `in Add mode less than starts a hairpin at the cursor, and again ends it there`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Crescendo hairpin started")
+        for (key in listOf(Key.C, Key.D, Key.E)) keys { pressKey(key) }
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Added crescendo hairpin, beat 1, measure 1, to beat 4, measure 1")
+        assertEquals(
+            listOf(DirectionContent.Hairpin(true, 3 * Duration.QUARTER.ticks)),
+            firstDirections.map {
+                it.content
+            },
+        )
     }
 
     @Test

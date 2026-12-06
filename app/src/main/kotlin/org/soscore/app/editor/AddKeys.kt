@@ -17,7 +17,8 @@ import org.soscore.render.ScoreCursor
  * - up and down arrows move it a staff position, an octave with Control, and to the staff above or below with Alt;
  * - A to G enter that note, in the octave nearest the note before; with Shift, add it above the chord just entered;
  * - Enter enters a note at the cursor's pitch, and R a rest; S starts a slur at the note just entered, which the
- *   notes entered next join, and S again ends it;
+ *   notes entered next join, and S again ends it; `<` and `>` start a crescendo or diminuendo hairpin at the cursor,
+ *   and either again ends it at the cursor;
  * - 2 to 7 choose the length entered, and the period dots it; Control with 2 to 6 enters a tuplet of that many
  *   notes in its time, whose notes are entered next;
  * - plus, minus and T sharpen, flatten and tie the note just entered, and Shift with P, W, N, V, O and H put an
@@ -25,7 +26,8 @@ import org.soscore.render.ScoreCursor
  */
 internal fun handleAddKey(event: KeyEvent, viewModel: EditorViewModel): Boolean {
     val action = cursorKey(event, viewModel.inputCursor) ?: tupletEntry(event, viewModel.entering)
-        ?: slurKey(event, viewModel.slurring) ?: entryKey(event, viewModel.entering)
+        ?: slurKey(event, viewModel.slurring) ?: hairpinKey(event, viewModel.hairpinning)
+        ?: entryKey(event, viewModel.entering)
         ?: noteKey(event, viewModel.editing)
         ?: return false
     action()
@@ -65,6 +67,10 @@ private fun slurKey(event: KeyEvent, slurring: EditorViewModel.Slurring): (() ->
     val alone = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed
     return if (event.key == Key.S && alone) slurring::toggle else null
 }
+
+/** `<` and `>` start a crescendo or diminuendo hairpin at the cursor, or end the one being entered there. */
+private fun hairpinKey(event: KeyEvent, hairpinning: EditorViewModel.Hairpinning): (() -> Unit)? =
+    hairpinKind(event)?.let { crescendo -> { hairpinning.toggle(crescendo) } }
 
 /** Control with 2 to 6 enters a tuplet of that many notes at the cursor. */
 private fun tupletEntry(event: KeyEvent, entering: EditorViewModel.Entering): (() -> Unit)? =

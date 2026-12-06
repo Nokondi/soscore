@@ -7,12 +7,13 @@ import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.Placement
 
-/** Reads `<direction>`: dynamics, text and tempo marks. */
+/** Reads `<direction>`: dynamics, hairpins, text and tempo marks. */
 internal object DirectionReading {
 
     /** What one `<direction>` holds, gathered from its `<direction-type>` children. */
     private class Gathered {
         val dynamics = mutableListOf<DirectionContent>()
+        val wedges = mutableListOf<XmlNode>()
         val words = mutableListOf<String>()
         var metronome: Pair<Duration, Int>? = null
     }
@@ -41,11 +42,24 @@ internal object DirectionReading {
         for (content in g.dynamics + listOfNotNull(textOrTempo)) {
             m.directions += Direction(part.newId(), offset, content, staff, placement)
         }
+        hairpins(m, g.wedges, offset, staff, placement)
+    }
+
+    /**
+     * A hairpin's start is a direction, its length found when its stop is read; its stop is nothing of its own.
+     */
+    private fun hairpins(m: MeasureReader, wedges: List<XmlNode>, offset: Int, staff: Int, placement: Placement?) {
+        for (wedge in wedges) {
+            val (id, hairpin) = m.part.hairpins.read(wedge, staff, m.part.measures.size, offset) ?: continue
+            m.directions += Direction(id, offset, hairpin, staff, placement)
+        }
     }
 
     private fun gather(m: MeasureReader, item: XmlNode, g: Gathered) {
         when (item.name) {
             "dynamics" -> g.dynamics += dynamics(m, item)
+
+            "wedge" -> g.wedges += item
 
             // Whitespace kept where the file asks, as in <words xml:space="preserve">  dolce</words>.
             "words" -> item.words.takeIf { it.isNotBlank() }?.let(g.words::add)
@@ -58,7 +72,11 @@ internal object DirectionReading {
 
     private fun dynamics(m: MeasureReader, d: XmlNode): List<DirectionContent> = d.children.mapNotNull { mark ->
         val known = DynamicMark.entries.firstOrNull { it.name.lowercase() == mark.name }
-        if (known == null) m.part.warn("Dynamics other than pp to ff, such as sfz, were left out")
+        if (known ==
+            null
+        ) {
+            m.part.warn("Dynamics other than ppp to fff, sf, sfz, rfz and fp, such as sfp, were left out")
+        }
         known?.let { DirectionContent.Dynamic(it) }
     }
 
@@ -77,7 +95,6 @@ internal object DirectionReading {
     }
 
     private val OTHER_DIRECTIONS = mapOf(
-        "wedge" to "Hairpins (crescendo and diminuendo) were left out",
         "pedal" to "Pedal marks were left out",
         "octave-shift" to "Octave lines, such as 8va, were left out",
         "rehearsal" to "Rehearsal marks were left out",

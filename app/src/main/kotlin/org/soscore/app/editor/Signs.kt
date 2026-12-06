@@ -3,10 +3,12 @@ package org.soscore.app.editor
 import androidx.compose.ui.input.key.Key
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
 import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
+import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
@@ -37,12 +39,15 @@ enum class SignKind(val label: String, val glyph: String, val key: Key, val text
  * One item of a sign panel: [label] as shown, [spoken] as screen readers say it, and the edit it makes at the input
  * cursor in Add mode, or at the selection in Edit mode (given null). An item with no edit asks for the details in a
  * dialog: another time signature, text or tempo. An articulation's item ([mark]) adds it to the selected notes, or
- * takes it off if they have it.
+ * takes it off if they have it. A hairpin's item does what `<` or `>` does: in Add mode, starts or ends a hairpin at
+ * the cursor; in Edit mode, adds one from the selected note, or lengthens or changes a selected one.
  */
 class SignChoice(
     val label: String,
     val spoken: String = label,
     val mark: Articulation? = null,
+    /** For a hairpin's item: true for a crescendo, false for a diminuendo; null for any other. */
+    val hairpin: Boolean? = null,
     val make: ((InputCursor?) -> Edit)?,
 )
 
@@ -75,6 +80,11 @@ object Signs {
             val name = Descriptions.dynamic(mark)
             SignChoice("${mark.name.lowercase()}  $name", name) { at ->
                 MarkEdits.direction(DirectionContent.Dynamic(mark), at)
+            }
+        } + listOf(true, false).map { crescendo ->
+            val name = HairpinNames.of(crescendo).replaceFirstChar { it.uppercase() }
+            SignChoice(if (crescendo) "<  $name" else ">  $name", name, hairpin = crescendo) { _ ->
+                HairpinEdits.add(crescendo)
             }
         }
 

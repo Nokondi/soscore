@@ -114,7 +114,7 @@ class TimelineTest {
             ),
         )
         assertEquals(listOf(Touch.STACCATO, Touch.STACCATISSIMO, Touch.HELD, Touch.NORMAL), t.notes.map { it.touch })
-        val mf = Dynamics.VELOCITIES[3]
+        val mf = Dynamics.LEVELS.getValue(DynamicMark.MF)
         assertEquals(listOf(mf + Timelines.ACCENT, mf + Timelines.MARCATO, mf, mf), t.notes.map { it.velocity })
     }
 
@@ -273,6 +273,50 @@ class TimelineTest {
             .copy(directions = listOf(Direction(id(), 2 * q, DirectionContent.Dynamic(DynamicMark.P))))
         val t = Timelines.of(score(m, measure(note(Step.G, d = Duration.WHOLE))))
         assertEquals(listOf(80, 80, 49, 49, 49), t.notes.map { it.velocity })
+    }
+
+    @Test
+    fun `a hairpin goes from the level where it starts to the dynamic at its end, note by note`() {
+        fun d(offset: Int, content: DirectionContent) = Direction(id(), offset, content)
+        // p, a crescendo over four quarters, f on the next measure's first note.
+        val m1 = measure(note(Step.C), note(Step.D), note(Step.E), note(Step.F))
+            .copy(
+                directions = listOf(
+                    d(0, DirectionContent.Dynamic(DynamicMark.P)),
+                    d(0, DirectionContent.Hairpin(true, 4 * q)),
+                ),
+            )
+        val m2 = measure(note(Step.G, d = Duration.WHOLE))
+            .copy(directions = listOf(d(0, DirectionContent.Dynamic(DynamicMark.F))))
+        val p = 49
+        val f = 96
+        assertEquals(
+            listOf(p, p + (f - p) / 4, p + (f - p) / 2, p + 3 * (f - p) / 4, f),
+            Timelines.of(score(m1, m2)).notes.map { it.velocity },
+        )
+        // With no dynamic at its end, a diminuendo goes a level down, and stays there.
+        val alone = measure(note(Step.C, d = Duration.HALF), note(Step.D, d = Duration.HALF))
+            .copy(directions = listOf(d(0, DirectionContent.Hairpin(false, 2 * q))))
+        val mf = Dynamics.LEVELS.getValue(DynamicMark.MF)
+        assertEquals(
+            listOf(mf, mf - Dynamics.HAIRPIN_STEP),
+            Timelines.of(score(alone)).notes.map { it.velocity },
+        )
+    }
+
+    @Test
+    fun `sforzando accents its note alone, and fortepiano is loud then at once soft`() {
+        fun marked(offset: Int, mark: DynamicMark) = Direction(id(), offset, DirectionContent.Dynamic(mark))
+        val m = measure(note(Step.C), note(Step.D), note(Step.E), note(Step.F))
+            .copy(
+                directions = listOf(
+                    marked(0, DynamicMark.P),
+                    marked(q, DynamicMark.SFZ),
+                    marked(3 * q, DynamicMark.FP),
+                ),
+            )
+        val t = Timelines.of(score(m, measure(note(Step.G, d = Duration.WHOLE))))
+        assertEquals(listOf(49, 49 + 32, 49, 96, 49), t.notes.map { it.velocity })
     }
 
     @Test

@@ -4,6 +4,7 @@ import org.soscore.layout.LayoutItem.TextItem
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
+import org.soscore.model.DirectionContent
 import org.soscore.model.ElementId
 import org.soscore.model.Part
 
@@ -68,17 +69,14 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), 0f, left, Staff.HEIGHT))
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
             measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), space) }
-            d.ties(
-                plan.ties(s, sys.measureIndices),
-                lineStart = tieContinuationStart(measures.first().contentLeft),
-                lineEnd =
-                    right - 1f,
-            )
+            d.ties(plan.ties(s, sys.measureIndices), tieContinuationStart(measures.first().contentLeft), right - 1f)
             d.slurs(
                 plan.slurs(s, sys.measureIndices),
                 lineStart = measures.first().contentLeft - SLUR_INSET,
                 lineEnd = right - SLUR_INSET,
             )
+            val hairpins = plan.hairpins(s, sys.measureIndices)
+            if (hairpins.isNotEmpty()) inReadingOrder(d, s, d.hairpins(plan, s, hairpins, measures, space))
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
             d
@@ -154,7 +152,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         space.catchUp(d.items)
         // Each direction's tap target goes just before the events at or after its beat. Inserting from the last
         // keeps the earlier positions valid, and keeps directions at the same beat in their own order.
-        measure.directions.filter { it.staff == staffInPart }
+        measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Hairpin }
             .map { it to d.direction(it, g.xAt(it.offset), space) }
             .sortedBy { (dir, _) -> dir.offset }
             .asReversed()
@@ -201,6 +199,32 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         val x = { id: ElementId -> g.columnX[columnOf.getValue(id)] }
         measure.tuplets.filter { it.staff == s }.forEach { d.tuplet(it, x, drawnFrom) }
         return starts + d.hits.size
+    }
+
+    /**
+     * Puts each of [hits], the tap targets of hairpins starting on this line of staff [s], in [d]'s in reading order:
+     * just before the first note or rest at or after where it starts, as a dynamic there is.
+     */
+    private fun inReadingOrder(d: StaffDrawer, s: Int, hits: List<HitTarget>) {
+        val staffInPart = plan.staves[s].staffInPart
+        // Each event's moment in the score's time.
+        val at = HashMap<ElementId, Int>()
+        plan.staves[s].part.measures.forEachIndexed { m, measure ->
+            var t = plan.starts[m]
+            for (e in measure.staves[staffInPart].events) {
+                at[e.id] = t
+                t += e.duration.ticks
+            }
+        }
+        for (hit in hits) {
+            val ref = hit.ref as ElementRef.DirectionRef
+            val start = plan.hairpinSpans[s].first { it.direction.id == ref.directionId }.startTick
+            val before = d.hits.indexOfFirst { h ->
+                val id = (h.ref as? ElementRef.NoteRef)?.eventId ?: (h.ref as? ElementRef.EventRef)?.eventId
+                id != null && (at[id] ?: -1) >= start
+            }
+            if (before < 0) d.hits += hit else d.hits.add(before, hit)
+        }
     }
 
     /**

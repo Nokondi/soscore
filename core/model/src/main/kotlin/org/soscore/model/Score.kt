@@ -196,10 +196,24 @@ sealed interface DirectionContent {
             require(text.isNotBlank() || beat != null) { "a tempo mark needs text, a metronome mark, or both" }
         }
     }
+
+    /**
+     * A hairpin: a [crescendo] (opening out) or a diminuendo, from its direction's moment for [length] ticks of the
+     * score as written, repeats not taken ([MeasureTimes]). Kept by its length, it ends at the same moment when the
+     * measures are rebarred.
+     */
+    data class Hairpin(val crescendo: Boolean, val length: Int) : DirectionContent {
+        init {
+            require(length > 0) { "a hairpin needs a length, was $length" }
+        }
+    }
 }
 
-/** Dynamic marks in v1, softest first. */
-enum class DynamicMark { PP, P, MP, MF, F, FF }
+/**
+ * Dynamic marks: the levels, softest first, then those that accent a moment (sforzando, sforzato, rinforzando) and
+ * fortepiano, loud then at once soft.
+ */
+enum class DynamicMark { PPP, PP, P, MP, MF, F, FF, FFF, SF, SFZ, RFZ, FP }
 
 /**
  * An instrument's line in the score. [staves] is 1 for most instruments and 2 for a piano grand staff;

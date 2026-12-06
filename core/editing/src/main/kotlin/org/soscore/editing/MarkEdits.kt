@@ -3,6 +3,7 @@ package org.soscore.editing
 import org.soscore.layout.AttributeKind
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HairpinNames
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -87,6 +88,7 @@ object MarkEdits {
         is DirectionContent.Dynamic -> "Add dynamic"
         is DirectionContent.Text -> "Add text"
         is DirectionContent.Tempo -> "Add tempo mark"
+        is DirectionContent.Hairpin -> "Add ${HairpinNames.of(content.crescendo)}"
     }
 }
 

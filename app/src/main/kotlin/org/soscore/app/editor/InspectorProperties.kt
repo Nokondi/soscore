@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.soscore.editing.Edit
 import org.soscore.editing.EditResult
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.Inspection
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
@@ -34,6 +35,7 @@ import org.soscore.editing.MeasureEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
 import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
@@ -138,6 +140,7 @@ internal fun DirectionProperties(content: DirectionContent, actions: InspectorAc
     is DirectionContent.Dynamic -> SignField("Dynamic", Descriptions.dynamic(content.mark), SignKind.DYNAMICS, actions)
     is DirectionContent.Text -> TextProperties(content, actions)
     is DirectionContent.Tempo -> TempoProperties(content, actions)
+    is DirectionContent.Hairpin -> HairpinProperties(content, actions)
 }
 
 @Composable

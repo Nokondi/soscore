@@ -12,6 +12,8 @@ import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
+import org.soscore.model.MeasureTimes
+import org.soscore.model.Moment
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Part
@@ -92,17 +94,25 @@ object Descriptions {
 
     /** Dynamics by their Italian names, as musicians say them. */
     fun dynamic(mark: DynamicMark): String = when (mark) {
+        DynamicMark.PPP -> "pianississimo"
         DynamicMark.PP -> "pianissimo"
         DynamicMark.P -> "piano"
         DynamicMark.MP -> "mezzo-piano"
         DynamicMark.MF -> "mezzo-forte"
         DynamicMark.F -> "forte"
         DynamicMark.FF -> "fortissimo"
+        DynamicMark.FFF -> "fortississimo"
+        DynamicMark.SF -> "sforzando"
+        DynamicMark.SFZ -> "sforzato"
+        DynamicMark.RFZ -> "rinforzando"
+        DynamicMark.FP -> "fortepiano"
     }
 
-    /** "tempo, Adagio, quarter note equals 60", "text, dolce", "forte". */
+    /** "tempo, Adagio, quarter note equals 60", "text, dolce", "forte", "crescendo hairpin". */
     fun direction(content: DirectionContent): String = when (content) {
         is DirectionContent.Dynamic -> dynamic(content.mark)
+
+        is DirectionContent.Hairpin -> HairpinNames.of(content.crescendo)
 
         is DirectionContent.Text -> "text, ${content.text}"
 
@@ -171,6 +181,11 @@ object TupletNames {
     )
 }
 
+/** Hairpins by name: "crescendo hairpin", "diminuendo hairpin". */
+object HairpinNames {
+    fun of(crescendo: Boolean): String = if (crescendo) "crescendo hairpin" else "diminuendo hairpin"
+}
+
 /** Articulations by name: "staccato", "accent", "fermata". */
 object ArticulationNames {
     fun of(a: Articulation): String = a.name.lowercase()
@@ -215,6 +230,9 @@ class ScoreDescriber(score: Score) {
     private class Located(val part: Part, val index: Int, val measure: Measure, val time: TimeSignature)
 
     private val metadata = score.metadata
+
+    /** Where each measure starts in the score's time, for where hairpins end. */
+    private val starts = MeasureTimes.starts(score)
 
     private val measures: Map<ElementId, Located> = buildMap {
         for (part in score.parts) {
@@ -429,10 +447,24 @@ class ScoreDescriber(score: Score) {
         return "$span, $staves"
     }
 
-    /** "forte, beat 1, measure 4". */
+    /** "forte, beat 1, measure 4"; "crescendo hairpin, beat 1, measure 4, to beat 3, measure 5". */
     private fun direction(ref: ElementRef.DirectionRef): String {
         val (located, direction) = directions[ref.directionId] ?: return ""
         val beat = Descriptions.beat(direction.offset, located.time)
-        return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}"
+        val end = (direction.content as? DirectionContent.Hairpin)?.let { hairpin ->
+            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + hairpin.length, true)
+            located.part.measures.getOrNull(end.measure)?.id?.let(measures::get)?.let { at ->
+                ", to " + hairpinEnd(end, starts, number(at), at.time)
+            }
+        }
+        return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}${end.orEmpty()}"
     }
 }
+
+/** Where a hairpin ends, at [end] in measure number [number]: "beat 3, measure 5", or "the end of measure 5". */
+private fun hairpinEnd(end: Moment, starts: List<Int>, number: Int, time: TimeSignature): String =
+    if (end.offset >= starts[end.measure + 1] - starts[end.measure]) {
+        "the end of measure $number"
+    } else {
+        "${Descriptions.beat(end.offset, time)}, measure $number"
+    }

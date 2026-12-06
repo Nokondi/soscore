@@ -79,6 +79,11 @@ internal val SHORTCUTS = listOf(
             Shortcut("R", "R", "Enter a rest"),
             Shortcut("S", "S", "Start a slur at the note just entered, which the next notes join; S again ends it"),
             Shortcut(
+                "< and >",
+                "Less than, and greater than",
+                "Start a crescendo or diminuendo hairpin at the cursor; either again ends it at the cursor",
+            ),
+            Shortcut(
                 "2 to 7, and .",
                 "2 to 7, and period",
                 "Choose the length to enter, from thirty-second to whole, and dot it",
@@ -116,6 +121,16 @@ internal val SHORTCUTS = listOf(
             Shortcut("T", "T", "Add or remove a tie to the next note"),
             Shortcut("S", "S", "Slur the note to the next, or extend its slur to the note after"),
             Shortcut("Shift+S", "Shift S", "Shorten the slur by a note, or remove it"),
+            Shortcut(
+                "< and >",
+                "Less than, and greater than",
+                "Add a crescendo or diminuendo hairpin to the next note; on a selected hairpin, lengthen or change it",
+            ),
+            Shortcut(
+                "Alt+Shift+← and Alt+Shift+→",
+                "Alt Shift left and right arrows",
+                "Shorten or lengthen the selected hairpin by a note",
+            ),
             Shortcut("X", "X", "Turn the stem up, then down, then back to automatic"),
             Shortcut("Shift+P", "Shift P", "Add or remove a staccato"),
             Shortcut("Shift+W", "Shift W", "Add or remove a staccatissimo"),

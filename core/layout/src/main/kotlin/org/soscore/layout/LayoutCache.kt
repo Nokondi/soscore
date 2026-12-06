@@ -106,7 +106,8 @@ internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val barlines = range.flatMap { i -> parts.map { endBarline(it, i) } }
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }
     val slurs = staves.indices.map { s -> slurs(s, range).map { it.key } }
-    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs)
+    val hairpins = staves.indices.map { s -> hairpins(s, range).map { it.key } }
+    return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs, hairpins)
 }
 
 /** The lines of music the last layout drew, reused for lines that would be drawn the same. */

@@ -265,6 +265,42 @@ internal object BravuraData {
             bBoxNE = Point(2.44f, 1.776f),
             anchors = mapOf("opticalCenter" to Point(1.852f, 0.0f)),
         ),
+        Glyph.DynamicPPP to GlyphMetrics(
+            advance = 4.288f,
+            bBoxSW = Point(-0.368f, -0.568f),
+            bBoxNE = Point(4.292f, 1.096f),
+            anchors = mapOf("opticalCenter" to Point(2.368f, 0.0f)),
+        ),
+        Glyph.DynamicFFF to GlyphMetrics(
+            advance = 3.324f,
+            bBoxSW = Point(-0.62f, -0.608f),
+            bBoxNE = Point(3.32f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(2.472f, 0.0f)),
+        ),
+        Glyph.DynamicSforzando1 to GlyphMetrics(
+            advance = 2.416f,
+            bBoxSW = Point(0.0f, -0.608f),
+            bBoxNE = Point(2.416f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(1.3f, 0.0f)),
+        ),
+        Glyph.DynamicSforzato to GlyphMetrics(
+            advance = 2.928f,
+            bBoxSW = Point(0.0f, -0.608f),
+            bBoxNE = Point(2.932f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(1.76f, 0.0f)),
+        ),
+        Glyph.DynamicRinforzando2 to GlyphMetrics(
+            advance = 2.976f,
+            bBoxSW = Point(-0.08f, -0.608f),
+            bBoxNE = Point(2.976f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(2.084f, 0.0f)),
+        ),
+        Glyph.DynamicFortePiano to GlyphMetrics(
+            advance = 2.476f,
+            bBoxSW = Point(-0.564f, -0.608f),
+            bBoxNE = Point(2.476f, 1.776f),
+            anchors = mapOf("opticalCenter" to Point(1.5f, 0.0f)),
+        ),
         Glyph.MetNoteWhole to GlyphMetrics(
             advance = 1.836f,
             bBoxSW = Point(0.0f, -0.5f),

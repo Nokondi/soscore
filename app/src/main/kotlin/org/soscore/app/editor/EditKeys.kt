@@ -10,6 +10,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
@@ -55,7 +56,8 @@ internal fun handleEditingKey(event: KeyEvent, viewModel: EditorViewModel): Bool
 internal fun handleMenuKey(event: KeyEvent, state: EditorUiState, menus: Menus, view: ScoreViewState): Boolean {
     if (state.mode != EditMode.EDIT) return false
     val menuKey = event.key == Key.Menu || (event.key == Key.F10 && event.isShiftPressed)
-    val swap = event.isAltPressed && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+    val swap = event.isAltPressed && !event.isShiftPressed &&
+        (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
     when {
         menuKey -> {
             val at = state.selection.firstOrNull()?.let { view.screenBounds(state.layout, it) }
@@ -66,6 +68,15 @@ internal fun handleMenuKey(event: KeyEvent, state: EditorUiState, menus: Menus, 
 
         else -> return false
     }
+    return true
+}
+
+/** `Alt+Shift+←/→` shorten or lengthen the selected hairpin, in Edit mode. Returns whether the key was used. */
+internal fun handleHairpinKey(event: KeyEvent, state: EditorUiState, editing: EditorViewModel.Editing): Boolean {
+    val sideways = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+    val altShift = event.isAltPressed && event.isShiftPressed
+    if (state.mode != EditMode.EDIT || !altShift || !sideways) return false
+    editing.edit(if (event.key == Key.DirectionRight) HairpinEdits.lengthen else HairpinEdits.shorten)
     return true
 }
 
@@ -81,6 +92,8 @@ internal typealias EditChoice = (Score, Set<ElementRef>) -> Edit
  * - 2 to 7 make the selected notes and rests a thirty-second to a whole, as in other notation programs (1, their
  *   sixty-fourth, explains there are none yet); the period adds or removes a dot;
  * - Control with 2 to 6 makes the selected note or rest a tuplet of that many notes, or removes it;
+ * - `<` and `>` add a crescendo or diminuendo hairpin from the selected note to the next, lengthen a selected one of
+ *   that kind, or change one of the other kind; across a selected range, one on each staff;
  * - Shift with P, W, N, V, O and H puts a staccato, staccatissimo, tenuto, accent, marcato or fermata on the selected
  *   notes, or takes it off ([ARTICULATION_KEYS]);
  * - Delete or Backspace turns a note into a rest, or takes a selected note out of its chord;
@@ -90,7 +103,9 @@ internal fun editFor(event: KeyEvent): EditChoice? {
     val fixed = fixedEdit(event)
     val tuplet = tupletKey(event)
     val mark = articulationKey(event)
+    val hairpin = hairpinKind(event)
     return when {
+        hairpin != null -> { score, selection -> HairpinEdits.key(hairpin, score, selection) }
         fixed != null -> { _, _ -> fixed }
         tuplet != null -> { score, selection -> TupletEdits.toggle(tuplet, score, selection) }
         mark != null -> { score, selection -> ArticulationEdits.toggle(mark, score, selection) }
@@ -123,6 +138,16 @@ private fun fixedEdit(event: KeyEvent): Edit? {
         event.isShiftPressed -> null
 
         else -> LENGTH_KEYS[event.key] ?: LETTER_KEYS[event.key]
+    }
+}
+
+/** `<` (Shift and comma) for a crescendo, `>` (Shift and period) for a diminuendo: true or false, or null. */
+internal fun hairpinKind(event: KeyEvent): Boolean? {
+    if (!event.isShiftPressed || event.isCtrlPressed || event.isAltPressed) return null
+    return when (event.key) {
+        Key.Comma -> true
+        Key.Period -> false
+        else -> null
     }
 }
 

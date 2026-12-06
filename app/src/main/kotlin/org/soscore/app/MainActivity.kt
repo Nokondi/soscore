@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
                 KeyboardShortcutInfo("Add or remove a staccato", KeyEvent.KEYCODE_P, KeyEvent.META_SHIFT_ON),
                 KeyboardShortcutInfo("Add or remove an accent", KeyEvent.KEYCODE_V, KeyEvent.META_SHIFT_ON),
                 KeyboardShortcutInfo("Add or remove a fermata", KeyEvent.KEYCODE_H, KeyEvent.META_SHIFT_ON),
+                KeyboardShortcutInfo("Crescendo hairpin", KeyEvent.KEYCODE_COMMA, KeyEvent.META_SHIFT_ON),
+                KeyboardShortcutInfo("Diminuendo hairpin", KeyEvent.KEYCODE_PERIOD, KeyEvent.META_SHIFT_ON),
                 KeyboardShortcutInfo(
                     "Articulations and fermatas",
                     KeyEvent.KEYCODE_A,

@@ -18,9 +18,16 @@ import org.soscore.model.Stems
 /** Writes one staff of one measure: its notes and rests, with its directions placed among them. */
 internal object StaffWriting {
 
-    /** Writes staff [s] of [m]. Returns how long it is, in ticks. */
-    fun write(xml: Xml, p: PartWriter, m: Measure, s: Int, events: List<Event>): Int {
-        val directions = m.directions.filter { it.staff == s }.toMutableList()
+    /** Writes staff [s] of [m], measure [index] of the part. Returns how long it is, in ticks. */
+    fun write(xml: Xml, p: PartWriter, index: Int, m: Measure, s: Int, events: List<Event>): Int {
+        // The directions, and the hairpins stopping here, each written given its offset from where it's written.
+        val stops = p.hairpinStops[index to s].orEmpty().map { (offset, number) ->
+            offset to { x: Xml, from: Int -> x.hairpinStop(p, s, number, offset - from) }
+        }
+        val own = m.directions.filter { it.staff == s }.map { d ->
+            d.offset to { x: Xml, from: Int -> x.direction(p, d, d.offset - from) }
+        }
+        val directions = (stops + own).sortedBy { it.first }.toMutableList()
         val accidentals = AccidentalState(p.key)
         // Each beamed note's beams, by event, worked out as the layout does.
         val beamGroups = Beaming.groups(events, p.time, m.pickup)
@@ -32,8 +39,8 @@ internal object StaffWriting {
         for ((index, event) in events.withIndex()) {
             val length = p.length(event)
             // Directions from here until the next event go before this one, offset into it if need be.
-            val (now, later) = directions.partition { it.offset < position + length }
-            now.forEach { xml.direction(p, it, it.offset - position) }
+            val (now, later) = directions.partition { it.first < position + length }
+            now.forEach { (_, write) -> write(xml, position) }
             directions.retainAll(later)
             when (event) {
                 is RestEvent -> xml.rest(p, event, s, length, tuplets[index])
@@ -50,7 +57,7 @@ internal object StaffWriting {
             }
             position += length
         }
-        directions.forEach { xml.direction(p, it, it.offset - position) }
+        directions.forEach { (_, write) -> write(xml, position) }
         return position
     }
 
@@ -153,11 +160,23 @@ internal object StaffWriting {
                 is DirectionContent.Text -> tag("direction-type") { words("words", c.text) }
 
                 is DirectionContent.Tempo -> tempo(c)
+
+                is DirectionContent.Hairpin -> tag("direction-type") {
+                    val type = if (c.crescendo) "crescendo" else "diminuendo"
+                    tag("wedge", "type" to type, "number" to "${p.hairpinNumbers[d.id] ?: 1}")
+                }
             }
             if (offset != 0) text("offset", p.units(offset))
             if (p.part.staves > 1) text("staff", d.staff + 1)
             (d.content as? DirectionContent.Tempo)?.let { t -> soundTempo(t)?.let { tag("sound", "tempo" to it) } }
         }
+    }
+
+    /** Where a hairpin numbered [number] on staff [s] stops, [offset] past where it's written. */
+    private fun Xml.hairpinStop(p: PartWriter, s: Int, number: Int, offset: Int) = tag("direction") {
+        tag("direction-type") { tag("wedge", "type" to "stop", "number" to "$number") }
+        if (offset != 0) text("offset", p.units(offset))
+        if (p.part.staves > 1) text("staff", s + 1)
     }
 
     private fun Xml.tempo(t: DirectionContent.Tempo) {

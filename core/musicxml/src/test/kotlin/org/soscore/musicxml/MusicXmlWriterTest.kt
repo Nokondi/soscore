@@ -242,6 +242,26 @@ class MusicXmlWriterTest {
         assertTrue("<notations><fermata type=\"upright\" /></notations>" in notes[2], notes[2])
     }
 
+    @Test
+    fun `a hairpin is written as a wedge where it starts and a stop where it ends, in a later measure too`() {
+        val q = Duration.QUARTER.ticks
+        val m1 = Measure.singleStaff(
+            id(),
+            List(4) { note(Step.C, 5, Duration.QUARTER) },
+            Clef.TREBLE,
+            KeySignature.C_MAJOR,
+            TimeSignature(4, 4),
+        ).copy(directions = listOf(Direction(id(), q, DirectionContent.Hairpin(false, 7 * q))))
+        val m2 = Measure.singleStaff(id(), List(4) { note(Step.D, 5, Duration.QUARTER) })
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m1, m2))))
+        val measures = score.toMusicXml().squeezed().split("<measure ").drop(1)
+        assertTrue("""<wedge type="diminuendo" number="1" />""" in measures[0], measures[0])
+        // It stops at the end of measure 2, after its last note.
+        assertTrue(measures[1].substringAfterLast("</note>").contains("""<wedge type="stop" number="1" />"""))
+        val read = readMusicXml(score.toMusicXml()).score.parts[0].measures[0].directions.single()
+        assertEquals(DirectionContent.Hairpin(false, 7 * q), read.content)
+    }
+
     private fun String.squeezed() = replace(Regex(""">\s+<"""), "><")
 
     @Test

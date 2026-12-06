@@ -2,15 +2,19 @@ package org.soscore.musicxml
 
 import org.soscore.model.Barline
 import org.soscore.model.Clef
+import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
+import org.soscore.model.MeasureTimes
 import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.ScoreMetadata
 import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
@@ -49,6 +53,41 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
                 open.getOrPut(slur.to) { mutableListOf() } += number
             }
         }
+    }
+
+    /** Where each measure starts in the part's time, for where its hairpins stop. */
+    private val starts = MeasureTimes.starts(Score(ScoreMetadata(), listOf(part)))
+
+    /**
+     * The number of each hairpin's `<wedge>`, by direction: the lowest not in use by a hairpin still open on its staff
+     * where it starts, so overlapping ones are told apart. Readers pair them by staff and number, as a part's staves
+     * are written one after the other.
+     */
+    val hairpinNumbers: Map<ElementId, Int>
+
+    /** Where each hairpin stops, by (measure index, staff): its offset in the measure and its number. */
+    val hairpinStops: Map<Pair<Int, Int>, List<Pair<Int, Int>>>
+
+    init {
+        val hairpins = part.measures.flatMapIndexed { m, measure ->
+            measure.directions.mapNotNull { d ->
+                (d.content as? DirectionContent.Hairpin)?.let { Triple(d, starts[m] + d.offset, it.length) }
+            }
+        }.sortedBy { it.second }
+        val numbers = mutableMapOf<ElementId, Int>()
+        val stops = mutableMapOf<Pair<Int, Int>, MutableList<Pair<Int, Int>>>()
+        val openOn = mutableMapOf<Int, MutableList<Pair<Int, Int>>>()
+        for ((d, start, length) in hairpins) {
+            val open = openOn.getOrPut(d.staff) { mutableListOf() }
+            open.removeAll { it.first <= start }
+            val number = generateSequence(1) { it + 1 }.first { n -> open.none { it.second == n } }
+            numbers[d.id] = number
+            open += start + length to number
+            val end = MeasureTimes.locate(starts, start + length, asEnd = true)
+            stops.getOrPut(end.measure to d.staff) { mutableListOf() } += end.offset to number
+        }
+        hairpinNumbers = numbers
+        hairpinStops = stops
     }
 
     /** For each staff, the pitches tied into the next event, carried across barlines. */
@@ -113,7 +152,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
             var previousLength = 0
             m.staves.forEachIndexed { s, staff ->
                 if (s > 0) tag("backup") { text("duration", units(previousLength)) }
-                previousLength = StaffWriting.write(this, this@PartWriter, m, s, staff.events)
+                previousLength = StaffWriting.write(this, this@PartWriter, index, m, s, staff.events)
             }
             rightBarline(m.endBarline)
         }
@@ -166,6 +205,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
             for (staff in m.staves) for (event in staff.events) g = gcd(g, length(event))
             for (d in m.directions) g = gcd(g, d.offset)
         }
+        for (stops in hairpinStops.values) for ((offset, _) in stops) g = gcd(g, offset)
         return g
     }
 

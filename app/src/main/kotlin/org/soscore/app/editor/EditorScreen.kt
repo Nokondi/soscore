@@ -230,6 +230,7 @@ private fun scoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorVie
         (
             playKey(event, viewModel.playback) ||
                 handleMenuKey(event, state, viewModel.menus, view) ||
+                handleHairpinKey(event, state, viewModel.editing) ||
                 handleRangeKey(event, state, viewModel) ||
                 handleScoreKey(event, state, viewModel)
             )

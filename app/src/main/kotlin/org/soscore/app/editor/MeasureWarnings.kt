@@ -113,7 +113,7 @@ internal fun EditorDialogs(state: EditorUiState, notices: NoticeActions, signs: 
     if (state.warningDetails) WarningDetails(state.warnings, notices.hideDetails)
     state.openError?.let { OpenErrorDialog(it, notices.dismissError) }
     if (state.shortcuts) ShortcutsDialog(notices.hideShortcuts)
-    state.signDialog?.let { SignDialog(it, signs::placeFromDialog, signs::closeDialog) }
+    state.signDialog?.let { SignDialog(it, state.signDialogValues, signs::placeFromDialog, signs::closeDialog) }
     if (state.measureList) {
         MeasureWarningsDialog(state.score, state.measureProblems, notices.selectProblem, notices.hideMeasures)
     }

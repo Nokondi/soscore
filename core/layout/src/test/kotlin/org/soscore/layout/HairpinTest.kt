@@ -90,6 +90,38 @@ class HairpinTest {
     }
 
     @Test
+    fun `a line's dynamics and hairpins sit on one baseline, below the lowest note under them`() {
+        val s = score(
+            2,
+            0 to dynamic("p", 0, DynamicMark.P),
+            0 to hairpin("h", 0, 4 * q),
+            1 to dynamic("f", 0, DynamicMark.F),
+            1 to dynamic("mp", 3 * q, DynamicMark.MP),
+        ).let { score ->
+            // A low A, with ledger lines, under the middle of the hairpin; the notes under the dynamics are high.
+            val low = NoteEvent(ElementId("low"), listOf(Note(Pitch(Step.A, 3))), Duration.QUARTER)
+            val m0 = score.parts[0].measures[0]
+            val events = m0.staves[0].events.toMutableList().apply { this[2] = low }
+            val measures = score.parts[0].measures.toMutableList()
+            measures[0] = m0.copy(staves = listOf(m0.staves[0].copy(events = events)))
+            score.copy(parts = listOf(score.parts[0].copy(measures = measures)))
+        }
+        val layout = ScoreLayouter().layout(s)
+        val page = layout.pages.first()
+        val glyphs = page.items.filterIsInstance<GlyphItem>()
+        val ids = setOf("p", "f", "mp")
+        val dynamics = glyphs.filter { (it.owner as? ElementRef.DirectionRef)?.directionId?.value in ids }
+        assertEquals(3, dynamics.size)
+        assertEquals(1, dynamics.map { it.y }.distinct().size, "one baseline: ${dynamics.map { it.y }}")
+        val (upper, lower) = wedges(layout, "h")
+        val middle = (upper.y1 + lower.y1) / 2
+        assertEquals(dynamics.first().y - 0.55f, middle, 0.001f, "the hairpin's middle at the letters' middle")
+        val lowest = page.items.filter { (it.owner as? ElementRef.NoteRef)?.eventId?.value == "low" }
+            .maxOf { it.box().bottom }
+        assertTrue(dynamics.all { it.bounds.top > lowest } && upper.y1 > lowest, "below the low A, at $lowest")
+    }
+
+    @Test
     fun `a hairpin over a line break is drawn on both lines, open as far as it has got`() {
         val s = score(12, 2 to hairpin("h", 0, 40 * q, crescendo = false))
         val layout = ScoreLayouter().layout(s)

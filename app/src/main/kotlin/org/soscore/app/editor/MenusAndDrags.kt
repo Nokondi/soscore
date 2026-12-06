@@ -9,6 +9,7 @@ import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
+import org.soscore.editing.MarkEdits
 import org.soscore.editing.MeasureEdits
 import org.soscore.editing.MoveEdits
 import org.soscore.editing.NoteEdits
@@ -27,6 +28,10 @@ import org.soscore.render.SymbolDragging
 /** The menu item and action that open the articulations panel. */
 internal const val ARTICULATIONS = "Articulations…"
 
+/** Whether [ref], not a range, has a context menu: a note, a rest, or a mark ([markMenu]). */
+private fun hasMenu(score: Score, ref: ElementRef): Boolean =
+    Edits.selectedEvent(score, setOf(ref)) != null || markMenu(score, ref) != null
+
 /** The context menu of [ref], open at ([x], [y]) on the score view, in pixels. */
 data class ContextMenu(val ref: ElementRef, val x: Float, val y: Float)
 
@@ -34,8 +39,9 @@ data class ContextMenu(val ref: ElementRef, val x: Float, val y: Float)
 class MenuItem(val label: String, val enabled: Boolean, val run: () -> Unit)
 
 /**
- * The context menu of a symbol in Edit mode, and the clipboard: opened by a long press, a screen reader's long click,
- * `Shift+F10` or the menu key. Copy and paste work on one note or rest for now.
+ * The context menu of a note, rest, mark ([markMenu]) or range in Edit mode, and the clipboard: opened by a
+ * long press, a screen reader's long click, `Shift+F10` or the menu key. Copy and paste work on one note or rest for
+ * now.
  */
 class Menus internal constructor(
     private val state: StateFlow<EditorUiState>,
@@ -44,8 +50,10 @@ class Menus internal constructor(
     private val editing: EditorViewModel.Editing,
     private val ranges: RangeSelection,
     private val play: (PlayStart) -> Unit = {},
-    /** Opens the articulations panel, for the selection. */
-    private val articulations: () -> Unit = {},
+    /** Opens a sign panel (articulations, dynamics), for the selection. */
+    private val signs: (SignKind) -> Unit = {},
+    /** Opens a sign's dialog filled with the selected mark's values, to change it. */
+    private val change: (SignKind, List<String>) -> Unit = { _, _ -> },
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -60,7 +68,7 @@ class Menus internal constructor(
             setState { it.copy(menu = ContextMenu(ref, tap.screen.x, tap.screen.y)) }
             return
         }
-        if (state.value.mode != EditMode.EDIT || Edits.selectedEvent(state.value.score, setOf(ref)) == null) return
+        if (state.value.mode != EditMode.EDIT || !hasMenu(state.value.score, ref)) return
         before = state.value.selection
         select(ref)
         setState { it.copy(menu = ContextMenu(ref, tap.screen.x, tap.screen.y)) }
@@ -71,8 +79,8 @@ class Menus internal constructor(
         val ref = state.value.selection.firstOrNull()
         val range = ref is ElementRef.RangeRef
         before = emptySet()
-        if (ref == null || (!range && Edits.selectedEvent(state.value.score, setOf(ref)) == null)) {
-            setState { it.copy(status = "Select a note or rest first, then open its menu.") }
+        if (ref == null || (!range && !hasMenu(state.value.score, ref))) {
+            setState { it.copy(status = "Select a note, rest or hairpin first, then open its menu.") }
             return
         }
         setState { it.copy(menu = ContextMenu(ref, x, y)) }
@@ -127,6 +135,17 @@ class Menus internal constructor(
     /** The items of the menu of [ref]: those that can't be used are there but disabled. */
     fun items(ref: ElementRef): List<MenuItem> {
         val start = PlayStart.at(state.value.score, ref)
+        val mark = markMenu(state.value.score, ref)
+        if (mark != null) {
+            // A mark's menu: changing it, removing it, and playing from it.
+            val changeItem = mark.change?.let { c ->
+                MenuItem(c.label, true) { c.values?.let { change(c.kind, it) } ?: signs(c.kind) }
+            }
+            return listOfNotNull(changeItem) +
+                mark.edits.map { edit -> MenuItem(edit.name, true) { editing.edit(edit) } } +
+                MenuItem(MarkEdits.remove.name, mark.removable) { editing.edit(MarkEdits.remove) } +
+                MenuItem("Play from here", start != null) { start?.let(play) }
+        }
         if (ref !is ElementRef.RangeRef) {
             return symbolItems(ref) + measureItems(ref) + MenuItem("Play from here", start != null) { start?.let(play) }
         }
@@ -136,7 +155,7 @@ class Menus internal constructor(
             MenuItem("Copy", true, ::copy),
             MenuItem("Paste", state.value.canPaste, ::paste),
             MenuItem("Clear", true) { editing.edit(MeasureEdits.clear) },
-            MenuItem(ARTICULATIONS, true, articulations),
+            MenuItem(ARTICULATIONS, true) { signs(SignKind.ARTICULATIONS) },
             MenuItem("Insert measures before", true, ranges::insert),
             MenuItem("Delete measures", true, ranges::delete),
             MenuItem("Play these measures", start != null) { start?.let(play) },
@@ -173,7 +192,7 @@ class Menus internal constructor(
             item(MoveEdits.swapPrevious),
             item(MoveEdits.swapNext),
         ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) } +
-            MenuItem(ARTICULATIONS, event != null, articulations)
+            MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

@@ -147,7 +147,16 @@ class SignPlacing internal constructor(
 
     fun closeDialog() {
         dialogTarget = place
-        setState { it.copy(signDialog = null) }
+        setState { it.copy(signDialog = null, signDialogValues = emptyList()) }
+    }
+
+    /**
+     * Opens [kind]'s dialog with its fields filled with [values], those of the selected mark, whose sign then
+     * replaces it: from the mark's menu ("Change text…").
+     */
+    fun change(kind: SignKind, values: List<String>) {
+        dialogTarget = toSelection
+        setState { it.copy(signPanel = null, signDialog = kind, signDialogValues = values) }
     }
 
     companion object {

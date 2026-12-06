@@ -65,10 +65,10 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         // Each staff is drawn with its top line at 0, then moved down into place.
         val drawn = plan.staves.mapIndexed { s, _ ->
             val d = StaffDrawer(0f, plan.staves[s].staffInPart)
-            val space = DirectionSpace(0f, options.pageWidth)
+            val pending = mutableListOf<PendingDirection>()
             label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), 0f, left, Staff.HEIGHT))
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
-            measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), space) }
+            measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), pending) }
             d.ties(plan.ties(s, sys.measureIndices), tieContinuationStart(measures.first().contentLeft), right - 1f)
             d.slurs(
                 plan.slurs(s, sys.measureIndices),
@@ -76,7 +76,8 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
                 lineEnd = right - SLUR_INSET,
             )
             val hairpins = plan.hairpins(s, sys.measureIndices)
-            if (hairpins.isNotEmpty()) inReadingOrder(d, s, d.hairpins(plan, s, hairpins, measures, space))
+            val hairpinHits = d.lineDirections(plan, s, pending, hairpins, measures, options.pageWidth)
+            if (hairpinHits.isNotEmpty()) inReadingOrder(d, s, hairpinHits)
             if (s == 0) d.endings(plan, measures, options.pageWidth)
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
@@ -131,15 +132,16 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
     }
 
     /**
-     * Staff [s]'s part of one measure, in reading order: key and time changes, a start repeat, the events with
-     * each direction just before the notes it falls on, a clef change, and the end barline if it isn't a plain one.
+     * Staff [s]'s part of one measure, in reading order: key and time changes, a start repeat, the events, a clef
+     * change, and the end barline if it isn't a plain one. Its directions, but for hairpins, go in [pending], each to
+     * be drawn once the line is ([lineDirections]) and read just before the notes it falls on.
      */
     private fun staffMeasure(
         d: StaffDrawer,
         s: Int,
         g: MeasureGeometry,
         next: MeasureGeometry?,
-        space: DirectionSpace,
+        pending: MutableList<PendingDirection>,
     ) {
         val ctx = plan.ctx(s, g.index) ?: return
         val measure = plan.measure(s, g.index) ?: return
@@ -155,14 +157,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             d.hits += HitTarget(ref, staffBox(d, g.left, g.right))
         }
         val columnHits = events(d, s, g)
-        space.catchUp(d.items)
-        // Each direction's tap target goes just before the events at or after its beat. Inserting from the last
-        // keeps the earlier positions valid, and keeps directions at the same beat in their own order.
+        // Each direction's tap target goes just before the events at or after its beat.
         measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Hairpin }
-            .map { it to d.direction(it, g.xAt(it.offset), space) }
-            .sortedBy { (dir, _) -> dir.offset }
-            .asReversed()
-            .forEach { (dir, hit) -> d.hits.add(columnHits[g.columnAtOrAfter(dir.offset)], hit) }
+            .forEach { pending += PendingDirection(it, g.xAt(it.offset), columnHits[g.columnAtOrAfter(it.offset)]) }
         plan.ctx(s, g.index + 1)?.takeIf { it.clefChanged }?.let { d.clefChange(g.contentRight, it) }
         shownEndBarline(plan.staves[s].part, g, next)?.takeIf { it != Barline.REGULAR }?.let { type ->
             val ref = ElementRef.BarlineRef(measure.id, start = false, staffInPart)

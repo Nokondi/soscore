@@ -106,6 +106,8 @@ data class EditorUiState(
     val signPanel: SignKind? = null,
     /** The dialog asking for a sign the panels don't list, if it's open. */
     val signDialog: SignKind? = null,
+    /** What [signDialog]'s fields start with: the mark it changes, from its menu; empty for a new one. */
+    val signDialogValues: List<String> = emptyList(),
     /** Measures too short or too long for their time signature. */
     val measureProblems: List<MeasureProblem> = emptyList(),
     /** Whether the notice about [measureProblems] is hidden, until their number changes. */
@@ -230,9 +232,16 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play) {
-        signs.open(SignKind.ARTICULATIONS)
-    }
+    val menus = Menus(
+        state,
+        { change -> _state.update(change) },
+        ::selectOnly,
+        editing,
+        ranges,
+        playback::play,
+        signs = { signs.open(it) },
+        change = { kind, values -> signs.change(kind, values) },
+    )
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }

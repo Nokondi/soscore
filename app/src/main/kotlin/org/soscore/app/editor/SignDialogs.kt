@@ -17,7 +17,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import org.soscore.editing.Edit
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
@@ -27,29 +29,26 @@ import org.soscore.model.TimeSignature
 
 /** One field of a sign dialog: its [label], what's typed, and whether it holds a number. */
 private class Field(val label: String, val number: Boolean = false) {
-    var value by mutableStateOf("")
+    var value by mutableStateOf(TextFieldValue(""))
 }
 
 /**
  * The dialog that asks for a sign the panel doesn't list: a time signature, text, or a tempo, by [kind]. Its fields
  * are labelled for screen readers; what's wrong with what's typed is said under the field and given to TalkBack as
- * an error. [onDone] gets the edit to make.
+ * an error. [onDone] gets the edit to make. Changing a mark, its fields start with its [values], selected, so typing
+ * replaces them and an arrow key keeps them to edit, and its button says Change.
  */
 @Composable
-internal fun SignDialog(kind: SignKind, onDone: ((InputCursor?) -> Edit) -> Unit, onClose: () -> Unit) {
-    val fields = remember(kind) {
-        when (kind) {
-            SignKind.TIME -> listOf(
-                Field("Beats in a measure", number = true),
-                Field("Beat: 2, 4, 8 or 16", number = true),
-            )
-
-            SignKind.TEMPO -> listOf(
-                Field("Tempo text, such as Allegro"),
-                Field("Quarter notes a minute", number = true),
-            )
-
-            else -> listOf(Field("Text"))
+internal fun SignDialog(
+    kind: SignKind,
+    values: List<String>,
+    onDone: ((InputCursor?) -> Edit) -> Unit,
+    onClose: () -> Unit,
+) {
+    val fields = remember(kind, values) {
+        fieldsOf(kind).onEachIndexed { i, field ->
+            val start = values.getOrElse(i) { "" }
+            field.value = TextFieldValue(start, TextRange(0, start.length))
         }
     }
     var error by remember(kind) { mutableStateOf<Made.Wrong?>(null) }
@@ -87,14 +86,28 @@ internal fun SignDialog(kind: SignKind, onDone: ((InputCursor?) -> Edit) -> Unit
         },
         confirmButton = {
             TextButton(onClick = {
-                when (val made = made(kind, fields.map { it.value.trim() })) {
+                when (val made = made(kind, fields.map { it.value.text.trim() })) {
                     is Made.Sign -> onDone(made.make)
                     is Made.Wrong -> error = made
                 }
-            }) { Text("Add") }
+            }) { Text(if (values.isEmpty()) "Add" else "Change") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+}
+
+private fun fieldsOf(kind: SignKind): List<Field> = when (kind) {
+    SignKind.TIME -> listOf(
+        Field("Beats in a measure", number = true),
+        Field("Beat: 2, 4, 8 or 16", number = true),
+    )
+
+    SignKind.TEMPO -> listOf(
+        Field("Tempo text, such as Allegro"),
+        Field("Quarter notes a minute", number = true),
+    )
+
+    else -> listOf(Field("Text"))
 }
 
 private val TITLES = mapOf(

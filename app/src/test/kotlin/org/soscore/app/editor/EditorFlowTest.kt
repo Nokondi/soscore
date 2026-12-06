@@ -5,11 +5,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,15 +28,21 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.soscore.layout.AttributeKind
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HitTarget
+import org.soscore.layout.Rect
 import org.soscore.model.Articulation
+import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.Step
 import org.soscore.model.Tuplet
+import org.soscore.render.ScoreTap
 
 /**
  * The editor's flows, driven as a person would, through its buttons, palette, inspector and keys, on a tablet-sized
@@ -240,6 +249,76 @@ class EditorFlowTest {
     }
 
     @Test
+    fun `a dynamic's menu changes and removes it, and an ending's removes it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.D) } } }
+        compose.onNodeWithContentDescription("forte").performClick()
+        status("Added. forte")
+        val forte = viewModel.state.value.selection.single()
+        assertEquals(listOf(CHANGE_DYNAMIC, "Remove", "Play from here"), viewModel.menus.items(forte).map { it.label })
+        // A long press on it opens the menu, as on a note.
+        compose.runOnIdle { viewModel.menus.openAt(ScoreTap(0, 0f, 0f, HitTarget(forte, Rect(0f, 0f, 1f, 1f)))) }
+        compose.onNodeWithText(CHANGE_DYNAMIC).performClick()
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodes(hasContentDescription("piano")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("piano").performClick()
+        status("Replaced")
+        assertEquals(listOf(DirectionContent.Dynamic(DynamicMark.P)), firstDirections.map { it.content })
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+        compose.runOnIdle { assertEquals(emptyList(), firstDirections) }
+
+        selectFirstNote()
+        compose.onNodeWithContentDescription("Barlines and endings…").performClick()
+        compose.onNodeWithContentDescription("First ending").performClick()
+        status("Added a first ending, with an end repeat. first ending, measure 1")
+        val ending = viewModel.state.value.selection.single()
+        assertEquals(listOf("Remove", "Play from here"), viewModel.menus.items(ending).map { it.label })
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+        status("Removed the first ending")
+    }
+
+    @Test
+    fun `a barline's menu changes it from the barline panel, and the first clef's can't remove it`() {
+        enterFourNotes()
+        selectFirstNote()
+        compose.onNodeWithContentDescription("Barlines and endings…").performClick()
+        compose.onNodeWithContentDescription("Final barline").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(TIMEOUT) { viewModel.state.value.score.parts[0].measures[0].endBarline == Barline.FINAL }
+        // The arrows reach it after the measure's notes.
+        repeat(MAX_STEPS) {
+            if (viewModel.state.value.selection.singleOrNull() !is ElementRef.BarlineRef) {
+                keys { pressKey(Key.DirectionRight) }
+                compose.waitForIdle()
+            }
+        }
+        val barline = viewModel.state.value.selection.single()
+        assertEquals(
+            listOf("Change barline…", "Remove", "Play from here"),
+            viewModel.menus.items(barline).map { it.label },
+        )
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText("Change barline…").performClick()
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodes(hasContentDescription("Double barline")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Double barline").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(TIMEOUT) {
+            viewModel.state.value.score.parts[0].measures[0].endBarline == Barline.DOUBLE
+        }
+
+        val first = viewModel.state.value.score.parts[0].measures[0].id
+        val clef = viewModel.menus.items(ElementRef.AttributeRef(first, AttributeKind.CLEF))
+        assertEquals(listOf("Change clef…", "Remove", "Play from here"), clef.map { it.label })
+        assertEquals(false, clef.single { it.label == "Remove" }.enabled, "a score's first clef stays")
+    }
+
+    @Test
     fun `the input cursor offers assistive technology a triplet, as Control 3 does`() {
         compose.onNodeWithText("Add").performClick()
         status("Add mode")
@@ -291,6 +370,42 @@ class EditorFlowTest {
         compose.onNodeWithText("Make longer").performClick()
         status("Changed to a half note")
         assertEquals(NoteValue.HALF, firstEvents.first().duration.value)
+    }
+
+    @Test
+    fun `a hairpin's menu lengthens, shortens and reverses it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Added. crescendo hairpin, beat 1, measure 1, to beat 2, measure 1")
+        val menu = { label: String ->
+            keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+            compose.onNodeWithText(label).performClick()
+        }
+        menu("Lengthen hairpin")
+        status("Lengthened. crescendo hairpin, beat 1, measure 1, to beat 3, measure 1")
+        menu("Shorten hairpin")
+        status("Shortened. crescendo hairpin, beat 1, measure 1, to beat 2, measure 1")
+        menu("Change to diminuendo hairpin")
+        status("Changed. diminuendo hairpin")
+        assertEquals(
+            listOf(DirectionContent.Hairpin(false, Duration.QUARTER.ticks)),
+            firstDirections.map {
+                it.content
+            },
+        )
+        val ref = viewModel.state.value.selection.single()
+        val items = viewModel.menus.items(ref).map { it.label }
+        assertEquals(
+            listOf("Lengthen hairpin", "Shorten hairpin", "Change to crescendo hairpin", "Remove", "Play from here"),
+            items,
+        )
+        // A long press on it, as on a note, opens the same menu.
+        compose.runOnIdle {
+            viewModel.menus.close()
+            viewModel.menus.openAt(ScoreTap(0, 0f, 0f, HitTarget(ref, Rect(0f, 0f, 1f, 1f))))
+        }
+        assertEquals(ref, viewModel.state.value.menu?.ref)
     }
 
     @Test
@@ -349,6 +464,27 @@ class EditorFlowTest {
             org.soscore.model.DirectionContent.Dynamic(org.soscore.model.DynamicMark.P),
             directions.single().content,
         )
+    }
+
+    @Test
+    fun `a text mark's menu opens the text dialog filled with its text, which changes it`() {
+        enterFourNotes()
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.X) } } }
+        compose.onNodeWithContentDescription("dolce").performClick()
+        status("Added. text, dolce")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText(CHANGE_TEXT).performClick()
+        compose.onNodeWithText("Change").assertExists()
+        // The dialog's field, the last that takes text (the inspector has one too), holds the text.
+        val field = compose.onAllNodes(hasSetTextAction()).onLast()
+        field.assertTextContains("dolce")
+        field.performTextReplacement("dolcissimo")
+        compose.onNodeWithText("Change").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(TIMEOUT) {
+            firstDirections.map { it.content } == listOf(DirectionContent.Text("dolcissimo"))
+        }
     }
 
     @Test

@@ -96,7 +96,7 @@ internal class PageCache {
  * Everything the drawing of line [sys] depends on: its measures and the ones either side of it (ties run in from
  * the measure before and out to the one after, and a clef change in the one after is warned of at the end of the
  * line), the clef, key and time on each staff, the barlines, the part names, and the slurs it shows some of, which
- * can start and end lines away.
+ * can start and end lines away, as can the ending brackets it shows some of.
  */
 internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val range = sys.measureIndices
@@ -107,9 +107,11 @@ internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }
     val slurs = staves.indices.map { s -> slurs(s, range).map { it.key } }
     val hairpins = staves.indices.map { s -> hairpins(s, range).map { it.key } }
-    // An ending running on from the line before, or into the next, is drawn open at that end.
-    val endings = parts.firstOrNull()?.measures?.let {
-        listOf(it.getOrNull(range.first - 1)?.ending, it.getOrNull(range.last + 1)?.ending)
+    // Each bracket over the line: where on it it starts and ends, or that it runs on from the line before or into
+    // the next (drawn open at that end), its numbers, and the measure it starts on, lines away perhaps, which owns it.
+    val first = parts.firstOrNull()?.measures.orEmpty()
+    val endings = endingBrackets.filter { it.first <= range.last && it.last >= range.first }.map {
+        listOf(it.first - range.first, it.last - range.first, it.ending, first[it.first].id)
     }
     return listOf(sys.firstLine, sys.lastLine, range.count(), measures, barlines, names, slurs, hairpins, endings)
 }

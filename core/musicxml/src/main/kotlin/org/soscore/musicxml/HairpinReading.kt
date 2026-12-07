@@ -35,8 +35,9 @@ internal class HairpinReading(private val part: PartReader) {
             }
 
             "stop" -> {
-                val key =
-                    number.takeIf { it in open } ?: open.keys.firstOrNull { it.endsWith(number.substringAfter("/")) }
+                // The whole number after the staff: a stop numbered 1 doesn't stop one numbered 11.
+                val wanted = number.substringAfter("/")
+                val key = number.takeIf { it in open } ?: open.keys.firstOrNull { it.substringAfter("/") == wanted }
                 val (id, start) = key?.let(open::remove) ?: return null.also { part.warn(UNENDED) }
                 ends[id] = start to At(measure, offset)
                 null

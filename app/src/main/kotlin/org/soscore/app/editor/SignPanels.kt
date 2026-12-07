@@ -181,9 +181,15 @@ class SignPlacing internal constructor(
         private fun placing(place: ((InputCursor?) -> Edit) -> Unit): (String, (InputCursor?) -> Edit) -> Unit =
             { _, make -> place(make) }
 
-        /** Whether a sign has somewhere to go: the cursor in Add mode, or a selected note, rest or sign in Edit. */
+        /**
+         * Whether a sign has somewhere to go: the cursor in Add mode, or a selected note, rest, sign or range in Edit
+         * (a range's own menu offers its articulations).
+         */
         fun canPlace(state: EditorUiState): Boolean = state.mode == EditMode.ADD ||
-            state.selection.any { it is ElementRef.NoteRef || it is ElementRef.EventRef || MarkEdits.isMark(it) }
+            state.selection.any {
+                it is ElementRef.NoteRef || it is ElementRef.EventRef || it is ElementRef.RangeRef ||
+                    MarkEdits.isMark(it)
+            }
     }
 }
 

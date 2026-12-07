@@ -4,9 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import org.soscore.layout.ElementRef
+import org.soscore.model.Articulation
 import org.soscore.model.Event
 import org.soscore.model.IdSource
 import org.soscore.model.NoteEvent
+import org.soscore.model.RestEvent
 import org.soscore.model.Score
 
 class MoveEditsTest {
@@ -57,6 +59,16 @@ class MoveEditsTest {
                 "1 measure added at the end",
             result.done,
         )
+    }
+
+    @Test
+    fun `a measure rest pasted in a tuplet takes the tuplet length it's pasted over, and keeps its fermata`() {
+        val s = n.score("C5e.^3e D5s^3e E5e^3e F5q G5h", "R")
+        val copied = (s.find("R") as RestEvent).copy(articulations = setOf(Articulation.FERMATA))
+        val result = done(MoveEdits.paste(copied), s, s.find("C5e.^3e"))
+        assertEquals(listOf("r:e.^3e D5s^3e E5e^3e F5q G5h", "R"), result.score.staffText())
+        val pasted = result.score.parts[0].measures[0].staves[0].events[0]
+        assertEquals(setOf(Articulation.FERMATA), pasted.articulations)
     }
 
     @Test

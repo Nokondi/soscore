@@ -9,6 +9,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.KeySignature
 import org.soscore.model.LongScore
 import org.soscore.model.Measure
@@ -176,6 +177,32 @@ class IncrementalLayoutTest {
             m.withEvents(m.staves[0].events.toMutableList().also { it[i] = RestEvent(note.id, note.duration) })
         }
         check(layouter, score, "removing a slur's end")
+    }
+
+    @Test
+    fun `an ending across lines is redrawn on every line it reaches when its start changes`() {
+        val layouter = ScoreLayouter()
+        var score = LongScore.create(measures = 60, seed = 5)
+        val systems = layouter.layout(score).pages.first().systems
+        val ids = score.parts[0].measures.map { it.id }
+        val from = ids.indexOf(systems[0].measures.last().measureId)
+        val to = ids.indexOf(systems[2].measures.first().measureId)
+        score =
+            everyPart(score) { ms ->
+                ms.mapIndexed { i, m ->
+                    if (i in
+                        from..to
+                    ) {
+                        m.copy(ending = Ending(listOf(2)))
+                    } else {
+                        m
+                    }
+                }
+            }
+        check(layouter, score, "an ending from the end of the first line into the third")
+        // Shortened at its start: it starts on the second line now, and every line it reaches is owned by that measure.
+        score = everyPart(score) { ms -> ms.mapIndexed { i, m -> if (i == from) m.copy(ending = null) else m } }
+        check(layouter, score, "shortening the ending at its start")
     }
 
     @Test

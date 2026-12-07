@@ -29,6 +29,46 @@ class EndingEditsTest {
     }
 
     @Test
+    fun `an ending joined on to the same ending before it selects the whole bracket, from its first measure`() {
+        val s = n.score("C5w", "D5w", "E5w", "F5w")
+        fun second(score: org.soscore.model.Score, note: String) = assertIs<EditResult.Done>(
+            EndingEdits.ending(listOf(2)).apply(score, setOf(ElementRef.NoteRef(score.find(note).id, 0))),
+        )
+        val once = second(s, "E5w").score
+        val joined = second(once, "F5w")
+        val measures = joined.score.parts[0].measures
+        assertEquals(measures[2].id, (joined.selection.single() as ElementRef.EndingRef).measureId)
+        // So it's the bracket that's selected, which goes as one.
+        val removed = assertIs<EditResult.Done>(MarkEdits.remove.apply(joined.score, joined.selection))
+        assertEquals(List(4) { null }, removed.score.parts[0].measures.map { it.ending })
+    }
+
+    @Test
+    fun `endings joined into one bracket have an end repeat only at its end`() {
+        val s = n.score("C5w", "D5w", "E5w", "F5w")
+        fun first(score: org.soscore.model.Score, note: String) = assertIs<EditResult.Done>(
+            EndingEdits.ending(listOf(1)).apply(score, setOf(ElementRef.NoteRef(score.find(note).id, 0))),
+        )
+        fun barlines(score: org.soscore.model.Score) = score.parts[0].measures.map { it.endBarline }
+        val r = Barline.REPEAT_END
+        val p = Barline.REGULAR
+        // Joined on after: the first measure's end repeat moves to the second's end.
+        val once = first(s, "D5w").score
+        assertEquals(listOf(p, r, p, p), barlines(once))
+        val after = first(once, "E5w")
+        assertEquals(listOf(p, p, r, p), barlines(after.score))
+        assertEquals("Added a first ending, with an end repeat", after.done)
+        // Joined on before: the measure before the ending's end gets none.
+        val before = first(once, "C5w")
+        assertEquals(listOf(p, r, p, p), barlines(before.score))
+        assertEquals("Added a first ending", before.done)
+        assertEquals(
+            before.score.parts[0].measures[0].id,
+            (before.selection.single() as ElementRef.EndingRef).measureId,
+        )
+    }
+
+    @Test
     fun `a second ending goes on the note's measure, and from the cursor's in Add mode, without a repeat`() {
         val s = n.score("C5w", "D5w", "E5w")
         val note = setOf(ElementRef.NoteRef(s.find("E5w").id, 0))

@@ -18,6 +18,9 @@ internal class SlurReading(private val part: PartReader) {
     /** Each slur's end, by the event it starts on. */
     private val ends = LinkedHashMap<ElementId, ElementId>()
 
+    /** The event each slur last stopped on, by staff and number: a chord's other notes may mark the same stop. */
+    private val stopped = HashMap<Pair<Int, String>, ElementId>()
+
     /** The `<slur>` marks of note [n], whose event is [eventId] on staff [staff]; [rest] if it's a rest. */
     fun read(n: XmlNode, eventId: ElementId, staff: Int, rest: Boolean) {
         for (slur in n.children("notations").flatMap { it.children("slur") }) {
@@ -30,12 +33,20 @@ internal class SlurReading(private val part: PartReader) {
     }
 
     private fun stop(staff: Int, number: String, eventId: ElementId, rest: Boolean) {
-        val from = open.remove(staff to number)
+        val key = staff to number
+        val from = open.remove(key)
         when {
-            from != null && !rest && from != eventId -> ends[from] = eventId
+            from != null && !rest && from != eventId -> {
+                ends[from] = eventId
+                stopped[key] = eventId
+            }
 
-            // A stop with its start on another staff, or on a rest, or with no start kept (in a voice left out).
-            from != null || open.keys.any { it.second == number } -> part.warn(LEFT_OUT)
+            // The same stop again, on another note of the chord it stopped on.
+            from == null && stopped[key] == eventId -> Unit
+
+            // A stop on a rest or on its own start, with its start on another staff, or with no start at all: one
+            // in a voice left out, say, or missing from the file.
+            else -> part.warn(LEFT_OUT)
         }
     }
 
@@ -73,6 +84,7 @@ internal class SlurReading(private val part: PartReader) {
     )
 
     private companion object {
-        const val LEFT_OUT = "Slurs between staves, on rests, crossing another slur, or without an end were left out"
+        const val LEFT_OUT =
+            "Slurs between staves, on rests, crossing another slur, or without a start or end were left out"
     }
 }

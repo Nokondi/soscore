@@ -172,16 +172,21 @@ internal class ScoreNodes(private val host: View) : ExploreByTouchHelper(host) {
         after(id)?.let { info.setTraversalBefore(host, it) }
         // A state, not `isSelected`, which TalkBack doesn't read on a node without a role.
         if (node.selected) info.stateDescription = "selected"
+        // Actions are named as descriptions are, so a sign chosen as "A 4" isn't heard as "uh 4".
         node.click?.let {
             info.isClickable = true
-            info.addAction(AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_CLICK, it.label))
+            info.addAction(
+                AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_CLICK, Descriptions.spoken(it.label)),
+            )
         }
         node.longClick?.let {
             info.isLongClickable = true
-            info.addAction(AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, it.label))
+            info.addAction(
+                AccessibilityActionCompat(AccessibilityNodeInfoCompat.ACTION_LONG_CLICK, Descriptions.spoken(it.label)),
+            )
         }
         node.actions.take(CUSTOM_ACTIONS.size).forEachIndexed { i, action ->
-            info.addAction(AccessibilityActionCompat(CUSTOM_ACTIONS[i], action.label))
+            info.addAction(AccessibilityActionCompat(CUSTOM_ACTIONS[i], Descriptions.spoken(action.label)))
         }
     }
 

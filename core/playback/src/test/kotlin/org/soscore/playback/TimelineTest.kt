@@ -153,6 +153,16 @@ class TimelineTest {
         assertEquals(listOf(0, 1, 0, 2, 0, 3), Timelines.order(each))
         // Played alone, a second ending is played as the second time through.
         assertEquals(listOf(2, 3), Timelines.order(two, 2..3))
+        // |: 0 [1. 1 :| [2. 2 | 3 4 :|: past the endings, a later end repeat goes back to just after them.
+        val after = score(
+            m().copy(startRepeat = true),
+            m(listOf(1)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(2)),
+            m(),
+            m().copy(endBarline = Barline.REPEAT_END),
+        )
+        assertEquals(listOf(0, 1, 0, 2, 3, 4, 3, 4), Timelines.order(after))
+        assertEquals(listOf(3, 4, 3, 4), Timelines.order(after, 3..4))
         val t = Timelines.of(two)
         assertEquals(listOf(0, 1, 0, 2, 3), t.measures.map { it.index })
     }
@@ -320,6 +330,24 @@ class TimelineTest {
             listOf(p, p + (f - p) / 4, p + (f - p) / 2, p + 3 * (f - p) / 4, f),
             Timelines.of(score(m1, m2)).notes.map { it.velocity },
         )
+        // f an eighth after the crescendo ends: the note between is at f already, not back at p.
+        val soon = measure(
+            note(Step.C),
+            note(Step.D),
+            note(Step.E),
+            note(Step.F, d = Duration.EIGHTH),
+            note(Step.G, d = Duration.EIGHTH),
+        ).copy(
+            directions = listOf(
+                d(0, DirectionContent.Dynamic(DynamicMark.P)),
+                d(0, DirectionContent.Hairpin(true, 3 * q)),
+                d(3 * q + q / 2, DirectionContent.Dynamic(DynamicMark.F)),
+            ),
+        )
+        assertEquals(
+            listOf(p, p + (f - p) / 3, p + 2 * (f - p) / 3, f, f),
+            Timelines.of(score(soon)).notes.map { it.velocity },
+        )
         // With no dynamic at its end, a diminuendo goes a level down, and stays there.
         val alone = measure(note(Step.C, d = Duration.HALF), note(Step.D, d = Duration.HALF))
             .copy(directions = listOf(d(0, DirectionContent.Hairpin(false, 2 * q))))
@@ -366,6 +394,15 @@ class TimelineTest {
         assertEquals(listOf(49, 33, 112, 33, 112), Timelines.of(marked).notes.map { it.velocity })
         val unmarked = score(whole(), whole(DynamicMark.F).copy(endBarline = Barline.REPEAT_END))
         assertEquals(listOf(80, 96, 80, 96), Timelines.of(unmarked).notes.map { it.velocity })
+        // A crescendo before the repeat, with no dynamic at its end, takes p a level up: the repeat starts there again.
+        val crescendo = Direction(id(), 0, DirectionContent.Hairpin(true, 4 * q))
+        val swelled = score(
+            whole(DynamicMark.P).let { it.copy(directions = it.directions + crescendo) },
+            whole().copy(startRepeat = true),
+            whole().copy(endBarline = Barline.REPEAT_END),
+        )
+        val up = 49 + Dynamics.HAIRPIN_STEP
+        assertEquals(listOf(49, up, up, up, up), Timelines.of(swelled).notes.map { it.velocity })
     }
 
     @Test

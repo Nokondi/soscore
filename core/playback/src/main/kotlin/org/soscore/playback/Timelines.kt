@@ -41,7 +41,7 @@ object Timelines {
         if (structure.isEmpty()) return Timeline(emptyList(), listOf(TempoChange(0, Tempos.DEFAULT)), emptyList())
         val fermatas = mutableListOf<IntRange>()
         val notes = score.parts.flatMapIndexed { p, part ->
-            notes(p, part, played, Dynamics.of(part, played), fermatas)
+            notes(p, part, played, Dynamics.of(part, played, lengths), fermatas)
         }
         return Timeline(
             notes.sortedWith(compareBy({ it.start }, { it.part }, { it.pitch })),

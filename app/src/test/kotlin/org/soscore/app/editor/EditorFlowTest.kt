@@ -25,6 +25,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.withKeyDown
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -282,6 +283,23 @@ class EditorFlowTest {
         keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
         compose.onAllNodesWithText("Remove").onLast().performClick()
         status("Removed the first ending")
+    }
+
+    @Test
+    fun `a range's menu opens the articulations panel, whose choice goes on every note in the range`() {
+        enterFourNotes()
+        selectFirstNote()
+        val note = viewModel.state.value.selection.single()
+        compose.runOnIdle { viewModel.menus.items(note).single { it.label == "Select this measure" }.run() }
+        status("Selected measure 1")
+        val range = viewModel.state.value.selection.first()
+        assertIs<ElementRef.RangeRef>(range)
+        compose.runOnIdle { viewModel.menus.items(range).single { it.label == ARTICULATIONS }.run() }
+        compose.onNodeWithContentDescription("Staccato").performClick()
+        status("Added staccato")
+        compose.runOnIdle {
+            assertEquals(List(4) { setOf(Articulation.STACCATO) }, firstEvents.map { it.articulations })
+        }
     }
 
     @Test

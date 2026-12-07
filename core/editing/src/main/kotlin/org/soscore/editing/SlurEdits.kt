@@ -7,6 +7,7 @@ import org.soscore.model.Event
 import org.soscore.model.IdSource
 import org.soscore.model.NoteEvent
 import org.soscore.model.Score
+import org.soscore.model.Slur
 import org.soscore.model.Slurs
 
 /**
@@ -81,6 +82,18 @@ object SlurEdits {
 
 private const val CROSSING = "That would cross another slur. Slurs can go inside one another, but not cross."
 
+/**
+ * Whether [changed] has all of the slurs [added], and keeps every other slur [score] has: all but those starting
+ * where one of [added] does, which it replaces. A slur that would cross another isn't kept (see [Slurs]), and nor
+ * would the one it crossed be, if it came first, so an edit that makes one is refused rather than losing either.
+ */
+private fun keepsSlurs(score: Score, changed: Score, added: Set<Slur>): Boolean {
+    fun slurs(s: Score) = s.staffLines().flatMap { line -> Slurs.of(line.events.map { it.second }) }
+    val after = slurs(changed).toSet()
+    val replaced = added.mapTo(HashSet()) { it.from }
+    return after.containsAll(added) && slurs(score).all { it.from in replaced || it in after }
+}
+
 /** Removes the slur, as an end. */
 private val REMOVE = ElementId("")
 
@@ -114,7 +127,7 @@ private class SlurEdit(
         }
         return when {
             end == null || changed == null -> EditResult.Refused(said)
-            end != REMOVE && SlurEdits.slurEnd(changed, start) != end -> EditResult.Refused(CROSSING)
+            end != REMOVE && !keepsSlurs(score, changed, setOf(Slur(start.id, end))) -> EditResult.Refused(CROSSING)
             else -> EditResult.Done(changed, selection, said)
         }
     }
@@ -135,11 +148,12 @@ private object SlurRange : Edit {
             if (notes.size > 1) changes[first.id] = first.copy(slurTo = notes.last().id)
         }
         val changed = score.replacingEvents(changes)
-        val kept = changes.values.count { SlurEdits.slurEnd(changed, it as NoteEvent) == it.slurTo }
+        val added = changes.values.mapNotNull { e -> (e as NoteEvent).slurTo?.let { Slur(e.id, it) } }.toSet()
+        val said = if (added.size == 1) "Added a slur" else "Added ${added.size} slurs"
         return when {
             changes.isEmpty() -> EditResult.Refused("There aren't two notes on any staff of the range to slur.")
-            kept < changes.size -> EditResult.Refused(CROSSING)
-            else -> EditResult.Done(changed, selection, if (kept == 1) "Added a slur" else "Added $kept slurs")
+            !keepsSlurs(score, changed, added) -> EditResult.Refused(CROSSING)
+            else -> EditResult.Done(changed, selection, said)
         }
     }
 }

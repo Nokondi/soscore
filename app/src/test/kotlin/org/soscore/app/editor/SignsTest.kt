@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 import org.soscore.app.sample.SampleScore
 import org.soscore.editing.EditResult
 import org.soscore.editing.InputCursor
+import org.soscore.editing.Ranges
 import org.soscore.layout.ScoreLayouter
 import org.soscore.model.DirectionContent
 import org.soscore.model.DynamicMark
@@ -68,6 +69,9 @@ class SignsTest {
         val state = EditorUiState(score, ScoreLayouter().layout(score))
         assertEquals(false, SignPlacing.canPlace(state))
         assertEquals(true, SignPlacing.canPlace(state.copy(mode = EditMode.ADD)))
+        // A range on its own will do: its menu offers its articulations.
+        val range = Ranges.range(score, 0, 0, 0, 0)
+        assertEquals(true, SignPlacing.canPlace(state.copy(selection = setOf(range))))
     }
 
     @Test

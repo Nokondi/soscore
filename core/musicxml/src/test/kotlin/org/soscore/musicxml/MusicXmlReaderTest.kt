@@ -368,6 +368,27 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `a stop on another staff stops the hairpin with its whole number, 1 not 11`() {
+        fun wedge(type: String, number: Int, staff: Int) =
+            wedge(type, number).replace("</direction-type>", "</direction-type><staff>$staff</staff>")
+        // Number 11 on the upper staff, and number 1 on the lower; the stop for 1 is on the upper staff.
+        val m = attributes("<staves>2</staves>") + wedge("crescendo", 11, 1) + note("C", 5, "quarter", 1) +
+            wedge("diminuendo", 1, 2) + note("D", 5, "quarter", 1) + wedge("stop", 1, 1) +
+            note("E", 5, "quarter", 1) + wedge("stop", 11, 1) + note("F", 5, "quarter", 1)
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val q = Duration.QUARTER.ticks
+        val directions = result.score.parts[0].measures[0].directions
+        assertEquals(
+            listOf(
+                Triple(0, 0, DirectionContent.Hairpin(true, 3 * q)),
+                Triple(1, q, DirectionContent.Hairpin(false, q)),
+            ),
+            directions.map { Triple(it.staff, it.offset, it.content) },
+        )
+    }
+
+    @Test
     fun `a hairpin without a stop is left out with a warning`() {
         val m = attributes() + wedge("crescendo") + note("C", 5, "whole", 4)
         val result = read(doc(m))
@@ -430,6 +451,26 @@ class MusicXmlReaderTest {
     }
 
     @Test
+    fun `a slur stop with no start is warned of, but not one each chord note marks`() {
+        // A stop with no slur open: the slur's start is missing.
+        val missing = read(doc(attributes() + note("C", 5, "half", 2) + note("D", 5, "half", 2, slur("stop"))))
+        assertEquals(
+            listOf(
+                "Slurs between staves, on rests, crossing another slur, or without a start or end were left out: " +
+                    "Piano, measure 1.",
+            ),
+            missing.warnings.map { it.message },
+        )
+        // A slur to a chord whose notes each mark its stop is one slur, without a warning.
+        val chord = attributes() + note("C", 5, "half", 2, slur("start")) + note("E", 5, "half", 2, slur("stop")) +
+            note("G", 5, "half", 2, "<chord/>" + slur("stop"))
+        val result = read(doc(chord))
+        assertEquals(emptyList(), result.warnings)
+        val (c, e) = result.score.staff(0).map { it.id }
+        assertEquals(listOf(Slur(c, e)), Slurs.of(result.score.parts[0], 0))
+    }
+
+    @Test
     fun `slurs may nest, but those crossing another, or on rests, are left out with a warning`() {
         // C to F, with D to E inside it; E to G would cross C to F; G to the rest is on a rest.
         val m = attributes() + note("C", 5, "eighth", 1, slur("start")) + note("D", 5, "eighth", 1, slur("start", 2)) +
@@ -442,8 +483,8 @@ class MusicXmlReaderTest {
         assertEquals(null, (result.score.staff(0)[2] as NoteEvent).slurTo, "a slur not shown isn't kept")
         assertEquals(
             listOf(
-                "Slurs between staves, on rests, crossing another slur, or without an end were left out: Piano, " +
-                    "measure 1.",
+                "Slurs between staves, on rests, crossing another slur, or without a start or end were left out: " +
+                    "Piano, measure 1.",
             ),
             result.warnings.map { it.message },
         )

@@ -15,6 +15,8 @@ import org.soscore.model.Slur
 import org.soscore.model.Slurs
 import org.soscore.model.Step
 
+private const val CROSSING = "That would cross another slur. Slurs can go inside one another, but not cross."
+
 class SlurEditsTest {
     private val n = Notation()
     private val q = Duration.QUARTER.ticks
@@ -70,10 +72,19 @@ class SlurEditsTest {
         )
         assertEquals(listOf("C5q( D5q E5q)( F5q)"), done(s(s, s.find("E5q")), s, s.find("E5q")).score.staffText())
         val nested = n.score("C5q( D5q( E5q)) F5q")
-        assertEquals(
-            "That would cross another slur. Slurs can go inside one another, but not cross.",
-            refused(SlurEdits.extend, nested, nested.find("D5q")),
-        )
+        assertEquals(CROSSING, refused(SlurEdits.extend, nested, nested.find("D5q")))
+    }
+
+    @Test
+    fun `a slur isn't extended or added over a range where it would lose another that it crosses`() {
+        // C to D, then D to F: extending the first to E would cross the second, which would be lost.
+        val s = n.score("C5q( D5q)( E5q F5q)")
+        assertEquals(CROSSING, refused(SlurEdits.extend, s, s.find("C5q")))
+        // D to G, from inside the range's measure to past it: a slur over the measure would cross it.
+        val over = n.score("C5q D5q( E5q F5q", "G5w)")
+        val range = Ranges.selection(over, Ranges.range(over, 0, 0, 0, 0))
+        val refused = assertIs<EditResult.Refused>(SlurEdits.range.apply(over, range, IdSource.counting()))
+        assertEquals(CROSSING, refused.reason)
     }
 
     @Test

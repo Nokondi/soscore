@@ -16,8 +16,10 @@ internal class Dynamics(
     private val moments: Map<Int, Int> = emptyMap(),
 ) {
     /** The velocity at [tick]: an accent's there, or along a hairpin begun since the latest mark, or that mark's. */
-    fun at(tick: Int): Int {
-        moments[tick]?.let { return it }
+    fun at(tick: Int): Int = moments[tick] ?: level(tick)
+
+    /** The level at [tick], along a hairpin begun since the latest mark, or that mark's: accents aside. */
+    private fun level(tick: Int): Int {
         val step = steps.lastOrNull { it.first <= tick }
         val ramp = ramps.lastOrNull { tick >= it.start && tick < it.end && (step == null || step.first <= it.start) }
         return ramp?.at(tick) ?: step?.second ?: MF
@@ -60,11 +62,16 @@ internal class Dynamics(
         /**
          * [part]'s dynamics, by when they're reached in [played]; and, where a repeat goes back, the level in force
          * there in the score, so the second time through starts as the first did (p before a repeat and f near its
-         * end: the repeat starts again at p). A mark where the repeat starts is played again itself. A hairpin goes
-         * from the level where it starts to the dynamic at its end, or a level up or down if there's none.
+         * end: the repeat starts again at p). That's as the score is played straight through, its measures [lengths]
+         * long, so a hairpin before the repeat counts as well as a mark. A mark where the repeat starts is played
+         * again itself. A hairpin goes from the level where it starts to the dynamic at its end, or a level up or down
+         * if there's none.
          */
-        fun of(part: Part, played: List<PlayedMeasure>): Dynamics {
-            val marks = Marks(part, played)
+        fun of(part: Part, played: List<PlayedMeasure>, lengths: List<Int>): Dynamics {
+            val inOrder by lazy { inOrder(lengths) }
+            val straight by lazy { of(part, inOrder, lengths) }
+            val marks =
+                Marks(part, played) { index -> inOrder.getOrNull(index)?.let { straight.level(it.start) } ?: MF }
             var steps = marks.levels.sortedWith(compareBy({ it.first }, { it.second })).map { it.first to it.third }
             val ramps = mutableListOf<Ramp>()
             for ((start, end, crescendo) in marks.hairpins.sortedBy { it.first }) {
@@ -72,7 +79,9 @@ internal class Dynamics(
                 val target = steps.firstOrNull { it.first >= end && it.first < end + TARGET_WINDOW }?.second
                 val to = target ?: (from + if (crescendo) HAIRPIN_STEP else -HAIRPIN_STEP).coerceIn(QUIETEST, LOUDEST)
                 ramps += Ramp(start, end, from, to)
-                if (target == null) steps = (steps + (end to to)).sortedBy { it.first }
+                // Held from its end, until the dynamic it's going to if that comes a little later, unless a level is
+                // set there already.
+                if (steps.none { it.first == end }) steps = (steps + (end to to)).sortedBy { it.first }
             }
             val moments = marks.accents.associate { (at, mark) ->
                 at to (ACCENTS[mark]?.let { Dynamics(steps, ramps).at(at) + it } ?: FP_START).coerceAtMost(MAX)
@@ -80,8 +89,17 @@ internal class Dynamics(
             return Dynamics(steps, ramps, moments)
         }
 
-        /** [part]'s dynamic marks and hairpins, by when they're reached in [played]. */
-        private class Marks(part: Part, played: List<PlayedMeasure>) {
+        /** Each measure once, in the score's order, [lengths] long: the score played straight through. */
+        private fun inOrder(lengths: List<Int>): List<PlayedMeasure> {
+            var at = 0
+            return lengths.mapIndexed { i, length -> PlayedMeasure(i, at, length).also { at += length } }
+        }
+
+        /**
+         * [part]'s dynamic marks and hairpins, by when they're reached in [played], with the level [before] each
+         * measure a repeat goes back to.
+         */
+        private class Marks(part: Part, played: List<PlayedMeasure>, before: (Int) -> Int) {
             /** (when, priority, velocity): at one moment a mark comes after, and so wins over, a level restored. */
             val levels = mutableListOf<Triple<Int, Int, Int>>()
             val accents = mutableListOf<Pair<Int, DynamicMark>>()
@@ -92,7 +110,7 @@ internal class Dynamics(
             init {
                 for ((i, measure) in played.withIndex()) {
                     if (i > 0 && measure.index <= played[i - 1].index) {
-                        levels += Triple(measure.start, 0, before(part, measure.index))
+                        levels += Triple(measure.start, 0, before(measure.index))
                     }
                     for (d in part.measures.getOrNull(
                         measure.index,
@@ -115,16 +133,6 @@ internal class Dynamics(
                 }
             }
         }
-
-        /** The levels of measure [index]'s dynamic marks in [part], each with its offset into the measure. */
-        private fun levelsIn(part: Part, index: Int): List<Pair<Int, Int>> =
-            part.measures.getOrNull(index)?.directions.orEmpty().mapNotNull { d ->
-                (d.content as? DirectionContent.Dynamic)?.let { LEVELS[it.mark] }?.let { d.offset to it }
-            }.sortedBy { it.first }
-
-        /** The level in force at the start of measure [index] of [part], reading the score in order. */
-        private fun before(part: Part, index: Int): Int =
-            (index - 1 downTo 0).firstNotNullOfOrNull { levelsIn(part, it).lastOrNull()?.second } ?: MF
 
         private const val MAX = 127
     }

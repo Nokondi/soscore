@@ -112,25 +112,7 @@ private class Paste(private val copied: Event) : Edit {
         } else {
             old.duration.ticks
         }
-        // The copy keeps everything but its ID and ties (its stem, for one); a copied measure rest fills whatever it's
-        // pasted over.
-        // Pasted in a tuplet, the copy is in the tuplet; elsewhere, a copy from one is a plain note or rest.
-        val length = old.duration.tuplet?.let { runCatching { copied.duration.plain.copy(tuplet = it) }.getOrNull() }
-            ?: copied.duration.plain
-        val (pasted, ticks) = when (copied) {
-            is NoteEvent -> copied.copy(
-                id = ids.next(),
-                notes = copied.notes.map { it.copy(tiedToNext = false) },
-                duration = length,
-                slurTo = null,
-            ) to length.ticks
-
-            is RestEvent -> if (copied.fullMeasure) {
-                RestEvent(ids.next(), Lengths.tied(oldTicks)?.first() ?: old.duration) to oldTicks
-            } else {
-                copied.copy(id = ids.next(), duration = length) to length.ticks
-            }
-        }
+        val (pasted, ticks) = copyOver(old, oldTicks, ids)
         val untied = mutableMapOf<ElementId, Event>()
         if (old is NoteEvent) untiedInto(at, old.notes.map { it.pitch }.toSet(), untied)
         val clean = score.replacingEvents(untied)
@@ -149,5 +131,31 @@ private class Paste(private val copied: Event) : Edit {
         }
         val selected = if (pasted is NoteEvent) ElementRef.NoteRef(pasted.id, 0) else ElementRef.EventRef(pasted.id)
         return EditResult.Done(result.score, setOf(selected), "Pasted${consequences(result, pasted.id)}")
+    }
+
+    /**
+     * The copy to paste over [old], which takes [oldTicks], and how many ticks it takes. It keeps everything but its
+     * ID and ties (its stem, for one). Pasted in a tuplet, it's in the tuplet; elsewhere, a copy from one is a plain
+     * note or rest. A copied measure rest fills whatever it's pasted over, keeping its fermata: in a tuplet, with the
+     * tuplet's own length, as the played ticks would make it a plain length that doesn't fit the tuplet.
+     */
+    private fun copyOver(old: Event, oldTicks: Int, ids: IdSource): Pair<Event, Int> {
+        val length = old.duration.tuplet?.let { runCatching { copied.duration.plain.copy(tuplet = it) }.getOrNull() }
+            ?: copied.duration.plain
+        return when (copied) {
+            is NoteEvent -> copied.copy(
+                id = ids.next(),
+                notes = copied.notes.map { it.copy(tiedToNext = false) },
+                duration = length,
+                slurTo = null,
+            ) to length.ticks
+
+            is RestEvent -> if (copied.fullMeasure) {
+                val over = old.duration.takeIf { it.tuplet != null } ?: Lengths.tied(oldTicks)?.first() ?: old.duration
+                copied.copy(id = ids.next(), duration = over, fullMeasure = false) to oldTicks
+            } else {
+                copied.copy(id = ids.next(), duration = length) to length.ticks
+            }
+        }
     }
 }

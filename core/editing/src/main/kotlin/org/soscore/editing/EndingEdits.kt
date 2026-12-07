@@ -4,6 +4,7 @@ import org.soscore.layout.ElementRef
 import org.soscore.layout.EndingNames
 import org.soscore.model.Barline
 import org.soscore.model.Ending
+import org.soscore.model.EndingBracket
 import org.soscore.model.Endings
 import org.soscore.model.IdSource
 import org.soscore.model.Score
@@ -15,7 +16,9 @@ import org.soscore.model.Score
 object EndingEdits {
     /**
      * Makes the measures an ending for the times through in [numbers], replacing any ending they were in. A first
-     * ending is given an end repeat at its end, if it hasn't one, as it's played and then the music goes back.
+     * ending is given an end repeat at its end, if it hasn't one, as it's played and then the music goes back. Joined
+     * on to the same ending before or after it, it's one bracket, with an end repeat only at the end of it: one where
+     * they join moves there.
      */
     fun ending(numbers: List<Int>, at: InputCursor? = null): Edit = SetEnding(Ending(numbers), at)
 
@@ -47,10 +50,31 @@ private class SetEnding(private val ending: Ending, private val at: InputCursor?
         }
         var edited = score
         for (i in measures) edited = edited.withMeasure(i) { it.copy(ending = ending) }
-        val repeat = ending.numbers.first() == 1 && first[measures.last].endBarline != Barline.REPEAT_END
-        if (repeat) edited = edited.withMeasure(measures.last) { it.copy(endBarline = Barline.REPEAT_END) }
-        val ref = ElementRef.EndingRef(first[measures.first].id)
+        // The bracket it's in, which runs on from the same ending just before it, or on into one just after.
+        val bracket = Endings.of(edited.parts.first().measures).first { measures.first in it.first..it.last }
+        val (repeated, repeat) = edited.withEndRepeat(bracket, joint = measures.first - 1)
+        val ref = ElementRef.EndingRef(first[bracket.first].id)
         val what = "Added a ${EndingNames.of(ending)}" + if (repeat) ", with an end repeat" else ""
-        return done(edited, ref, what)
+        return done(repeated, ref, what)
+    }
+
+    /**
+     * This score with [bracket]'s end repeat where it goes, and whether one was added: a first ending's, at its end. If
+     * it's joined on to the same ending before it, which ends at [joint] with an end repeat, that one would go back
+     * from partway through, so it moves to the end.
+     */
+    private fun Score.withEndRepeat(bracket: EndingBracket, joint: Int): Pair<Score, Boolean> {
+        val measures = parts.first().measures
+        val moved = joint >= bracket.first && measures[joint].endBarline == Barline.REPEAT_END
+        val unjoined = if (moved) withMeasure(joint) { it.copy(endBarline = Barline.REGULAR) } else this
+        val repeat = (ending.numbers.first() == 1 || moved) && measures[bracket.last].endBarline != Barline.REPEAT_END
+        val repeated = if (repeat) {
+            unjoined.withMeasure(bracket.last) {
+                it.copy(endBarline = Barline.REPEAT_END)
+            }
+        } else {
+            unjoined
+        }
+        return repeated to repeat
     }
 }

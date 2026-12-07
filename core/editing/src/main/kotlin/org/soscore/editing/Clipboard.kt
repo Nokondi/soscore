@@ -140,20 +140,14 @@ private fun fresh(pieces: List<Piece>, ids: IdSource): List<Piece> {
     val renamed = HashMap<ElementId, ElementId>()
     fun copy(e: Event): Event = when (e) {
         is NoteEvent -> e.copy(id = ids.next().also { renamed[e.id] = it })
-        is RestEvent -> RestEvent(ids.next(), e.duration)
+
+        // Keeping its fermata. A measure rest stays one where it fills a measure, and is written as rests elsewhere.
+        is RestEvent -> e.copy(id = ids.next())
     }
     val copied = pieces.map { piece ->
         when (piece) {
             is Bundle -> Bundle(piece.events.map(::copy))
-
-            is Fixed -> if ((piece.event as? RestEvent)?.fullMeasure ==
-                true
-            ) {
-                Gap(piece.ticks)
-            } else {
-                Fixed(copy(piece.event), piece.ticks)
-            }
-
+            is Fixed -> Fixed(copy(piece.event), piece.ticks)
             is Gap -> piece
         }
     }

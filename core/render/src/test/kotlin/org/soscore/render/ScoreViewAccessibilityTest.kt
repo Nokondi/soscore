@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayouter
@@ -160,5 +161,27 @@ class ScoreViewAccessibilityTest {
             probe.perform(id, AccessibilityNodeInfoCompat.ACTION_CLICK)
         }
         assertEquals(listOf("next", "placed"), done)
+    }
+
+    @Test
+    fun `the cursor's actions name a sign chosen as text spoken as descriptions are, A 4 as the letter`() {
+        val cursor = ScoreCursor(
+            measureId = ElementId("m"),
+            part = 0,
+            staff = 0,
+            offset = 0,
+            step = 4,
+            description = "B 4, beat 1, measure 1, on C 5, whole note",
+            actions = listOf(ScoreAction("Place A 4 here") {}),
+            place = {},
+            placing = "A 4",
+        )
+        show(cursor = cursor)
+        val probe = ScoreNodesProbe(root)
+        val node = probe.all().first().second
+        assertEquals(listOf(Descriptions.spoken("Place A 4 here")), probe.customActions(node))
+        val click = node.actionList.single { it.id == AccessibilityNodeInfoCompat.ACTION_CLICK }
+        assertEquals(Descriptions.spoken("place A 4"), click.label.toString())
+        assertTrue('​' in click.label, "the letter A marked, so it isn't read as the word")
     }
 }

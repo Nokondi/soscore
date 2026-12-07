@@ -6,6 +6,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreDescriber
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Event
@@ -13,6 +14,7 @@ import org.soscore.model.IdSource
 import org.soscore.model.KeySignature
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
+import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
 import org.soscore.model.TimeSignature
@@ -145,6 +147,18 @@ class MeasureEditsTest {
         val result = done(Clipboard.paste(clip), s, range(s, 3, 3))
         assertEquals(listOf("C5w", "R", "D5w", "C5w", "R"), result.score.staffText())
         assertEquals(Span(3, 4, 0, 0), Ranges.spanOf(result.score, result.selection))
+    }
+
+    @Test
+    fun `pasted rests keep their fermatas, in tuplets and measure rests too`() {
+        val s = n.score("C5h r:h", "C5e^3e r:e^3e D5e^3e E5q F5h", "R", "G5w", "A5w", "B5w")
+        val rests = listOf(s.find("r:h"), s.find("r:e^3e"), s.find("R")).map { ElementRef.EventRef(it.id) }.toSet()
+        val held = done(ArticulationEdits.toggle(Articulation.FERMATA, s, rests), s, rests).score
+        val clip = assertNotNull(Clipboard.copy(held, range(held, 0, 2)))
+        val pasted = done(Clipboard.paste(clip), held, range(held, 3, 5)).score
+        val restsPasted = (3..5).flatMap { pasted.measure(it).staves[0].events.filterIsInstance<RestEvent>() }
+        assertEquals(listOf("r:h", "r:e^3e", "R"), restsPasted.map { Notation.text(it) })
+        assertEquals(List(3) { setOf(Articulation.FERMATA) }, restsPasted.map { it.articulations })
     }
 
     @Test

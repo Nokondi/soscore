@@ -127,6 +127,8 @@ class LibraryFlowTest {
     @Test
     fun `About shows the licences and privacy policy, each a heading, and Close closes it`() {
         compose.setContent { SoscoreApp() }
+        // The Library shows once the app has looked for a draft, off the main thread.
+        shows("No recent scores yet")
         compose.onNodeWithText("About").performClick()
         shows("About SOScore")
         for (section in listOf("Licence", "Privacy", "Built with", "Music font: Bravura")) {

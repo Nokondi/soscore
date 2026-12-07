@@ -290,8 +290,9 @@ class EditorFlowTest {
         selectFirstNote()
         compose.onNodeWithContentDescription("Barlines and endings…").performClick()
         compose.onNodeWithContentDescription("Final barline").performClick()
-        compose.waitForIdle()
-        compose.waitUntil(TIMEOUT) { viewModel.state.value.score.parts[0].measures[0].endBarline == Barline.FINAL }
+        // Waiting on the status line, as waiting on the score itself can time out on a slow machine.
+        status("Changed the barline. final barline, end of measure 1")
+        compose.runOnIdle { assertEquals(Barline.FINAL, viewModel.state.value.score.parts[0].measures[0].endBarline) }
         // The arrows reach it after the measure's notes.
         repeat(MAX_STEPS) {
             if (viewModel.state.value.selection.singleOrNull() !is ElementRef.BarlineRef) {
@@ -310,10 +311,8 @@ class EditorFlowTest {
             compose.onAllNodes(hasContentDescription("Double barline")).fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Double barline").performClick()
-        compose.waitForIdle()
-        compose.waitUntil(TIMEOUT) {
-            viewModel.state.value.score.parts[0].measures[0].endBarline == Barline.DOUBLE
-        }
+        status("Changed the barline. double barline, end of measure 1")
+        compose.runOnIdle { assertEquals(Barline.DOUBLE, viewModel.state.value.score.parts[0].measures[0].endBarline) }
 
         val first = viewModel.state.value.score.parts[0].measures[0].id
         val clef = viewModel.menus.items(ElementRef.AttributeRef(first, AttributeKind.CLEF))

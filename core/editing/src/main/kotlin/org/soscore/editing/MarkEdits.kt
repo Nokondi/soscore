@@ -3,6 +3,7 @@ package org.soscore.editing
 import org.soscore.layout.AttributeKind
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HairpinNames
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -73,7 +74,8 @@ object MarkEdits {
 
     /** Whether [ref] is a mark [remove] takes away. */
     fun isMark(ref: ElementRef): Boolean =
-        ref is ElementRef.AttributeRef || ref is ElementRef.BarlineRef || ref is ElementRef.DirectionRef
+        ref is ElementRef.AttributeRef || ref is ElementRef.BarlineRef || ref is ElementRef.DirectionRef ||
+            ref is ElementRef.EndingRef
 
     /** The edits offered for a selected mark: removing it. */
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> {
@@ -87,6 +89,7 @@ object MarkEdits {
         is DirectionContent.Dynamic -> "Add dynamic"
         is DirectionContent.Text -> "Add text"
         is DirectionContent.Tempo -> "Add tempo mark"
+        is DirectionContent.Hairpin -> "Add ${HairpinNames.of(content.crescendo)}"
     }
 }
 
@@ -151,6 +154,8 @@ internal fun Score.spotOf(ref: ElementRef): Spot? = when (ref) {
         Spot(p, ref.staff, m, if (ref.start) 0 else capacity(p, m, ref.staff))
     }
 
+    is ElementRef.EndingRef -> measureIndex(ref.measureId)?.let { (p, m) -> Spot(p, 0, m, 0) }
+
     is ElementRef.DirectionRef -> findDirection(ref.directionId)?.let {
         Spot(it.part, it.direction.staff, it.measure, it.direction.offset)
     }
@@ -164,7 +169,7 @@ private object Remove : Edit {
 
     fun removable(score: Score, ref: ElementRef): Boolean = when (ref) {
         is ElementRef.AttributeRef -> score.measureIndex(ref.measureId)?.second.let { it != null && it > 0 }
-        is ElementRef.BarlineRef, is ElementRef.DirectionRef -> true
+        is ElementRef.BarlineRef, is ElementRef.DirectionRef, is ElementRef.EndingRef -> true
         else -> false
     }
 
@@ -174,6 +179,7 @@ private object Remove : Edit {
             is ElementRef.AttributeRef -> removeAttribute(score, ref, ids)
             is ElementRef.BarlineRef -> removeBarline(score, ref)
             is ElementRef.DirectionRef -> removeDirection(score, ref.directionId)
+            is ElementRef.EndingRef -> EndingEdits.remove(score, ref)
             else -> EditResult.Refused(SELECT_A_MARK)
         }
     }

@@ -56,10 +56,16 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.editing.SelectionSummary
+import org.soscore.editing.SlurEdits
+import org.soscore.editing.TupletEdits
+import org.soscore.layout.Descriptions
+import org.soscore.layout.TupletNames
+import org.soscore.model.Articulation
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 
@@ -83,20 +89,32 @@ internal class PaletteState(
     val panel: SignKind? = null,
     /** Whether the score is playing, for Play and Stop beside Add and Edit on a phone. */
     val playing: Boolean = false,
+    /** The tuplet the selection is in, by name ("triplet"), in Edit mode; null if it's in none. */
+    val tuplet: String? = null,
+    /** Whether the selected note starts a slur (Edit mode), or a slur is being entered (Add mode). */
+    val slurred: Boolean = false,
+    /** The articulations the selection has (Edit mode), or the one chosen to place (Add mode). */
+    val articulations: Set<Articulation> = emptySet(),
+    /** The sign a tap or Enter places in Add mode, chosen in a panel, instead of a note or rest. */
+    val armed: Armed? = null,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
             PaletteState(
                 adding = true,
-                value = state.inputDuration.value,
+                // With a sign chosen, no length is: choosing one goes back to notes or rests.
+                value = state.inputDuration.value.takeIf { state.armed == null },
                 dotted = state.inputDuration.dots > 0,
-                rests = state.inputRest,
+                rests = state.inputRest && state.armed == null,
                 enabled = true,
                 noteSelected = selected != null && !selected.rest,
                 tied = selected?.tied == true,
                 canPlace = true,
                 panel = state.signPanel,
                 playing = state.playing,
+                slurred = state.slurFrom != null,
+                articulations = setOfNotNull((state.armed as? Armed.Mark)?.mark),
+                armed = state.armed,
             )
         } else {
             PaletteState(
@@ -110,6 +128,9 @@ internal class PaletteState(
                 canPlace = SignPlacing.canPlace(state),
                 panel = state.signPanel,
                 playing = state.playing,
+                tuplet = selected?.duration?.tuplet?.let(TupletNames::of),
+                slurred = selected != null && !selected.rest && SlurEdits.startsSlur(state.score, state.selection),
+                articulations = ArticulationEdits.on(state.score, state.selection),
             )
         }
     }
@@ -129,11 +150,16 @@ internal class PaletteActions(
     val setMode: (EditMode) -> Unit = {},
     /** Plays the score, or stops it: from the palette in narrow windows, beside Add and Edit. */
     val play: () -> Unit = {},
+    /** Makes a triplet, or removes the tuplet the selection is in. */
+    val tuplet: () -> Unit = {},
+    /** Adds or removes a slur from the selected note; in Add mode, starts or ends the slur being entered. */
+    val slur: () -> Unit = {},
 )
 
 /**
- * The palette: note lengths, a dot, notes or rests, the accidentals and a tie, and buttons that pop out panels of
- * clefs, keys, time signatures, barlines, dynamics, text and tempo marks, as buttons at least 48dp square,
+ * The palette: note lengths, a dot, notes or rests, the accidentals, a tie, a slur and a button that pops out a panel
+ * of articulations, and buttons that pop out panels of clefs, keys, time signatures, barlines, dynamics, text and
+ * tempo marks, as buttons at least 48dp square,
  * drawn with Bravura but named in words. The lengths are a group of radio buttons ("Quarter note, selected"); the
  * dot, rests and tie are switches. Down the left of the score, or [across] the bottom in narrow windows.
  */
@@ -147,6 +173,12 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Toggle("Dotted", state.dotted, state.enabled, actions.dot) { Glyph(DOT) }
                 val rests = if (state.adding) "Rests" else "Rest"
                 Toggle(rests, state.rests, state.enabled, actions.rests) { Glyph(REST_GLYPHS[QUARTER]) }
+                if (state.adding) {
+                    Toggle("Triplet", state.armed is Armed.Tuplet, state.enabled, actions.tuplet) { Glyph(TUPLET_3) }
+                } else {
+                    val tuplet = state.tuplet?.let { "Remove $it" } ?: "Make triplet"
+                    Action(tuplet, state.enabled, actions.tuplet, needs = A_NOTE_OR_REST) { Glyph(TUPLET_3) }
+                }
             }
             Divider(across)
             Group(across) {
@@ -154,9 +186,12 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Action("Flat", state.noteSelected, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
                 Action("Natural", state.noteSelected, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
                 Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
+                val canSlur = state.noteSelected || (state.adding && state.slurred)
+                Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }
+                SignButton(SignKind.ARTICULATIONS, state, actions)
             }
             Divider(across)
-            Group(across) { for (kind in SignKind.entries) SignButton(kind, state, actions) }
+            Group(across) { for (kind in SignKind.entries - SignKind.ARTICULATIONS) SignButton(kind, state, actions) }
         }
         if (across) {
             Across(state.adding, actions.setMode, groups, play = { PlayButton(state.playing, actions.play) })
@@ -206,19 +241,25 @@ private fun Toggle(
 )
 
 @Composable
-private fun Action(name: String, enabled: Boolean, onClick: () -> Unit, icon: @Composable () -> Unit) = PaletteButton(
+private fun Action(
+    name: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    needs: String = A_NOTE,
+    icon: @Composable () -> Unit,
+) = PaletteButton(
     name,
     selected = false,
     enabled = enabled,
     modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-    needs = A_NOTE,
+    needs = needs,
     icon = icon,
 )
 
 /**
  * One palette button, [SIZE] square, named [name] for assistive technology. Selected, it's filled and outlined, so
  * it's told apart by shape as well as color; greyed out when not [enabled]; and outlined boldly while it has
- * keyboard focus.
+ * keyboard focus. A sign button says which of its signs is [chosen] for a tap to place ("piano chosen").
  */
 @Composable
 internal fun PaletteButton(
@@ -227,6 +268,7 @@ internal fun PaletteButton(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     needs: String = A_NOTE_OR_REST,
+    chosen: String? = null,
     icon: @Composable () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -249,7 +291,11 @@ internal fun PaletteButton(
             .semantics {
                 contentDescription = name
                 // Disabled buttons say why, not just that they are.
-                if (!enabled) stateDescription = "unavailable: select $needs first"
+                if (!enabled) {
+                    stateDescription = "unavailable: select $needs first"
+                } else if (chosen != null) {
+                    stateDescription = Descriptions.spoken("$chosen chosen")
+                }
             }
             .alpha(if (enabled) 1f else DISABLED_ALPHA),
         contentAlignment = Alignment.Center,
@@ -303,6 +349,30 @@ private fun TieIcon() {
     }
 }
 
+/** A slur over two notes a step or two apart, longer and higher than the tie's. */
+@Composable
+private fun SlurIcon() {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(ICON)) {
+        val left = size.width * TIE_SIDE
+        val right = size.width * (1 - TIE_SIDE)
+        val path = Path().apply {
+            moveTo(left, size.height * SLUR_LEFT_END)
+            quadraticTo(size.width / 2, -size.height * SLUR_TOP, right, size.height * SLUR_RIGHT_END)
+        }
+        drawPath(path, color, style = Stroke(width = TIE_WIDTH.toPx()))
+        drawCircle(color, TIE_WIDTH.toPx(), Offset(left, size.height * SLUR_LEFT_HEAD))
+        drawCircle(color, TIE_WIDTH.toPx(), Offset(right, size.height * SLUR_RIGHT_HEAD))
+    }
+}
+
+/** The slur icon's shape, as fractions of its size: its ends, how far above the top its curve's pull is, its heads. */
+private const val SLUR_LEFT_END = 0.7f
+private const val SLUR_RIGHT_END = 0.45f
+private const val SLUR_TOP = 0.15f
+private const val SLUR_LEFT_HEAD = 0.9f
+private const val SLUR_RIGHT_HEAD = 0.65f
+
 private val SIZE: Dp = 52.dp
 
 // A few dp spare, so rounding to pixels never pushes the second button onto a row of its own.
@@ -333,10 +403,12 @@ private val REST_GLYPHS = listOf("", "", "", "", "", "")
 private const val DOT = ""
 private const val FLAT = ""
 private const val NATURAL = ""
+private const val TUPLET_3 = "\uE883"
 private const val SHARP = ""
 
 /**
- * The palette's buttons: in Add mode they set what's entered; in Edit mode they change the selected notes and rests,
+ * The palette's buttons: in Add mode they set what's entered, and the triplet button chooses a triplet for a tap or
+ * Enter to place; in Edit mode they change the selected notes and rests,
  * as the keys do.
  */
 internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
@@ -360,5 +432,24 @@ internal fun paletteActions(viewModel: EditorViewModel): PaletteActions {
         choose = viewModel.signs::choose,
         setMode = viewModel::setMode,
         play = viewModel.playback::toggle,
+        slur = {
+            if (adding()) {
+                viewModel.slurring.toggle()
+            } else {
+                viewModel.editing.chosen { score, selection ->
+                    if (SlurEdits.startsSlur(score, selection)) SlurEdits.remove else SlurEdits.add
+                }
+            }
+        },
+        tuplet = {
+            if (adding()) {
+                viewModel.arming.toggle(Armed.Tuplet("triplet", TRIPLET))
+            } else {
+                viewModel.editing.chosen(TupletEdits::tripletOrRemove)
+            }
+        },
     )
 }
+
+/** The tuplet the palette's button makes, and the cursor's action enters. */
+internal const val TRIPLET = TupletEdits.TRIPLET

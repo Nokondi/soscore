@@ -1,5 +1,6 @@
 package org.soscore.musicxml
 
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -7,6 +8,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -24,11 +26,13 @@ import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /**
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
- * barlines, dynamics, text, a tempo mark, and all the metadata. Used by the writer tests and the sample export.
+ * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, and all the metadata. Used by
+ * the writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -37,6 +41,9 @@ internal class EverythingScore {
         NoteEvent(id(), listOf(Note(Pitch(step, octave, alter), tied)), d)
     private fun rest(d: Duration = Duration.QUARTER) = RestEvent(id(), d)
     private fun measureRest() = RestEvent(id(), Duration.WHOLE, fullMeasure = true)
+
+    /** A [value] in a triplet of eighths. */
+    private fun triplet(value: NoteValue) = Duration(value, tuplet = Tuplet.triplet(NoteValue.EIGHTH))
 
     /** Every kind of content the model holds, on a grand staff and a single staff. */
     fun build(): Score {
@@ -72,18 +79,29 @@ internal class EverythingScore {
             id(),
             listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4, Pitch.FLAT)), Note(Pitch(Step.G, 4))),
             Duration.HALF,
+            articulations = setOf(Articulation.TENUTO, Articulation.MARCATO, Articulation.FERMATA),
         )
-        val top = listOf(note(Step.C, 5, Duration(NoteValue.QUARTER, 1)), note(Step.D, 5, Duration.EIGHTH), chord)
+        // A slur from the dotted quarter over the eighth to the chord.
+        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id)
+        val staccato = note(Step.D, 5, Duration.EIGHTH)
+            .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT))
+        val top = listOf(start, staccato, chord)
+        val held = measureRest().copy(articulations = setOf(Articulation.FERMATA))
         return Measure(
             id(),
-            listOf(StaffMeasure(top), StaffMeasure(listOf(measureRest()))),
+            listOf(StaffMeasure(top), StaffMeasure(listOf(held))),
             time = TimeSignature.COMMON,
             startRepeat = true,
             endBarline = Barline.REPEAT_END,
+            ending = Ending(listOf(1, 2)),
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
+                // In time order: sfz, a diminuendo above the lower staff, and a crescendo on into the next measure.
+                Direction(id(), 960, DirectionContent.Dynamic(DynamicMark.SFZ)),
+                Direction(id(), 960, DirectionContent.Hairpin(false, 960), staff = 1, placement = Placement.ABOVE),
                 Direction(id(), 1920, DirectionContent.Text("cresc."), placement = Placement.BELOW),
+                Direction(id(), 1920, DirectionContent.Hairpin(true, 2880)),
             ),
         )
     }
@@ -92,7 +110,7 @@ internal class EverythingScore {
         // E major has G sharp, so G natural needs a sign, once: it carries through the measure.
         val top = listOf(
             note(Step.G, 4, Duration(NoteValue.HALF, 2), Pitch.NATURAL, tied = true),
-            note(Step.G, 4, Duration.EIGHTH),
+            note(Step.G, 4, Duration.EIGHTH).copy(articulations = setOf(Articulation.STACCATISSIMO)),
         )
         val bottom = listOf(rest(Duration.HALF), rest(Duration.QUARTER), note(Step.F, 3, alter = Pitch.DOUBLE_SHARP))
         return Measure(
@@ -122,7 +140,12 @@ internal class EverythingScore {
                     listOf(
                         note(Step.D, 6, Duration.THIRTY_SECOND),
                         rest(Duration(NoteValue.EIGHTH, 1)),
-                        rest(Duration.HALF),
+                    ) +
+                    // A beamed triplet, drawn without a bracket, and one with a rest, drawn with one.
+                    listOf(Step.C, Step.D, Step.G).map { note(it, 6, triplet(NoteValue.EIGHTH)) } +
+                    listOf(
+                        note(Step.F, 6, triplet(NoteValue.QUARTER)),
+                        rest(triplet(NoteValue.EIGHTH)),
                         rest(Duration(NoteValue.EIGHTH, 1)),
                     ),
                 time = TimeSignature(2, 2, TimeSymbol.CUT),

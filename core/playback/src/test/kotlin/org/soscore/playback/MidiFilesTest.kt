@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.soscore.model.Articulation
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
@@ -146,6 +147,31 @@ class MidiFilesTest {
         assertEquals(listOf(127, 116, 121, 120), ons)
         assertEquals(ons, offs)
         assertEquals(listOf(0, 11, 127), listOf(-12, 11, 127).map(MidiFiles::keyOf))
+    }
+
+    @Test
+    fun `a note under a slur sounds its whole length, into the next`() {
+        val d = note(Step.D)
+        val c = note(Step.C).copy(slurTo = d.id)
+        val m = Measure.singleStaff(id(), listOf(c, d, note(Step.E, Duration.HALF)))
+        val shorts = read(MidiFiles.write(Score(ScoreMetadata(), listOf(part("Oboe", null, m))))).shorts(1)
+        val offs = shorts.filter { it.second.command == ShortMessage.NOTE_OFF }.map { it.first }
+        assertEquals(listOf(q.toLong(), ends(q, q), ends(2 * q, 2 * q)), offs)
+    }
+
+    @Test
+    fun `a staccato note sounds half its length, a staccatissimo a quarter, a tenuto all of it`() {
+        fun marked(step: Step, mark: Articulation) = note(step).copy(articulations = setOf(mark))
+        val events = listOf(
+            marked(Step.C, Articulation.STACCATO),
+            marked(Step.D, Articulation.STACCATISSIMO),
+            marked(Step.E, Articulation.TENUTO),
+            note(Step.F),
+        )
+        val m = Measure.singleStaff(id(), events)
+        val shorts = read(MidiFiles.write(Score(ScoreMetadata(), listOf(part("Oboe", null, m))))).shorts(1)
+        val offs = shorts.filter { it.second.command == ShortMessage.NOTE_OFF }.map { it.first }
+        assertEquals(listOf(q / 2L, q + q / 4L, 3L * q, ends(3 * q, q)), offs)
     }
 
     @Test

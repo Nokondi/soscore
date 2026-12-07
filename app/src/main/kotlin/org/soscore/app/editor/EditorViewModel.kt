@@ -21,25 +21,33 @@ import org.soscore.app.files.ScoreFile
 import org.soscore.app.files.ScoreOpener
 import org.soscore.app.files.ScoreSaver
 import org.soscore.app.sample.SampleScore
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
 import org.soscore.editing.Entry
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.MeasureProblem
 import org.soscore.editing.NewScore
 import org.soscore.editing.NewScores
 import org.soscore.editing.Ranges
+import org.soscore.editing.Snapped
 import org.soscore.editing.Snapping
+import org.soscore.editing.TupletEdits
+import org.soscore.editing.eventAt
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ElementRef
+import org.soscore.layout.HairpinNames
 import org.soscore.layout.LayoutOptions
 import org.soscore.layout.ScoreDescriber
 import org.soscore.layout.ScoreLayout
 import org.soscore.layout.ScoreLayouter
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Score
 import org.soscore.model.Step
@@ -53,6 +61,9 @@ enum class EditMode(val label: String) {
     ADD("Add"),
     EDIT("Edit"),
 }
+
+/** A hairpin being entered in Add mode: a [crescendo] or a diminuendo, from the cursor [from]. */
+data class HairpinStart(val crescendo: Boolean, val from: InputCursor)
 
 data class EditorUiState(
     val score: Score,
@@ -85,6 +96,12 @@ data class EditorUiState(
     val inputDuration: Duration = Duration.QUARTER,
     /** Whether tapping the page in Add mode places rests rather than notes. */
     val inputRest: Boolean = false,
+    /** In Add mode, the sign chosen in the palette that a tap or Enter places, instead of a note or rest. */
+    val armed: Armed? = null,
+    /** In Add mode, the note a slur starts on that the notes entered next join, after `S`; null if none is open. */
+    val slurFrom: ElementId? = null,
+    /** In Add mode, the hairpin being entered: where it starts, and its kind. */
+    val hairpinFrom: HairpinStart? = null,
     /** The context menu, while it's open. */
     val menu: ContextMenu? = null,
     /** Whether something has been copied, so paste can be offered. */
@@ -93,6 +110,8 @@ data class EditorUiState(
     val signPanel: SignKind? = null,
     /** The dialog asking for a sign the panels don't list, if it's open. */
     val signDialog: SignKind? = null,
+    /** What [signDialog]'s fields start with: the mark it changes, from its menu; empty for a new one. */
+    val signDialogValues: List<String> = emptyList(),
     /** Measures too short or too long for their time signature. */
     val measureProblems: List<MeasureProblem> = emptyList(),
     /** Whether the notice about [measureProblems] is hidden, until their number changes. */
@@ -199,7 +218,15 @@ class EditorViewModel : ViewModel() {
     }
 
     /** The palette's sign panels: clefs, keys, time signatures, barlines, dynamics, text and tempo. */
-    val signs = SignPlacing(state, { change -> _state.update(change) }, placeEdit) { make -> editing.edit(make(null)) }
+    val signs = SignPlacing(
+        state,
+        { change -> _state.update(change) },
+        placeEdit,
+        { make -> editing.edit(make(null)) },
+        { mark -> editing.chosen { score, selection -> ArticulationEdits.toggle(mark, score, selection) } },
+        { crescendo -> hairpinning.key(crescendo) },
+        { armed -> arming.toggle(armed) },
+    )
 
     /** Selecting ranges of measures, and inserting, adding and deleting measures. */
     val ranges = RangeSelection(
@@ -210,7 +237,16 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The context menu and the clipboard. */
-    val menus = Menus(state, { change -> _state.update(change) }, ::selectOnly, editing, ranges, playback::play)
+    val menus = Menus(
+        state,
+        { change -> _state.update(change) },
+        ::selectOnly,
+        editing,
+        ranges,
+        playback::play,
+        signs = { signs.open(it) },
+        change = { kind, values -> signs.change(kind, values) },
+    )
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -244,12 +280,17 @@ class EditorViewModel : ViewModel() {
                     edit(action)
                 }
             }
+            // The articulations panel, to put one on or take one off: those on it are also taken off as actions.
+            val marks = ScoreAction(ARTICULATIONS) {
+                update { it.copy(selection = selection) }
+                signs.open(SignKind.ARTICULATIONS)
+            }.takeIf { ArticulationEdits.events(score, selection).isNotEmpty() }
             val play = PlayStart.at(score, ref)?.let { start ->
                 ScoreAction(if (ref is ElementRef.RangeRef) "Play these measures" else "Play from here") {
                     playback.play(start)
                 }
             }
-            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(play)
+            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(marks, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -883,7 +924,16 @@ class EditorViewModel : ViewModel() {
     fun setMode(mode: EditMode) {
         val from = _state.value.selection.firstOrNull()
         val status = if (mode == EditMode.ADD) "Add mode" else "Edit mode"
-        update { it.copy(mode = mode, selection = emptySet(), status = status) }
+        update {
+            it.copy(
+                mode = mode,
+                selection = emptySet(),
+                status = status,
+                slurFrom = null,
+                hairpinFrom = null,
+                armed = null,
+            )
+        }
         if (mode != EditMode.ADD) return
         val length = lengthName(_state.value.inputDuration)
         moveCursor { s ->
@@ -977,7 +1027,12 @@ class EditorViewModel : ViewModel() {
             val s = _state.value
             val snapped = Snapping.at(s.score, s.layout, page, x, y, s.inputDuration)
             if (snapped == null) {
-                _state.update { it.copy(status = "Tap on a staff to place a note there.") }
+                val what = s.armed?.name ?: if (s.inputRest) "a rest" else "a note"
+                _state.update { it.copy(status = "Tap on a staff to place $what there.") }
+                return
+            }
+            s.armed?.let {
+                arming.place(it, snapped)
                 return
             }
             val edit = when {
@@ -1000,31 +1055,108 @@ class EditorViewModel : ViewModel() {
                 c.staff,
                 c.tick,
                 c.step,
-                rest = s.inputRest,
-                chord = snapped.note != null && !s.inputRest,
+                rest = s.inputRest && s.armed == null,
+                chord = snapped.note != null && !s.inputRest && s.armed == null,
+                sign = s.armed != null,
             )
         }
 
-        /** Switches what tapping places between notes and rests. */
+        /** Switches what tapping places between notes and rests; with a sign chosen, back to rests. */
         fun toggleRests() = _state.update {
-            it.copy(inputRest = !it.inputRest, status = if (it.inputRest) "Placing notes" else "Placing rests")
+            val rests = it.armed != null || !it.inputRest
+            it.copy(inputRest = rests, armed = null, status = if (rests) "Placing rests" else "Placing notes")
         }
 
         /** For the view: placing by touch and stylus, in Add mode. */
         val placing = Placing(::ghostAt, ::placeAt)
     }
 
+    /** Slurring the notes entered in Add mode, with `S`. */
+    val slurring = Slurring()
+
+    inner class Slurring {
+        /**
+         * Starts a slur at the note just entered, which the notes entered next join, or ends the slur being entered.
+         * Made in turn with the edits, so it starts on the note typed just before it.
+         */
+        fun toggle() = moveCursor { s ->
+            val note = Edits.selectedEvent(s.score, s.selection) as? NoteEvent
+            when {
+                _state.value.slurFrom != null -> {
+                    _state.update { it.copy(slurFrom = null) }
+                    "Slur ended"
+                }
+
+                note == null -> "Enter a note first. S then slurs the notes entered after it to it."
+
+                else -> {
+                    _state.update { it.copy(slurFrom = note.id) }
+                    val name = s.describer.describe(s.selection.first()).substringBefore(",")
+                    "Slur started on $name. The notes entered next are slurred; S again ends it."
+                }
+            }
+        }
+    }
+
+    /** Entering hairpins in Add mode, with `<` and `>`. */
+    val hairpinning = Hairpinning()
+
+    inner class Hairpinning {
+        /** What `<` (a [crescendo]) or `>` does, from the Dynamics panel: as the key does in the mode. */
+        fun key(crescendo: Boolean) {
+            if (_state.value.mode == EditMode.ADD) {
+                toggle(crescendo)
+            } else {
+                editing.chosen { score, selection -> HairpinEdits.key(crescendo, score, selection) }
+            }
+        }
+
+        /**
+         * Starts a hairpin, a [crescendo] or a diminuendo, at the cursor, or ends the one being entered at the cursor
+         * (whichever key ends it). Made in turn with the edits, so it starts and ends where the notes typed before it
+         * left the cursor.
+         */
+        fun toggle(crescendo: Boolean) = runEdit { s ->
+            toggleIn(s, crescendo, "Enter the notes under it, then press less than or greater than again to end it.")
+        }
+
+        /** Starts or ends a hairpin at [s]'s cursor, saying [then] what to do next when it starts one. */
+        internal fun toggleIn(s: EditSession, crescendo: Boolean, then: String): String {
+            val open = _state.value.hairpinFrom
+            return if (open != null) {
+                _state.update { it.copy(hairpinFrom = null) }
+                s.perform(HairpinEdits.between(open.crescendo, open.from, s.cursor))
+            } else {
+                _state.update { it.copy(hairpinFrom = HairpinStart(crescendo, s.cursor)) }
+                val what = HairpinNames.of(crescendo).replaceFirstChar { it.uppercase() }
+                "$what started. $then"
+            }
+        }
+    }
+
     /** Entering music in Add mode, at the input cursor. */
     val entering = Entering()
 
     inner class Entering {
-        /** Enters a note at the cursor: [step] in the octave nearest the note before, or at the cursor's pitch. */
-        fun note(step: Step? = null) = enter { c, d -> Entry.note(c, d, step) }
+        /**
+         * Enters a note at the cursor: [step] in the octave nearest the note before, or at the cursor's pitch. A slur
+         * being entered ends on it. Both are read in turn with the edits before it, so fast typing comes out right.
+         */
+        fun note(step: Step? = null) = enter { c, d -> Entry.note(c, d, step, _state.value.slurFrom) }
 
         fun rest() = enter { c, d -> Entry.rest(c, d) }
 
         /** Adds [step] above the chord just entered, or the cursor's pitch if null. */
         fun chord(step: Step? = null) = enter { c, _ -> Entry.addToChord(c, step) }
+
+        /**
+         * Enters a tuplet of [actual] rests at the cursor, in the time of the length picked, and picks its notes'
+         * length, so the notes entered next fill it: a quarter's triplet, then triplet eighths.
+         */
+        fun tuplet(actual: Int) {
+            val duration = _state.value.inputDuration
+            runEdit { s -> arming.tupletIn(s, actual, duration) }
+        }
 
         /** Enters notes [value] long from now on, without a dot; null for a sixty-fourth, which there's none of. */
         fun length(value: NoteValue?) = if (value == null) {
@@ -1052,6 +1184,10 @@ class EditorViewModel : ViewModel() {
             ScoreAction("Place note here") { note() },
             ScoreAction("Place rest here", ::rest),
             ScoreAction("Add this pitch to the chord before") { chord() },
+            ScoreAction("Enter a triplet here") { tuplet(TRIPLET) },
+            ScoreAction("Start or end a slur") { slurring.toggle() },
+            ScoreAction("Start or end a crescendo hairpin") { hairpinning.toggle(crescendo = true) },
+            ScoreAction("Start or end a diminuendo hairpin") { hairpinning.toggle(crescendo = false) },
             ScoreAction("Longer notes", ::longer),
             ScoreAction("Shorter notes", ::shorter),
         )
@@ -1064,13 +1200,82 @@ class EditorViewModel : ViewModel() {
         }
 
         private fun setLength(d: Duration) = _state.update {
-            it.copy(inputDuration = d, status = "${lengthName(d).replaceFirstChar(Char::uppercase)} notes")
+            val kind = if (it.inputRest) "rests" else "notes"
+            it.copy(
+                inputDuration = d,
+                armed = null,
+                status = "${lengthName(d).replaceFirstChar(Char::uppercase)} $kind",
+            )
         }
 
         /** Makes the edit [entry] gives for the cursor where the session has it, so fast typing enters in order. */
         private fun enter(entry: (InputCursor, Duration) -> Edit) {
             val duration = _state.value.inputDuration
             runEdit { it.perform(entry(it.cursor, duration)) }
+        }
+    }
+
+    /** The sign chosen in Add mode's palette, and placing it. */
+    val arming = Arming()
+
+    inner class Arming {
+        /** Chooses [armed] for taps and Enter to place, or, if it's chosen already, goes back to notes. */
+        fun toggle(armed: Armed) {
+            if (armed.same(_state.value.armed)) {
+                disarm()
+            } else {
+                _state.update { it.copy(armed = armed, signPanel = null, status = armedStatus(armed)) }
+            }
+        }
+
+        /** Goes back to placing notes or rests. */
+        fun disarm() = _state.update {
+            it.copy(armed = null, status = if (it.inputRest) "Placing rests" else "Placing notes")
+        }
+
+        /** Enter, or activating the cursor: places what's chosen at the cursor, a note if nothing is. */
+        fun placeHere() {
+            val armed = _state.value.armed
+            if (armed == null) entering.note() else place(armed, null)
+        }
+
+        /** Places [armed] where [tapped] is, moving the cursor there, or at the cursor if null. */
+        internal fun place(armed: Armed, tapped: Snapped?) {
+            val duration = _state.value.inputDuration
+            runEdit { s ->
+                tapped?.let { s.moveCursor(it.cursor) }
+                when (armed) {
+                    is Armed.Sign -> s.perform(armed.make(s.cursor))
+
+                    is Armed.Mark -> mark(s, armed)
+
+                    is Armed.Hairpin -> hairpinning.toggleIn(s, armed.crescendo, HAIRPIN_END)
+
+                    is Armed.Tuplet -> tupletIn(s, armed.actual, duration).also {
+                        _state.update { it.copy(armed = null) }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Enters a tuplet of [actual] at [s]'s cursor in the time of [duration], and picks its notes'
+         * length: for the keys, the cursor's action, and a triplet chosen in the palette.
+         */
+        internal fun tupletIn(s: EditSession, actual: Int, duration: Duration): String {
+            val unit = TupletEdits.tupletFor(duration.plain, actual)?.let { Duration(it.unit) }
+            val before = s.score
+            val said = s.perform(TupletEdits.enter(s.cursor, duration, actual))
+            if (unit != null && s.score !== before) _state.update { it.copy(inputDuration = unit) }
+            return said
+        }
+
+        /** Puts [armed]'s articulation on the note or rest at the cursor, which it selects, or takes it off. */
+        private fun mark(s: EditSession, armed: Armed.Mark): String {
+            val event = Cursors.eventAt(s.score, s.cursor)
+                ?: return "Tap a note to put a ${armed.name} on it, or move the cursor to one."
+            s.select(setOf(ElementRef.EventRef(event.id)))
+            return s.perform(ArticulationEdits.toggle(armed.mark, s.score, s.selection))
         }
     }
 
@@ -1148,6 +1353,9 @@ class EditorViewModel : ViewModel() {
 
         /** The name of a new score, until it's saved with one. */
         const val UNTITLED = "Untitled score"
+
+        /** What to do next, once a hairpin chosen in the palette has started. */
+        const val HAIRPIN_END = "Tap where it ends, or press Enter there."
 
         /** What tapping does in Add mode, until placing notes by touch arrives. */
         const val TAP_IN_ADD_MODE = "Tap a note or rest to move the cursor there. Placing notes by touch comes later."

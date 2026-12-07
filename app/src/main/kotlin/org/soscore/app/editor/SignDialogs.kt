@@ -17,39 +17,39 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import org.soscore.editing.Edit
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
+import org.soscore.layout.Descriptions
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.TimeSignature
 
 /** One field of a sign dialog: its [label], what's typed, and whether it holds a number. */
 private class Field(val label: String, val number: Boolean = false) {
-    var value by mutableStateOf("")
+    var value by mutableStateOf(TextFieldValue(""))
 }
 
 /**
  * The dialog that asks for a sign the panel doesn't list: a time signature, text, or a tempo, by [kind]. Its fields
  * are labelled for screen readers; what's wrong with what's typed is said under the field and given to TalkBack as
- * an error. [onDone] gets the edit to make.
+ * an error. [onDone] gets the edit to make. Changing a mark, its fields start with its [values], selected, so typing
+ * replaces them and an arrow key keeps them to edit, and its button says Change.
  */
 @Composable
-internal fun SignDialog(kind: SignKind, onDone: ((InputCursor?) -> Edit) -> Unit, onClose: () -> Unit) {
-    val fields = remember(kind) {
-        when (kind) {
-            SignKind.TIME -> listOf(
-                Field("Beats in a measure", number = true),
-                Field("Beat: 2, 4, 8 or 16", number = true),
-            )
-
-            SignKind.TEMPO -> listOf(
-                Field("Tempo text, such as Allegro"),
-                Field("Quarter notes a minute", number = true),
-            )
-
-            else -> listOf(Field("Text"))
+internal fun SignDialog(
+    kind: SignKind,
+    values: List<String>,
+    onDone: (String, (InputCursor?) -> Edit) -> Unit,
+    onClose: () -> Unit,
+) {
+    val fields = remember(kind, values) {
+        fieldsOf(kind).onEachIndexed { i, field ->
+            val start = values.getOrElse(i) { "" }
+            field.value = TextFieldValue(start, TextRange(0, start.length))
         }
     }
     var error by remember(kind) { mutableStateOf<Made.Wrong?>(null) }
@@ -87,14 +87,28 @@ internal fun SignDialog(kind: SignKind, onDone: ((InputCursor?) -> Edit) -> Unit
         },
         confirmButton = {
             TextButton(onClick = {
-                when (val made = made(kind, fields.map { it.value.trim() })) {
-                    is Made.Sign -> onDone(made.make)
+                when (val made = made(kind, fields.map { it.value.text.trim() })) {
+                    is Made.Sign -> onDone(made.name, made.make)
                     is Made.Wrong -> error = made
                 }
-            }) { Text("Add") }
+            }) { Text(if (values.isEmpty()) "Add" else "Change") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+}
+
+private fun fieldsOf(kind: SignKind): List<Field> = when (kind) {
+    SignKind.TIME -> listOf(
+        Field("Beats in a measure", number = true),
+        Field("Beat: 2, 4, 8 or 16", number = true),
+    )
+
+    SignKind.TEMPO -> listOf(
+        Field("Tempo text, such as Allegro"),
+        Field("Quarter notes a minute", number = true),
+    )
+
+    else -> listOf(Field("Text"))
 }
 
 private val TITLES = mapOf(
@@ -105,7 +119,8 @@ private val TITLES = mapOf(
 
 /** What a sign dialog's fields make: a sign, or what's wrong with them. */
 internal sealed interface Made {
-    class Sign(val make: (InputCursor?) -> Edit) : Made
+    /** A sign, [name]d as the status line says it ("5 over 8"), and how to make it at a cursor. */
+    class Sign(val name: String, val make: (InputCursor?) -> Edit) : Made
 
     /** What's wrong, and with which of the dialog's fields. */
     class Wrong(val reason: String, val field: Int = 0) : Made
@@ -123,8 +138,12 @@ internal fun made(kind: SignKind, values: List<String>, beat: Duration = Duratio
 
 private fun madeTime(beats: Int?, beatType: Int?): Made = when {
     beats == null || beats !in 1..MAX_BEATS -> Made.Wrong("Beats must be a number from 1 to $MAX_BEATS.")
+
     beatType == null || beatType !in BEAT_TYPES -> Made.Wrong("The beat must be 2, 4, 8 or 16.", field = 1)
-    else -> TimeSignature(beats, beatType).let { time -> Made.Sign { at -> MarkEdits.time(time, at) } }
+
+    else -> TimeSignature(beats, beatType).let { time ->
+        Made.Sign(Signs.timeSpoken(time)) { at -> MarkEdits.time(time, at) }
+    }
 }
 
 private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
@@ -137,7 +156,7 @@ private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
 
         else -> {
             val tempo = DirectionContent.Tempo(text, speed?.let { beat }, speed)
-            Made.Sign { at -> MarkEdits.direction(tempo, at) }
+            Made.Sign(Descriptions.direction(tempo).removePrefix("tempo, ")) { at -> MarkEdits.direction(tempo, at) }
         }
     }
 }
@@ -145,7 +164,7 @@ private fun madeTempo(text: String, speedText: String, beat: Duration): Made {
 private fun madeText(text: String): Made = if (text.isEmpty()) {
     Made.Wrong("Type the text first.")
 } else {
-    Made.Sign { at -> MarkEdits.direction(DirectionContent.Text(text), at) }
+    Made.Sign(text) { at -> MarkEdits.direction(DirectionContent.Text(text), at) }
 }
 
 /** Limits for what's typed: few pieces need more than 32 beats in a measure, or a speed over 400. */

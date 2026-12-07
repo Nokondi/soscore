@@ -18,6 +18,7 @@ import org.soscore.model.RestEvent
 import org.soscore.model.StemDirection
 import org.soscore.model.Stems
 import org.soscore.model.TimeSignature
+import org.soscore.model.Tuplets
 
 /** The clef, key and time in effect at a measure, and which of them the measure changes. */
 internal data class Context(
@@ -111,6 +112,19 @@ internal class BeamGroupPlan(
     val beams: List<List<BeamType>>,
 )
 
+/**
+ * A tuplet group on staff [staff] (counted down the whole score): its notes and rests in order, the number drawn
+ * over it ([actual]), whether it has a bracket ([Tuplets.bracketed]), and whether it goes [above] the staff, on the
+ * side most of its stems point to.
+ */
+internal class TupletPlan(
+    val staff: Int,
+    val events: List<EventPlan>,
+    val actual: Int,
+    val bracketed: Boolean,
+    val above: Boolean,
+)
+
 internal class RestEventPlan(override val event: RestEvent, override val rightWidth: Float) : EventPlan {
     override val leftWidth: Float get() = 0f
 }
@@ -126,6 +140,8 @@ internal class MeasurePlan(
     val end: Int,
     /** The beamed groups on every staff. */
     val beams: List<BeamGroupPlan> = emptyList(),
+    /** The tuplet groups on every staff. */
+    val tuplets: List<TupletPlan> = emptyList(),
 ) {
     val springTotal: Float = columns.sumOf { it.spring.toDouble() }.toFloat()
     val eventsWidth: Float = columns.sumOf { it.naturalWidth.toDouble() }.toFloat()
@@ -191,6 +207,7 @@ internal object MeasurePlanner {
         val starts = sortedMapOf<Int, MutableList<ColumnEntry>>()
         val measureRests = mutableMapOf<Int, RestEventPlan>()
         val beams = mutableListOf<BeamGroupPlan>()
+        val tuplets = mutableListOf<TupletPlan>()
         var end = 0
         staves.forEachIndexed { staff, input ->
             val ctx = input.ctx ?: return@forEachIndexed
@@ -226,6 +243,7 @@ internal object MeasurePlanner {
                 val members = group.map { plans[it] as NoteEventPlan }
                 beams += BeamGroupPlan(staff, members, members.first().stemUp, Beaming.beams(group.map { events[it] }))
             }
+            tuplets += Tuplets.groups(events).map { range -> tupletPlan(staff, range, events, plans, groups) }
         }
         val times = starts.keys.toList()
         val columns = times.mapIndexed { i, start ->
@@ -236,7 +254,22 @@ internal object MeasurePlanner {
             val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
             listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
         }
-        return MeasurePlan(columns, measureRests, end, beams)
+        return MeasurePlan(columns, measureRests, end, beams, tuplets)
+    }
+
+    /** The tuplet group [range] of [events], whose plans are [plans], on a staff whose beamed groups are [beams]. */
+    private fun tupletPlan(
+        staff: Int,
+        range: IntRange,
+        events: List<Event>,
+        plans: List<EventPlan>,
+        beams: List<List<Int>>,
+    ): TupletPlan {
+        val members = range.map { plans[it] }
+        val notes = members.filterIsInstance<NoteEventPlan>()
+        val above = notes.count { it.stemUp } * 2 >= notes.size
+        val tuplet = checkNotNull(events[range.first].duration.tuplet)
+        return TupletPlan(staff, members, tuplet.actual, Tuplets.bracketed(range, beams), above)
     }
 
     /**

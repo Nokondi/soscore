@@ -125,16 +125,28 @@ private fun Set<ElementRef>.retargeted(id: ElementId, event: Event): Set<Element
 }
 
 /**
- * This score with the event at [at] replaced by [event], [ticks] long. A longer event takes the time of the rests
- * after it first; a shorter one leaves rests after it (see [changed]).
+ * This score with the event at [at] (by default, [event]'s own ID; or [replacing]) replaced by [event], [ticks]
+ * long. A longer event takes the time of the rests after it first; a shorter one leaves rests after it (see
+ * [changed]). In a tuplet, [event] is in it too, and the change is made within it (see [TupletFrames]).
  */
-internal fun Score.withLength(at: EventAt, event: Event, ticks: Int, ids: IdSource): Rebalanced =
-    changed(at.place.part, at.place.staff, at.place.measure, ids) { pieces ->
-        val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == event.id }
+internal fun Score.withLength(
+    at: EventAt,
+    event: Event,
+    ticks: Int,
+    ids: IdSource,
+    replacing: ElementId = event.id,
+): Rebalanced = changed(at.place.part, at.place.staff, at.place.measure, ids) { pieces ->
+    val i = pieces.indexOfFirst { (it as? Fixed)?.event?.id == replacing }
+    if (i >= 0) {
         val old = pieces[i].ticks
         pieces[i] = Fixed(event, ticks)
         Change(i, ticks - old)
+    } else {
+        val b = pieces.indexOfFirst { p -> p is Bundle && p.events.any { it.id == replacing } }
+        pieces[b] = Bundle(TupletFrames.withLength((pieces[b] as Bundle).events, replacing, event, ids))
+        Change(b, 0)
     }
+}
 
 /** [ticks] in words: "a quarter", "a half and an eighth", or a count of ticks if no notes add up to it. */
 internal fun lengthWords(ticks: Int): String =
@@ -186,7 +198,10 @@ private class LengthEdit(
      */
     private fun changed(score: Score, at: EventAt, inRange: Boolean, ids: IdSource): EditResult? {
         val old = at.event
-        val duration = change(old.duration) ?: return EditResult.Refused(limit(old))
+        // In a tuplet, the new length is in it too.
+        val duration = change(old.duration.plain)?.let { d ->
+            old.duration.tuplet?.let { runCatching { d.copy(tuplet = it) }.getOrNull() } ?: d
+        } ?: return EditResult.Refused(limit(old))
         val measureRest = old is RestEvent && old.fullMeasure
         // A range's measure rests stay: cutting them up would only clutter the measures.
         if (inRange && measureRest) return null
@@ -280,8 +295,9 @@ private class ToNote(private val step: Step?) : Edit {
                     rest.duration.ticks
                 }
             }
-            val duration =
-                Lengths.tied(ticks)?.first() ?: return EditResult.Refused(UnwritableLength().message.orEmpty())
+            // A tuplet's rest becomes a note of its length; others the longest note the time can start with.
+            val duration = at.event.duration.takeIf { it.tuplet != null } ?: Lengths.tied(ticks)?.first()
+                ?: return EditResult.Refused(UnwritableLength().message.orEmpty())
             val note = NoteEvent(id, listOf(Note(pitchFor(result, at))), duration)
             result = try {
                 result.withLength(at, note, ticks, ids).score

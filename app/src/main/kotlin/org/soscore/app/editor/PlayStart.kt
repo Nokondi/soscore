@@ -38,6 +38,8 @@ data class PlayStart(val measure: Int, val offset: Int = 0, val until: Int? = nu
 
             is ElementRef.AttributeRef -> measureOf(score, ref.measureId)?.let { PlayStart(it) }
 
+            is ElementRef.EndingRef -> measureOf(score, ref.measureId)?.let { PlayStart(it) }
+
             is ElementRef.BarlineRef -> measureOf(score, ref.measureId)?.let { m ->
                 PlayStart(if (ref.start) m else minOf(m + 1, score.parts.first().measures.lastIndex))
             }

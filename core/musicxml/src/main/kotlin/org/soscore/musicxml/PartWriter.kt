@@ -2,14 +2,22 @@ package org.soscore.musicxml
 
 import org.soscore.model.Barline
 import org.soscore.model.Clef
+import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
+import org.soscore.model.ElementId
+import org.soscore.model.EndingBracket
+import org.soscore.model.Endings
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
+import org.soscore.model.MeasureTimes
 import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
+import org.soscore.model.Score
+import org.soscore.model.ScoreMetadata
+import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 
@@ -26,6 +34,63 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
 
     /** For each staff, the clef in effect at the measure being written. */
     val clefs = MutableList(part.staves) { Clef.TREBLE }
+
+    /**
+     * The `<slur>` marks each note or chord carries, by event: (type, number) pairs, stops first. Each slur takes the
+     * lowest number not in use by the slurs open there, counting those stopping on its note, so nested slurs and
+     * slurs starting where another ends are told apart.
+     */
+    val slurMarks: Map<ElementId, List<Pair<String, Int>>> = buildMap<ElementId, MutableList<Pair<String, Int>>> {
+        for (staff in 0 until part.staves) {
+            val slurs = Slurs.of(part, staff)
+            val starting = slurs.associateBy { it.from }
+            val open = HashMap<ElementId, MutableList<Int>>()
+            for (event in part.measures.flatMap { it.staves[staff].events }) {
+                val stopping = open.remove(event.id).orEmpty()
+                stopping.forEach { getOrPut(event.id) { mutableListOf() } += "stop" to it }
+                val slur = starting[event.id] ?: continue
+                val inUse = open.values.flatten().toSet() + stopping
+                val number = generateSequence(1) { it + 1 }.first { it !in inUse }
+                getOrPut(event.id) { mutableListOf() } += "start" to number
+                open.getOrPut(slur.to) { mutableListOf() } += number
+            }
+        }
+    }
+
+    /** Where each measure starts in the part's time, for where its hairpins stop. */
+    private val starts = MeasureTimes.starts(Score(ScoreMetadata(), listOf(part)))
+
+    /**
+     * The number of each hairpin's `<wedge>`, by direction: the lowest not in use by a hairpin still open on its staff
+     * where it starts, so overlapping ones are told apart. Readers pair them by staff and number, as a part's staves
+     * are written one after the other.
+     */
+    val hairpinNumbers: Map<ElementId, Int>
+
+    /** Where each hairpin stops, by (measure index, staff): its offset in the measure and its number. */
+    val hairpinStops: Map<Pair<Int, Int>, List<Pair<Int, Int>>>
+
+    init {
+        val hairpins = part.measures.flatMapIndexed { m, measure ->
+            measure.directions.mapNotNull { d ->
+                (d.content as? DirectionContent.Hairpin)?.let { Triple(d, starts[m] + d.offset, it.length) }
+            }
+        }.sortedBy { it.second }
+        val numbers = mutableMapOf<ElementId, Int>()
+        val stops = mutableMapOf<Pair<Int, Int>, MutableList<Pair<Int, Int>>>()
+        val openOn = mutableMapOf<Int, MutableList<Pair<Int, Int>>>()
+        for ((d, start, length) in hairpins) {
+            val open = openOn.getOrPut(d.staff) { mutableListOf() }
+            open.removeAll { it.first <= start }
+            val number = generateSequence(1) { it + 1 }.first { n -> open.none { it.second == n } }
+            numbers[d.id] = number
+            open += start + length to number
+            val end = MeasureTimes.locate(starts, start + length, asEnd = true)
+            stops.getOrPut(end.measure to d.staff) { mutableListOf() } += end.offset to number
+        }
+        hairpinNumbers = numbers
+        hairpinStops = stops
+    }
 
     /** For each staff, the pitches tied into the next event, carried across barlines. */
     val tiedIn = List(part.staves) { mutableSetOf<Pitch>() }
@@ -79,19 +144,22 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         val hasPickup = part.measures.first().pickup
         val number = if (hasPickup) index else index + 1
         tag("measure", "number" to "$number", "implicit" to if (m.pickup) "yes" else null) {
-            if (m.startRepeat) {
+            val bracket = brackets.firstOrNull { index in it.first..it.last }
+            val starts = bracket?.first == index
+            if (m.startRepeat || starts) {
                 tag("barline", "location" to "left") {
-                    text("bar-style", "heavy-light")
-                    tag("repeat", "direction" to "forward")
+                    if (m.startRepeat) text("bar-style", "heavy-light")
+                    if (bracket != null && starts) tag("ending", "number" to numbers(bracket), "type" to "start")
+                    if (m.startRepeat) tag("repeat", "direction" to "forward")
                 }
             }
             attributes(index == 0, m)
             var previousLength = 0
             m.staves.forEachIndexed { s, staff ->
                 if (s > 0) tag("backup") { text("duration", units(previousLength)) }
-                previousLength = StaffWriting.write(this, this@PartWriter, m, s, staff.events)
+                previousLength = StaffWriting.write(this, this@PartWriter, index, m, s, staff.events)
             }
-            rightBarline(m.endBarline)
+            rightBarline(m.endBarline, bracket?.takeIf { it.last == index })
         }
     }
 
@@ -126,13 +194,26 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         }
     }
 
-    private fun Xml.rightBarline(barline: Barline) {
-        if (barline == Barline.REGULAR) return
+    /** The barline ending a measure, with the ending [stopping] there, if one is: stopped with a hook, or not. */
+    private fun Xml.rightBarline(barline: Barline, stopping: EndingBracket?) {
+        if (barline == Barline.REGULAR && stopping == null) return
         tag("barline", "location" to "right") {
-            text("bar-style", if (barline == Barline.DOUBLE) "light-light" else "light-heavy")
+            if (barline != Barline.REGULAR) {
+                text("bar-style", if (barline == Barline.DOUBLE) "light-light" else "light-heavy")
+            }
+            stopping?.let {
+                val type = if (Endings.closed(part.measures, it)) "stop" else "discontinue"
+                tag("ending", "number" to numbers(it), "type" to type)
+            }
             if (barline == Barline.REPEAT_END) tag("repeat", "direction" to "backward")
         }
     }
+
+    /** The part's ending brackets. */
+    private val brackets = Endings.of(part.measures)
+
+    /** An ending's numbers as MusicXML writes them: "1", "1, 2". */
+    private fun numbers(bracket: EndingBracket) = bracket.ending.numbers.joinToString(", ")
 
     /** The largest number of ticks that divides every length, staff length and direction offset in the part. */
     private fun commonUnit(): Int {
@@ -142,6 +223,7 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
             for (staff in m.staves) for (event in staff.events) g = gcd(g, length(event))
             for (d in m.directions) g = gcd(g, d.offset)
         }
+        for (stops in hairpinStops.values) for ((offset, _) in stops) g = gcd(g, offset)
         return g
     }
 

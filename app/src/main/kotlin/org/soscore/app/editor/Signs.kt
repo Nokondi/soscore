@@ -1,28 +1,39 @@
 package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
+import org.soscore.editing.EndingEdits
+import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
+import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
+import org.soscore.layout.EndingNames
+import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
+import org.soscore.layout.endingLabel
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
+import org.soscore.model.Ending
 import org.soscore.model.KeySignature
 import org.soscore.model.TimeSignature
 
 /**
  * The kinds of sign the palette's pop-out panels add: each a palette button, named [label], drawn with [glyph]
- * (Bravura, or plain text if [text]), and opened with Control, Shift and [key].
+ * (Bravura, or plain text if [text]), and opened with Control, Shift and [key]. Articulations are put on and taken off
+ * the selected notes, and sit by the tie and slur.
  */
 enum class SignKind(val label: String, val glyph: String, val key: Key, val text: Boolean = false) {
+    ARTICULATIONS("Articulations", "\uE4A0", Key.A),
     CLEF("Clef", "", Key.C),
     KEY("Key signature", "", Key.K),
     TIME("Time signature", "", Key.T),
-    BARLINE("Barline", "", Key.B),
+    BARLINE("Barlines and endings", "", Key.B),
     DYNAMICS("Dynamics", "", Key.D),
     TEXT("Text", "abc", Key.X, text = true),
     TEMPO("Tempo", "", Key.M),
@@ -31,13 +42,27 @@ enum class SignKind(val label: String, val glyph: String, val key: Key, val text
 /**
  * One item of a sign panel: [label] as shown, [spoken] as screen readers say it, and the edit it makes at the input
  * cursor in Add mode, or at the selection in Edit mode (given null). An item with no edit asks for the details in a
- * dialog: another time signature, text or tempo.
+ * dialog: another time signature, text or tempo. An articulation's item ([mark]) adds it to the selected notes, or
+ * takes it off if they have it. A hairpin's item does what `<` or `>` does: in Add mode, starts or ends a hairpin at
+ * the cursor; in Edit mode, adds one from the selected note, or lengthens or changes a selected one.
  */
-class SignChoice(val label: String, val spoken: String = label, val make: ((InputCursor?) -> Edit)?)
+class SignChoice(
+    val label: String,
+    val spoken: String = label,
+    val mark: Articulation? = null,
+    /** For a hairpin's item: true for a crescendo, false for a diminuendo; null for any other. */
+    val hairpin: Boolean? = null,
+    val make: ((InputCursor?) -> Edit)?,
+)
 
 /** The items of each sign panel. */
 object Signs {
     fun choices(kind: SignKind): List<SignChoice> = when (kind) {
+        SignKind.ARTICULATIONS -> Articulation.entries.map { mark ->
+            val name = ArticulationNames.of(mark).replaceFirstChar { it.uppercase() }
+            SignChoice(name, mark = mark) { _ -> ArticulationEdits.add(mark) }
+        }
+
         SignKind.CLEF -> Clef.entries.map { clef ->
             val name = Descriptions.clef(clef).replaceFirstChar { it.uppercase() }
             SignChoice(name) { at -> MarkEdits.clef(clef, at) }
@@ -60,6 +85,11 @@ object Signs {
             SignChoice("${mark.name.lowercase()}  $name", name) { at ->
                 MarkEdits.direction(DirectionContent.Dynamic(mark), at)
             }
+        } + listOf(true, false).map { crescendo ->
+            val name = HairpinNames.of(crescendo).replaceFirstChar { it.uppercase() }
+            SignChoice(if (crescendo) "<  $name" else ">  $name", name, hairpin = crescendo) { _ ->
+                HairpinEdits.add(crescendo)
+            }
         }
 
         SignKind.TEXT -> TEXTS.map { text ->
@@ -80,6 +110,22 @@ object Signs {
         SignChoice("Start repeat") { at -> MarkEdits.startRepeat(at) },
         SignChoice("End repeat") { at -> MarkEdits.barline(Barline.REPEAT_END, at) },
         SignChoice("Plain barline") { at -> MarkEdits.barline(Barline.REGULAR, at) },
+    ) + ENDINGS.map { numbers ->
+        val name = EndingNames.of(Ending(numbers)).replaceFirstChar { it.uppercase() }
+        SignChoice("$name (${endingLabel(Ending(numbers))})", name) { at -> EndingEdits.ending(numbers, at) }
+    }
+
+    /** The endings the barline panel offers: first, second, third, and first and second together. */
+    private val ENDINGS = listOf(listOf(1), listOf(2), listOf(3), listOf(1, 2))
+
+    /** Each articulation's sign, in Bravura: above a note. */
+    val ARTICULATION_GLYPHS = mapOf(
+        Articulation.STACCATO to "\uE4A2",
+        Articulation.STACCATISSIMO to "\uE4A6",
+        Articulation.TENUTO to "\uE4A4",
+        Articulation.ACCENT to "\uE4A0",
+        Articulation.MARCATO to "\uE4AC",
+        Articulation.FERMATA to "\uE4C0",
     )
 
     /** Every key signature, seven flats to seven sharps. */

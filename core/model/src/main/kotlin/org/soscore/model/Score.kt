@@ -42,6 +42,22 @@ data class Note(
 sealed interface Event {
     val id: ElementId
     val duration: Duration
+
+    /** How it's played: staccato, accents and the like, and a fermata. A rest can have only a fermata. */
+    val articulations: Set<Articulation>
+}
+
+/**
+ * A mark on a note or chord saying how it's played, or, for a [FERMATA], held; a rest can have a fermata. Staccato
+ * and staccatissimo shorten a note, tenuto holds it its whole length, accent and marcato make it louder.
+ */
+enum class Articulation {
+    STACCATO,
+    STACCATISSIMO,
+    TENUTO,
+    ACCENT,
+    MARCATO,
+    FERMATA,
 }
 
 /** Which way a note's stem points, when it's set rather than left to the layout. */
@@ -49,13 +65,16 @@ enum class StemDirection { UP, DOWN }
 
 /**
  * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
- * it's null, the way engraving rules give for its notes.
+ * it's null, the way engraving rules give for its notes. [slurTo] is the note or chord a slur from this one ends on,
+ * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's.
  */
 data class NoteEvent(
     override val id: ElementId,
     val notes: List<Note>,
     override val duration: Duration,
     val stem: StemDirection? = null,
+    val slurTo: ElementId? = null,
+    override val articulations: Set<Articulation> = emptySet(),
 ) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }
@@ -66,10 +85,15 @@ data class NoteEvent(
  * A rest. A [fullMeasure] rest fills its whole measure, whatever the time signature, and is drawn as a whole
  * rest centred in the measure; its [duration] is then always [Duration.WHOLE].
  */
-data class RestEvent(override val id: ElementId, override val duration: Duration, val fullMeasure: Boolean = false) :
-    Event {
+data class RestEvent(
+    override val id: ElementId,
+    override val duration: Duration,
+    val fullMeasure: Boolean = false,
+    override val articulations: Set<Articulation> = emptySet(),
+) : Event {
     init {
         require(!fullMeasure || duration == Duration.WHOLE) { "a full-measure rest has a whole rest's duration" }
+        require(articulations.all { it == Articulation.FERMATA }) { "a rest can have a fermata, but no articulation" }
     }
 }
 
@@ -96,6 +120,8 @@ data class Measure(
     val endBarline: Barline = Barline.REGULAR,
     /** Dynamics, text and tempo marks, in time order. */
     val directions: List<Direction> = emptyList(),
+    /** The first, second or later ending this measure is in, or null; see [Endings]. */
+    val ending: Ending? = null,
 ) {
     init {
         require(staves.isNotEmpty()) { "a measure needs at least one staff" }
@@ -122,6 +148,19 @@ data class Measure(
             key: KeySignature? = null,
             time: TimeSignature? = null,
         ): Measure = Measure(id, listOf(StaffMeasure(events, clef)), key, time)
+    }
+}
+
+/**
+ * A first, second or later ending: measures played only the times through a repeat that [numbers] says (1 the first
+ * time). Measures in a row with the same ending make one bracket ([Endings]).
+ */
+data class Ending(val numbers: List<Int>) {
+    init {
+        require(numbers.isNotEmpty()) { "an ending needs a number" }
+        require(numbers.all { it >= 1 } && numbers == numbers.distinct().sorted()) {
+            "an ending's numbers count up from 1, in order, was $numbers"
+        }
     }
 }
 
@@ -172,10 +211,24 @@ sealed interface DirectionContent {
             require(text.isNotBlank() || beat != null) { "a tempo mark needs text, a metronome mark, or both" }
         }
     }
+
+    /**
+     * A hairpin: a [crescendo] (opening out) or a diminuendo, from its direction's moment for [length] ticks of the
+     * score as written, repeats not taken ([MeasureTimes]). Kept by its length, it ends at the same moment when the
+     * measures are rebarred.
+     */
+    data class Hairpin(val crescendo: Boolean, val length: Int) : DirectionContent {
+        init {
+            require(length > 0) { "a hairpin needs a length, was $length" }
+        }
+    }
 }
 
-/** Dynamic marks in v1, softest first. */
-enum class DynamicMark { PP, P, MP, MF, F, FF }
+/**
+ * Dynamic marks: the levels, softest first, then those that accent a moment (sforzando, sforzato, rinforzando) and
+ * fortepiano, loud then at once soft.
+ */
+enum class DynamicMark { PPP, PP, P, MP, MF, F, FF, FFF, SF, SFZ, RFZ, FP }
 
 /**
  * An instrument's line in the score. [staves] is 1 for most instruments and 2 for a piano grand staff;

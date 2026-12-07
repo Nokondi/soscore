@@ -230,7 +230,10 @@ class MarkingsTest {
         assertEquals("beat 4", Descriptions.beat(1440, TimeSignature(6, 8)), "eighth-note beats in 6/8")
         assertEquals("beat 2", Descriptions.beat(1920, TimeSignature(2, 2)))
         assertEquals(
-            listOf("pianissimo", "piano", "mezzo-piano", "mezzo-forte", "forte", "fortissimo"),
+            listOf(
+                "pianississimo", "pianissimo", "piano", "mezzo-piano", "mezzo-forte", "forte", "fortissimo",
+                "fortississimo", "sforzando", "sforzato", "rinforzando", "fortepiano",
+            ),
             DynamicMark.entries.map(Descriptions::dynamic),
         )
         assertEquals(

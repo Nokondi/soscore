@@ -3,6 +3,7 @@ package org.soscore.app.editor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreViewState
 import org.soscore.render.fit
@@ -84,7 +86,7 @@ internal data class TopBarState(
     val undoName: String?,
     val redoName: String?,
     val mode: EditMode,
-    /** "Quarter notes": how long the notes Add mode enters are. */
+    /** What a tap in Add mode places: "Quarter notes", "Eighth rests", or the sign chosen in the palette, "Forte". */
     val entryLength: String,
     /** Whether the continuous view is shown, rather than pages. */
     val continuous: Boolean,
@@ -99,12 +101,19 @@ internal data class TopBarState(
             state.undoName,
             state.redoName,
             state.mode,
-            lengthName(state.inputDuration).replaceFirstChar(Char::uppercase) + " notes",
+            entryName(state),
             state.continuous,
             state.playing,
         )
     }
 }
+
+/** What a tap in Add mode places, in words: the sign chosen in the palette, or the notes' or rests' length. */
+internal fun entryName(state: EditorUiState): String = state.armed?.name?.replaceFirstChar(Char::uppercase)
+    ?: (lengthName(state.inputDuration).replaceFirstChar(Char::uppercase) + if (state.inputRest) " rests" else " notes")
+
+/** The widest the top bar's [TopBarState.entryLength] grows, so a long tempo or key name doesn't crowd the buttons. */
+private val ENTRY_WIDTH = 240.dp
 
 /**
  * The editor's top bar: the title, the File menu, undo and redo, Add and Edit mode, and the view's buttons. When they
@@ -143,7 +152,15 @@ internal fun EditorTopBar(state: TopBarState, actions: TopBarActions, inspector:
             if (toggle) PlayButton(state.playing, actions.play)
             // The length Add mode enters, shown in words while it's in use; on a phone the status line says it.
             if (state.mode == EditMode.ADD && full) {
-                Text(state.entryLength, Modifier.padding(horizontal = 8.dp))
+                Text(
+                    state.entryLength,
+                    Modifier
+                        .padding(horizontal = 8.dp)
+                        .widthIn(max = ENTRY_WIDTH)
+                        .semantics { contentDescription = Descriptions.spoken(state.entryLength) },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (full) {
                 ModeToggle(state.mode, actions.setMode)

@@ -4,12 +4,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.LongScore
 import org.soscore.model.Measure
@@ -24,6 +26,7 @@ import org.soscore.model.ScoreMetadata
 import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
+import org.soscore.model.Tuplet
 
 /** What a score sounds like, played: when each note sounds, for how long, how hard, and how fast. */
 class TimelineTest {
@@ -64,6 +67,104 @@ class TimelineTest {
         assertEquals(4_000, t.millis)
         assertEquals(4 * q, t.tickAt(2_000))
         assertEquals(listOf(PlayedMeasure(0, 0, 4 * q), PlayedMeasure(1, 4 * q, 4 * q)), t.measures)
+    }
+
+    @Test
+    fun `a triplet's notes share the time of two, evenly`() {
+        val triplet = Duration(NoteValue.EIGHTH, tuplet = Tuplet.triplet(NoteValue.EIGHTH))
+        val t = Timelines.of(
+            score(
+                measure(
+                    note(Step.C, d = triplet),
+                    note(Step.D, d = triplet),
+                    note(Step.E, d = triplet),
+                    note(Step.F, d = Duration(NoteValue.HALF, 1)),
+                ),
+            ),
+        )
+        assertEquals(listOf(0, q / 3, 2 * q / 3, q), t.starts())
+        assertEquals(listOf(q / 3, q / 3, q / 3, 3 * q), t.notes.map { it.length })
+        // At quarter = 120, a triplet eighth is a sixth of a second.
+        assertEquals(167, t.millisAt(q / 3))
+    }
+
+    @Test
+    fun `notes under a slur are played legato, up to the note it ends on`() {
+        val f = note(Step.F)
+        val e = note(Step.E)
+        val d = note(Step.D)
+        val c = note(Step.C).copy(slurTo = e.id)
+        val t = Timelines.of(score(measure(c, d, e, f)))
+        assertEquals(listOf(true, true, false, false), t.notes.map { it.touch == Touch.HELD })
+    }
+
+    @Test
+    fun `staccato shortens a note, tenuto holds it, and accents and marcato play it louder`() {
+        fun marked(step: Step, vararg marks: Articulation) = note(step).copy(articulations = marks.toSet())
+        val f = note(Step.F)
+        // Under a slur, a staccato note is still short.
+        val c = marked(Step.C, Articulation.STACCATO, Articulation.ACCENT).copy(slurTo = f.id)
+        val t = Timelines.of(
+            score(
+                measure(
+                    c,
+                    marked(Step.D, Articulation.STACCATISSIMO, Articulation.MARCATO),
+                    marked(Step.E, Articulation.TENUTO),
+                    f,
+                ),
+            ),
+        )
+        assertEquals(listOf(Touch.STACCATO, Touch.STACCATISSIMO, Touch.HELD, Touch.NORMAL), t.notes.map { it.touch })
+        val mf = Dynamics.LEVELS.getValue(DynamicMark.MF)
+        assertEquals(listOf(mf + Timelines.ACCENT, mf + Timelines.MARCATO, mf, mf), t.notes.map { it.velocity })
+    }
+
+    @Test
+    fun `a fermata holds its note or rest twice as long, in every part, then the tempo goes on as before`() {
+        val held = note(Step.E).copy(articulations = setOf(Articulation.FERMATA))
+        val t = Timelines.of(score(measure(note(Step.C), note(Step.D), held, note(Step.F))))
+        // The ticks are as written; the time stretches.
+        assertEquals(listOf(0, q, 2 * q, 3 * q), t.starts())
+        assertEquals(listOf(TempoChange(0, 120.0), TempoChange(2 * q, 60.0), TempoChange(3 * q, 120.0)), t.tempos)
+        assertEquals(2_500, t.millisAt(4 * q))
+        val rest = RestEvent(id(), Duration.WHOLE, fullMeasure = true, articulations = setOf(Articulation.FERMATA))
+        val measureRest = Timelines.of(score(measure(rest), measure(note(Step.C, d = Duration.WHOLE))))
+        assertEquals(4_000, measureRest.millisAt(4 * q), "a whole measure's rest held")
+    }
+
+    @Test
+    fun `first and second endings are each played the time through they're for`() {
+        fun m(ending: List<Int>? = null) =
+            measure(note(Step.C, d = Duration.WHOLE)).copy(ending = ending?.let(::Ending))
+        // |: 0 [1. 1 :| [2. 2 | 3: 0 1 0 2 3.
+        val two =
+            score(m().copy(startRepeat = true), m(listOf(1)).copy(endBarline = Barline.REPEAT_END), m(listOf(2)), m())
+        assertEquals(listOf(0, 1, 0, 2, 3), Timelines.order(two))
+        // |: 0 [1, 2. 1 :| [3. 2: three times through, the first ending twice.
+        val three = score(m(), m(listOf(1, 2)).copy(endBarline = Barline.REPEAT_END), m(listOf(3)))
+        assertEquals(listOf(0, 1, 0, 1, 0, 2), Timelines.order(three))
+        // |: 0 [1. 1 :| [2. 2 :| [3. 3.
+        val each = score(
+            m(),
+            m(listOf(1)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(2)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(3)),
+        )
+        assertEquals(listOf(0, 1, 0, 2, 0, 3), Timelines.order(each))
+        // Played alone, a second ending is played as the second time through.
+        assertEquals(listOf(2, 3), Timelines.order(two, 2..3))
+        // |: 0 [1. 1 :| [2. 2 | 3 4 :|: past the endings, a later end repeat goes back to just after them.
+        val after = score(
+            m().copy(startRepeat = true),
+            m(listOf(1)).copy(endBarline = Barline.REPEAT_END),
+            m(listOf(2)),
+            m(),
+            m().copy(endBarline = Barline.REPEAT_END),
+        )
+        assertEquals(listOf(0, 1, 0, 2, 3, 4, 3, 4), Timelines.order(after))
+        assertEquals(listOf(3, 4, 3, 4), Timelines.order(after, 3..4))
+        val t = Timelines.of(two)
+        assertEquals(listOf(0, 1, 0, 2, 3), t.measures.map { it.index })
     }
 
     @Test
@@ -211,6 +312,68 @@ class TimelineTest {
     }
 
     @Test
+    fun `a hairpin goes from the level where it starts to the dynamic at its end, note by note`() {
+        fun d(offset: Int, content: DirectionContent) = Direction(id(), offset, content)
+        // p, a crescendo over four quarters, f on the next measure's first note.
+        val m1 = measure(note(Step.C), note(Step.D), note(Step.E), note(Step.F))
+            .copy(
+                directions = listOf(
+                    d(0, DirectionContent.Dynamic(DynamicMark.P)),
+                    d(0, DirectionContent.Hairpin(true, 4 * q)),
+                ),
+            )
+        val m2 = measure(note(Step.G, d = Duration.WHOLE))
+            .copy(directions = listOf(d(0, DirectionContent.Dynamic(DynamicMark.F))))
+        val p = 49
+        val f = 96
+        assertEquals(
+            listOf(p, p + (f - p) / 4, p + (f - p) / 2, p + 3 * (f - p) / 4, f),
+            Timelines.of(score(m1, m2)).notes.map { it.velocity },
+        )
+        // f an eighth after the crescendo ends: the note between is at f already, not back at p.
+        val soon = measure(
+            note(Step.C),
+            note(Step.D),
+            note(Step.E),
+            note(Step.F, d = Duration.EIGHTH),
+            note(Step.G, d = Duration.EIGHTH),
+        ).copy(
+            directions = listOf(
+                d(0, DirectionContent.Dynamic(DynamicMark.P)),
+                d(0, DirectionContent.Hairpin(true, 3 * q)),
+                d(3 * q + q / 2, DirectionContent.Dynamic(DynamicMark.F)),
+            ),
+        )
+        assertEquals(
+            listOf(p, p + (f - p) / 3, p + 2 * (f - p) / 3, f, f),
+            Timelines.of(score(soon)).notes.map { it.velocity },
+        )
+        // With no dynamic at its end, a diminuendo goes a level down, and stays there.
+        val alone = measure(note(Step.C, d = Duration.HALF), note(Step.D, d = Duration.HALF))
+            .copy(directions = listOf(d(0, DirectionContent.Hairpin(false, 2 * q))))
+        val mf = Dynamics.LEVELS.getValue(DynamicMark.MF)
+        assertEquals(
+            listOf(mf, mf - Dynamics.HAIRPIN_STEP),
+            Timelines.of(score(alone)).notes.map { it.velocity },
+        )
+    }
+
+    @Test
+    fun `sforzando accents its note alone, and fortepiano is loud then at once soft`() {
+        fun marked(offset: Int, mark: DynamicMark) = Direction(id(), offset, DirectionContent.Dynamic(mark))
+        val m = measure(note(Step.C), note(Step.D), note(Step.E), note(Step.F))
+            .copy(
+                directions = listOf(
+                    marked(0, DynamicMark.P),
+                    marked(q, DynamicMark.SFZ),
+                    marked(3 * q, DynamicMark.FP),
+                ),
+            )
+        val t = Timelines.of(score(m, measure(note(Step.G, d = Duration.WHOLE))))
+        assertEquals(listOf(49, 49 + 32, 49, 96, 49), t.notes.map { it.velocity })
+    }
+
+    @Test
     fun `going back for a repeat, the dynamic is again what it was there the first time`() {
         fun whole(vararg marks: DynamicMark) = measure(note(Step.C, d = Duration.WHOLE))
             .copy(directions = marks.map { Direction(id(), 0, DirectionContent.Dynamic(it)) })
@@ -231,6 +394,15 @@ class TimelineTest {
         assertEquals(listOf(49, 33, 112, 33, 112), Timelines.of(marked).notes.map { it.velocity })
         val unmarked = score(whole(), whole(DynamicMark.F).copy(endBarline = Barline.REPEAT_END))
         assertEquals(listOf(80, 96, 80, 96), Timelines.of(unmarked).notes.map { it.velocity })
+        // A crescendo before the repeat, with no dynamic at its end, takes p a level up: the repeat starts there again.
+        val crescendo = Direction(id(), 0, DirectionContent.Hairpin(true, 4 * q))
+        val swelled = score(
+            whole(DynamicMark.P).let { it.copy(directions = it.directions + crescendo) },
+            whole().copy(startRepeat = true),
+            whole().copy(endBarline = Barline.REPEAT_END),
+        )
+        val up = 49 + Dynamics.HAIRPIN_STEP
+        assertEquals(listOf(49, up, up, up, up), Timelines.of(swelled).notes.map { it.velocity })
     }
 
     @Test

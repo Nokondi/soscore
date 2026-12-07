@@ -12,9 +12,11 @@ private val DOT_WIDTH = Bravura.metrics(Glyph.AugmentationDot).width
  */
 internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float, stemEnd: Float? = null) {
     val head = NotationRules.noteheadGlyph(plan.event.duration.value)
+    val from = items.size
     // Bottom to top, which is also the order keyboard and screen-reader navigation visit them.
     for (n in plan.notes.sortedBy { it.staffStep }) note(plan, n, head, x)
     if (plan.hasStem) stemAndFlag(plan, x, head, stemEnd)
+    articulations(plan, x, from)
 }
 
 internal fun StaffDrawer.rest(plan: RestEventPlan, x: Float) {
@@ -22,8 +24,10 @@ internal fun StaffDrawer.rest(plan: RestEventPlan, x: Float) {
     val g = NotationRules.restGlyph(value)
     val step = if (value == NoteValue.WHOLE) Staff.FOURTH_LINE else Staff.MIDDLE_LINE
     val owner = ElementRef.EventRef(plan.event.id)
+    val from = items.size
     glyph(g, x, y(step), owner)
     dots(plan.event.duration.dots, x + Bravura.metrics(g).width + Engraving.DOT_GAP, Staff.THIRD_SPACE, owner)
+    restFermata(plan.event, g, x, from)
 }
 
 private fun StaffDrawer.note(plan: NoteEventPlan, n: NotePlan, head: Glyph, x: Float) {

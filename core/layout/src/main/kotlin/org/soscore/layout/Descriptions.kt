@@ -1,6 +1,7 @@
 package org.soscore.layout
 
 import kotlin.math.abs
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -8,17 +9,23 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
+import org.soscore.model.Endings
 import org.soscore.model.Event
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
+import org.soscore.model.MeasureTimes
+import org.soscore.model.Moment
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
 import org.soscore.model.Part
 import org.soscore.model.Pitch
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Slurs
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /**
  * Spoken descriptions of score elements, for screen readers and the status line.
@@ -52,7 +59,7 @@ object Descriptions {
         index + 1
     }
 
-    /** "quarter", "dotted half", "double-dotted eighth". */
+    /** "quarter", "dotted half", "double-dotted eighth", "triplet eighth", "quintuplet sixteenth". */
     fun durationValue(d: Duration): String {
         val base = when (d.value) {
             NoteValue.WHOLE -> "whole"
@@ -62,11 +69,12 @@ object Descriptions {
             NoteValue.SIXTEENTH -> "sixteenth"
             NoteValue.THIRTY_SECOND -> "thirty-second"
         }
-        return when (d.dots) {
+        val dotted = when (d.dots) {
             0 -> base
             1 -> "dotted $base"
             else -> "double-dotted $base"
         }
+        return d.tuplet?.let { "${TupletNames.of(it)} $dotted" } ?: dotted
     }
 
     fun clef(clef: Clef): String = "${clef.name.lowercase()} clef"
@@ -88,17 +96,25 @@ object Descriptions {
 
     /** Dynamics by their Italian names, as musicians say them. */
     fun dynamic(mark: DynamicMark): String = when (mark) {
+        DynamicMark.PPP -> "pianississimo"
         DynamicMark.PP -> "pianissimo"
         DynamicMark.P -> "piano"
         DynamicMark.MP -> "mezzo-piano"
         DynamicMark.MF -> "mezzo-forte"
         DynamicMark.F -> "forte"
         DynamicMark.FF -> "fortissimo"
+        DynamicMark.FFF -> "fortississimo"
+        DynamicMark.SF -> "sforzando"
+        DynamicMark.SFZ -> "sforzato"
+        DynamicMark.RFZ -> "rinforzando"
+        DynamicMark.FP -> "fortepiano"
     }
 
-    /** "tempo, Adagio, quarter note equals 60", "text, dolce", "forte". */
+    /** "tempo, Adagio, quarter note equals 60", "text, dolce", "forte", "crescendo hairpin". */
     fun direction(content: DirectionContent): String = when (content) {
         is DirectionContent.Dynamic -> dynamic(content.mark)
+
+        is DirectionContent.Hairpin -> HairpinNames.of(content.crescendo)
 
         is DirectionContent.Text -> "text, ${content.text}"
 
@@ -147,6 +163,64 @@ object Descriptions {
     private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
 }
 
+/** Tuplets by name, as musicians name them. */
+object TupletNames {
+    /**
+     * [t] by its number of notes: "triplet", "quintuplet"; past nine, "10-tuplet". The name doesn't say what time
+     * it's played in, as players don't: 3 in the time of 4 is a triplet too.
+     */
+    fun of(t: Tuplet): String = NAMES.getOrElse(t.actual) { "${t.actual}-tuplet" }
+
+    private val NAMES = mapOf(
+        2 to "duplet",
+        3 to "triplet",
+        4 to "quadruplet",
+        5 to "quintuplet",
+        6 to "sextuplet",
+        7 to "septuplet",
+        8 to "octuplet",
+        9 to "nonuplet",
+    )
+}
+
+/** Endings by name: "first ending", "first and second ending", "ending 7". */
+object EndingNames {
+    fun of(ending: Ending): String {
+        val words = ending.numbers.map {
+            ORDINALS.getOrNull(it - 1)
+                ?: return "ending ${ending.numbers.joinToString(", ")}"
+        }
+        val joined = if (words.size == 1) words[0] else words.dropLast(1).joinToString(", ") + " and " + words.last()
+        return "$joined ending"
+    }
+
+    private val ORDINALS = listOf("first", "second", "third", "fourth", "fifth", "sixth")
+}
+
+/** Hairpins by name: "crescendo hairpin", "diminuendo hairpin". */
+object HairpinNames {
+    fun of(crescendo: Boolean): String = if (crescendo) "crescendo hairpin" else "diminuendo hairpin"
+}
+
+/** Articulations by name: "staccato", "accent", "fermata". */
+object ArticulationNames {
+    fun of(a: Articulation): String = a.name.lowercase()
+
+    /** ", staccato, accent": [marks] as they're spoken after a note's length, in a fixed order. */
+    fun words(marks: Set<Articulation>): String =
+        Articulation.entries.filter { it in marks }.joinToString("") { ", ${of(it)}" }
+}
+
+/** ", slur ends, slur starts": [ends] slurs ending on a note, and one starting there if [starts], as they're met. */
+private fun slurWords(ends: Int, starts: Boolean): String {
+    val ending = when (ends) {
+        0 -> ""
+        1 -> ", slur ends"
+        else -> ", $ends slurs end"
+    }
+    return ending + if (starts) ", slur starts" else ""
+}
+
 /** Keys by name, for the key signature panel. */
 object KeyNames {
     /** The keys [key] is written for: "D major or B minor", "B flat major or G minor". */
@@ -173,6 +247,9 @@ class ScoreDescriber(score: Score) {
 
     private val metadata = score.metadata
 
+    /** Where each measure starts in the score's time, for where hairpins end. */
+    private val starts = MeasureTimes.starts(score)
+
     private val measures: Map<ElementId, Located> = buildMap {
         for (part in score.parts) {
             var time = TimeSignature.FOUR_FOUR
@@ -187,10 +264,18 @@ class ScoreDescriber(score: Score) {
     private val tiedForward = mutableSetOf<Pair<ElementId, Int>>()
     private val tiedBack = mutableSetOf<Pair<ElementId, Int>>()
 
+    /** The notes and chords slurs start on, and how many slurs end on each. */
+    private val slurStarts = mutableSetOf<ElementId>()
+    private val slurEnds = mutableMapOf<ElementId, Int>()
+
     init {
         for (part in score.parts) {
             for (staff in 0 until part.staves) {
                 val events = part.measures.flatMap { it.staves.getOrNull(staff)?.events.orEmpty() }
+                for (slur in Slurs.of(events)) {
+                    slurStarts += slur.from
+                    slurEnds.merge(slur.to, 1, Int::plus)
+                }
                 events.forEachIndexed { e, event ->
                     val next = events.getOrNull(e + 1) as? NoteEvent
                     (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
@@ -248,6 +333,7 @@ class ScoreDescriber(score: Score) {
         is ElementRef.TextRef -> text(ref)
         is ElementRef.BarlineRef -> barline(ref)
         is ElementRef.DirectionRef -> direction(ref)
+        is ElementRef.EndingRef -> measures[ref.measureId]?.let { endingWords(it.part, it.index) }.orEmpty()
         is ElementRef.RangeRef -> range(ref)
     }
 
@@ -280,7 +366,9 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
-        return "$pitch, $value note$chord$tie, ${measure(located, ref.eventId)}"
+        val marks = ArticulationNames.words(event.articulations)
+        val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
+        return "$pitch, $value note$chord$marks$tie$slurs, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -289,13 +377,15 @@ class ScoreDescriber(score: Score) {
         val what = when (event) {
             // A rest filling the measure is drawn as a whole rest whatever the time signature, so musicians call it
             // a measure rest rather than by its length.
-            is RestEvent -> if (event.fullMeasure) "measure rest" else "$value rest"
+            is RestEvent -> (if (event.fullMeasure) "measure rest" else "$value rest") +
+                ArticulationNames.words(event.articulations)
 
             is NoteEvent -> if (event.notes.size == 1) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            }
+            } + ArticulationNames.words(event.articulations) +
+                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }
@@ -374,10 +464,39 @@ class ScoreDescriber(score: Score) {
         return "$span, $staves"
     }
 
-    /** "forte, beat 1, measure 4". */
+    /** "forte, beat 1, measure 4"; "crescendo hairpin, beat 1, measure 4, to beat 3, measure 5". */
     private fun direction(ref: ElementRef.DirectionRef): String {
         val (located, direction) = directions[ref.directionId] ?: return ""
         val beat = Descriptions.beat(direction.offset, located.time)
-        return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}"
+        val end = (direction.content as? DirectionContent.Hairpin)?.let { hairpin ->
+            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + hairpin.length, true)
+            located.part.measures.getOrNull(end.measure)?.id?.let(measures::get)?.let { at ->
+                ", to " + hairpinEnd(end, starts, number(at), at.time)
+            }
+        }
+        return "${Descriptions.direction(direction.content)}, $beat, ${measure(located)}${end.orEmpty()}"
     }
 }
+
+/**
+ * The ending starting at measure [index] of [part]: "first ending, measures 3 to 4", "first and second ending,
+ * measure 5".
+ */
+private fun endingWords(part: Part, index: Int): String {
+    val bracket = Endings.of(part.measures).firstOrNull { it.first == index } ?: return ""
+    val first = Descriptions.measureNumber(part, bracket.first)
+    val span = if (bracket.last == bracket.first) {
+        "measure $first"
+    } else {
+        "measures $first to ${Descriptions.measureNumber(part, bracket.last)}"
+    }
+    return "${EndingNames.of(bracket.ending)}, $span"
+}
+
+/** Where a hairpin ends, at [end] in measure number [number]: "beat 3, measure 5", or "the end of measure 5". */
+private fun hairpinEnd(end: Moment, starts: List<Int>, number: Int, time: TimeSignature): String =
+    if (end.offset >= starts[end.measure + 1] - starts[end.measure]) {
+        "the end of measure $number"
+    } else {
+        "${Descriptions.beat(end.offset, time)}, measure $number"
+    }

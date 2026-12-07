@@ -130,6 +130,8 @@ object Edits {
 
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
         NoteEdits.available(score, selection) + LengthEdits.available(score, selection) + swaps(score, selection) +
+            TupletEdits.available(score, selection) + SlurEdits.available(score, selection) +
+            ArticulationEdits.available(score, selection) + HairpinEdits.available(score, selection) +
             MarkEdits.available(score, selection)
 
     /** The first selected note's or rest's event, for copying, or null. */

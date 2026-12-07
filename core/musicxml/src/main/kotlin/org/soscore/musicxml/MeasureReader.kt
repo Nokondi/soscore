@@ -45,6 +45,9 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
     var startRepeat = false
     var endBarline = Barline.REGULAR
 
+    /** Whether an ending stops at this measure's end: the ending it's in doesn't go on into the next. */
+    var endingStops = false
+
     /**
      * True at the very start of the measure, where attribute changes belong to this measure. This includes after
      * a `<backup>` to the start, as grand-staff files do before the second staff's notes.
@@ -128,7 +131,8 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
             startRepeat = startRepeat,
             endBarline = endBarline,
             directions = directions.filter { it.staff < staves }.sortedWith(compareBy({ it.offset }, { it.staff })),
-        )
+            ending = part.ending,
+        ).also { if (endingStops) part.ending = null }
     }
 
     /** Staff [staff]'s events in order, with rests filling any gaps. */

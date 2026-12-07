@@ -116,7 +116,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                     selection = state.selection,
                     onTap = viewModel::onTap,
                     actions = viewModel.editing::actionsFor,
-                    cursor = remember(state.mode, state.score, state.cursor) { state.scoreCursor(viewModel.entering) },
+                    cursor = rememberScoreCursor(state, viewModel),
                     placing = if (state.mode == EditMode.ADD) viewModel.touch.placing else null,
                     dragging = if (editMode) viewModel.drags.dragging else null,
                     onMenu = viewModel.menus::openAt,
@@ -230,6 +230,7 @@ private fun scoreKey(event: KeyEvent, state: EditorUiState, viewModel: EditorVie
         (
             playKey(event, viewModel.playback) ||
                 handleMenuKey(event, state, viewModel.menus, view) ||
+                handleHairpinKey(event, state, viewModel.editing) ||
                 handleRangeKey(event, state, viewModel) ||
                 handleScoreKey(event, state, viewModel)
             )

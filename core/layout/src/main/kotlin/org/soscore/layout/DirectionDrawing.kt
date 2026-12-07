@@ -56,42 +56,72 @@ internal class DirectionSpace(staffTop: Float, width: Float) {
         skyline.add(Rect(left, top, right, top + height))
         return top
     }
+
+    /**
+     * The baseline of a row of marks from [left] to [right], reaching [ascent] above it and [descent] below: below
+     * everything else there (or above it, where [above]), and clear of what's placed before. Reserves the row.
+     */
+    fun row(left: Float, right: Float, ascent: Float, descent: Float, above: Boolean): Float {
+        val baseline = if (above) {
+            minOf(topLine, skyline.top(left, right) ?: topLine) - DirectionMetrics.GAP - descent
+        } else {
+            maxOf(bottomLine, skyline.bottom(left, right) ?: bottomLine) + DirectionMetrics.GAP + ascent
+        }
+        skyline.add(Rect(left, baseline - ascent, right, baseline + descent))
+        return baseline
+    }
 }
 
 /**
- * Draws [direction] at [x] (the column of the notes it falls on), placed by [space]. Dynamics go below the staff
- * and are centred under the note; text and tempo marks go above, starting at the note. A direction's own
- * placement overrides this. Returns its tap target, for the caller to put in reading order.
+ * Draws a text or tempo [direction] at [x] (the column of the notes it falls on), placed by [space]: above the
+ * staff, starting at the note, unless placed below. Returns its tap target, for the caller to put in reading order.
+ * Not for a dynamic or hairpin, which go in their line's row ([dynamicMark], [hairpinMark]).
  */
 internal fun StaffDrawer.direction(direction: Direction, x: Float, space: DirectionSpace): HitTarget {
     val owner = ElementRef.DirectionRef(direction.id)
     return when (val c = direction.content) {
-        is DirectionContent.Dynamic -> dynamic(c.mark, x, direction.placement != Placement.ABOVE, space, owner)
         is DirectionContent.Text -> text(c.text, x, direction.placement == Placement.BELOW, space, owner)
         is DirectionContent.Tempo -> tempo(c, x, direction.placement == Placement.BELOW, space, owner)
+        is DirectionContent.Dynamic, is DirectionContent.Hairpin -> error("Drawn in the line's row of dynamics")
     }
 }
 
-private fun StaffDrawer.dynamic(
-    mark: DynamicMark,
-    x: Float,
-    below: Boolean,
-    space: DirectionSpace,
-    owner: ElementRef,
-): HitTarget {
-    val glyph = when (mark) {
-        DynamicMark.PP -> Glyph.DynamicPP
-        DynamicMark.P -> Glyph.DynamicPiano
-        DynamicMark.MP -> Glyph.DynamicMP
-        DynamicMark.MF -> Glyph.DynamicMF
-        DynamicMark.F -> Glyph.DynamicForte
-        DynamicMark.FF -> Glyph.DynamicFF
-    }
+/**
+ * A dynamic at [x], centred under the note there, for its line's row ([placeRows]): below the staff, or above
+ * where [above].
+ */
+internal fun StaffDrawer.dynamicMark(mark: DynamicMark, x: Float, above: Boolean, owner: ElementRef): RowMark {
+    val glyph = dynamicGlyph(mark)
     val m = Bravura.metrics(glyph)
     val left = x + Engraving.headWidth / 2 - m.width / 2
-    val top = space.place(left + m.bBoxSW.x, left + m.bBoxNE.x, m.height, above = !below)
-    val item = glyph(glyph, left, top + m.bBoxNE.y, owner, hit = false)
-    return HitTarget(owner, item.bounds.inflate(Engraving.HIT_SLOP))
+    return RowMark(
+        left + m.bBoxSW.x,
+        left + m.bBoxNE.x,
+        m.bBoxNE.y,
+        -m.bBoxSW.y,
+        above,
+        inRow = { baseline -> glyph(glyph, left, baseline, owner, hit = false).bounds },
+        outside = { space ->
+            val top = space.place(left + m.bBoxSW.x, left + m.bBoxNE.x, m.height, above)
+            glyph(glyph, left, top + m.bBoxNE.y, owner, hit = false).bounds
+        },
+    )
+}
+
+/** The glyph a dynamic is drawn with. */
+internal fun dynamicGlyph(mark: DynamicMark): Glyph = when (mark) {
+    DynamicMark.PPP -> Glyph.DynamicPPP
+    DynamicMark.PP -> Glyph.DynamicPP
+    DynamicMark.P -> Glyph.DynamicPiano
+    DynamicMark.MP -> Glyph.DynamicMP
+    DynamicMark.MF -> Glyph.DynamicMF
+    DynamicMark.F -> Glyph.DynamicForte
+    DynamicMark.FF -> Glyph.DynamicFF
+    DynamicMark.FFF -> Glyph.DynamicFFF
+    DynamicMark.SF -> Glyph.DynamicSforzando1
+    DynamicMark.SFZ -> Glyph.DynamicSforzato
+    DynamicMark.RFZ -> Glyph.DynamicRinforzando2
+    DynamicMark.FP -> Glyph.DynamicFortePiano
 }
 
 private fun StaffDrawer.text(

@@ -4,6 +4,7 @@ import kotlin.math.roundToInt
 import org.soscore.model.Clef
 import org.soscore.model.Duration
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.Part
@@ -52,6 +53,15 @@ internal class PartReader(
     val pending = PendingChanges()
 
     val measures = mutableListOf<Measure>()
+
+    /** The part's slurs, paired as its notes are read. */
+    val slurs = SlurReading(this)
+
+    /** The ending the measure being read is in, from the measure it starts on until one it stops on. */
+    var ending: Ending? = null
+
+    /** The part's hairpins, paired as its directions are read. */
+    val hairpins = HairpinReading(this)
 
     /** True while reading the first measure, where the number of staves can be set. */
     val isFirstMeasure: Boolean get() = measures.isEmpty()
@@ -113,7 +123,9 @@ internal class PartReader(
     }
 
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
-    fun build(): Part = StemReading.kept(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))
+    fun build(): Part = StemReading.kept(
+        hairpins.applied(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+    )
 
     companion object {
         /**

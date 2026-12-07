@@ -3,7 +3,10 @@ package org.soscore.layout
 import org.soscore.layout.smufl.Bravura
 import org.soscore.layout.smufl.Glyph
 import org.soscore.model.Barline
+import org.soscore.model.EndingBracket
+import org.soscore.model.Endings
 import org.soscore.model.Measure
+import org.soscore.model.MeasureTimes
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
 import org.soscore.model.Pitch
@@ -41,6 +44,18 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
             },
         )
     }
+
+    /** Where each measure starts in the score's time, and last, where it ends ([MeasureTimes]). */
+    val starts: List<Int> by lazy { MeasureTimes.starts(score) }
+
+    /** The first part's ending brackets, drawn over each line's top staff. */
+    val endingBrackets: List<EndingBracket> by lazy { Endings.of(parts.firstOrNull()?.measures.orEmpty()) }
+
+    /** Each staff's hairpins, with where they start and end. */
+    val hairpinSpans: List<List<HairpinSpan>> by lazy { staves.indices.map { hairpinSpans(this, it) } }
+
+    /** Each staff's slurs, as they're drawn: worked out once, as they can run across many measures. */
+    val slurSpans: List<List<SlurSpan>> by lazy { staves.indices.map { slurSpans(this, it) } }
 
     /** The clef, key and time on staff [staff] at measure [measure], or null if its part has no such measure. */
     fun ctx(staff: Int, measure: Int): Context? = contexts[staff].getOrNull(measure)

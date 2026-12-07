@@ -4,9 +4,33 @@ import org.soscore.model.Duration
 
 /**
  * A note to sound: MIDI [pitch] (middle C is 60), from [start] for [length] ticks of the played score, as hard as
- * [velocity] (1 to 127), in [part] on its [staff]. Tied notes are one note.
+ * [velocity] (1 to 127), in [part] on its [staff]. Tied notes are one note. How much of its length it sounds is its
+ * [touch].
  */
-data class TimedNote(val part: Int, val staff: Int, val pitch: Int, val start: Int, val length: Int, val velocity: Int)
+data class TimedNote(
+    val part: Int,
+    val staff: Int,
+    val pitch: Int,
+    val start: Int,
+    val length: Int,
+    val velocity: Int,
+    val touch: Touch = Touch.NORMAL,
+)
+
+/** How much of its length a note sounds. */
+enum class Touch {
+    /** A little short of it, so the next note is heard apart. */
+    NORMAL,
+
+    /** All of it, running into the next note: under a slur, or tenuto. */
+    HELD,
+
+    /** Half of it. */
+    STACCATO,
+
+    /** A quarter of it. */
+    STACCATISSIMO,
+}
 
 /** From [at] ticks of the played score, the music goes at [quarterPerMinute] quarter notes a minute. */
 data class TempoChange(val at: Int, val quarterPerMinute: Double)

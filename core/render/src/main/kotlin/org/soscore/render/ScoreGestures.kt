@@ -22,7 +22,8 @@ import org.soscore.model.ElementId
 /**
  * A symbol about to be placed by touch or stylus, drawn as a ghost where it would go: [offset] ticks into measure
  * [measureId] (the first part's), on staff [staff] of part [part], at staff position [step]. A [rest], or a note
- * added to the chord already there ([chord]), looks different from a new note.
+ * added to the chord already there ([chord]), looks different from a new note; a [sign] (a clef, dynamic, staccato and
+ * the like) is a bar through the staff where it goes.
  */
 class Ghost(
     val measureId: ElementId,
@@ -32,6 +33,7 @@ class Ghost(
     val step: Int,
     val rest: Boolean = false,
     val chord: Boolean = false,
+    val sign: Boolean = false,
 )
 
 /**

@@ -4,12 +4,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -20,9 +22,12 @@ import org.soscore.model.Pitch
 import org.soscore.model.Placement
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
+import org.soscore.model.Slur
+import org.soscore.model.Slurs
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 class MusicXmlReaderTest {
 
@@ -249,29 +254,236 @@ class MusicXmlReaderTest {
     }
 
     @Test
-    fun `other voices and tuplets are replaced by rests, with warnings`() {
-        val triplet = "<time-modification><actual-notes>3</actual-notes>" +
-            "<normal-notes>2</normal-notes></time-modification>"
+    fun `other voices are left out, with a warning`() {
         val m = """
-            <attributes><divisions>3</divisions></attributes>
-            ${listOf("C", "D", "E").joinToString("") { note(it, 5, "eighth", 1, triplet) }}
-            ${note("F", 5, "quarter", 3)}${note("G", 5, "half", 6)}
-            <backup><duration>12</duration></backup>
-            ${note("C", 4, "whole", 12).replace("<voice>1</voice>", "<voice>2</voice>")}
+            <attributes><divisions>1</divisions></attributes>
+            ${note("F", 5, "half", 2)}${note("G", 5, "half", 2)}
+            <backup><duration>4</duration></backup>
+            ${note("C", 4, "whole", 4).replace("<voice>1</voice>", "<voice>2</voice>")}
+        """
+        val result = read(doc(m))
+        assertEquals(listOf(Pitch(Step.F, 5), Pitch(Step.G, 5)), result.score.staff(0).flatMap { it.pitches() })
+        assertEquals(
+            listOf(
+                "Second and later voices on a staff were left out, and only the first voice was kept: " +
+                    "Piano, measure 1.",
+            ),
+            result.warnings.map { it.message },
+        )
+    }
+
+    private fun modification(actual: Int, normal: Int, normalType: String? = null) =
+        "<time-modification><actual-notes>$actual</actual-notes><normal-notes>$normal</normal-notes>" +
+            normalType?.let { "<normal-type>$it</normal-type>" }.orEmpty() + "</time-modification>"
+
+    @Test
+    fun `triplets and other tuplets are read, each note in its tuplet`() {
+        val triplet = modification(3, 2)
+        val m = """
+            <attributes><divisions>15</divisions></attributes>
+            ${listOf("C", "D", "E").joinToString("") { note(it, 5, "eighth", 5, triplet) }}
+            ${note("F", 5, "quarter", 10, modification(3, 2, "eighth"))}${rest("eighth", 5, triplet)}
+            ${List(5) { note("G", 5, "16th", 3, modification(5, 4)) }.joinToString("")}
+            ${note("A", 5, "quarter", 15)}
+        """
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val eighths = Tuplet.triplet(NoteValue.EIGHTH)
+        assertEquals(
+            List(3) { Duration(NoteValue.EIGHTH, tuplet = eighths) } +
+                Duration(NoteValue.QUARTER, tuplet = eighths) +
+                Duration(NoteValue.EIGHTH, tuplet = eighths) +
+                List(5) { Duration(NoteValue.SIXTEENTH, tuplet = Tuplet(5, 4, NoteValue.SIXTEENTH)) } +
+                Duration.QUARTER,
+            result.score.staff(0).map { it.duration },
+        )
+        assertEquals(TimeSignature.FOUR_FOUR.measureTicks, result.score.parts[0].measures[0].ticks)
+    }
+
+    @Test
+    fun `tuplets SOScore can't show, such as septuplets, are replaced by rests, with a warning`() {
+        val septuplet = modification(7, 4)
+        val m = """
+            <attributes><divisions>7</divisions></attributes>
+            ${List(7) { note("C", 5, "16th", 1, septuplet) }.joinToString("")}
+            ${note("D", 5, "quarter", 7)}${note("E", 5, "half", 14)}
         """
         val result = read(doc(m))
         val events = result.score.staff(0)
-        val tripletTime = events[0]
-        assertTrue(
-            tripletTime is RestEvent && tripletTime.duration == Duration.QUARTER,
-            "the triplet's quarter of time",
+        // A septuplet's notes don't land on whole ticks, so its time is filled with rests, as near as can be.
+        assertTrue(events.takeWhile { it is RestEvent }.isNotEmpty(), "rests in the septuplet's time")
+        assertEquals(
+            listOf(Pitch(Step.D, 5), Pitch(Step.E, 5)),
+            events.dropWhile { it is RestEvent }.flatMap { it.pitches() },
         )
-        assertEquals(listOf(Pitch(Step.F, 5), Pitch(Step.G, 5)), events.drop(1).flatMap { it.pitches() })
-        assertEquals(TimeSignature.FOUR_FOUR.measureTicks, result.score.parts[0].measures[0].ticks)
+        assertEquals(
+            listOf("Tuplets SOScore can't show yet, such as septuplets, were replaced by rests: Piano, measure 1."),
+            result.warnings.map { it.message },
+        )
+    }
+
+    @Test
+    fun `endings are read from where they start to where they stop, with their numbers`() {
+        fun barline(location: String, inner: String) = """<barline location="$location">$inner</barline>"""
+        val m1 = attributes() + note("C", 5, "whole", 4)
+        val m2 = barline("left", """<ending number="1, 2" type="start"/>""") + note("D", 5, "whole", 4) +
+            barline("right", """<bar-style>light-heavy</bar-style><repeat direction="backward"/>""") +
+            barline("right", """<ending number="1, 2" type="stop"/>""")
+        val m3 = barline("left", """<ending number="3" type="start"/>""") + note("E", 5, "whole", 4) +
+            barline("right", """<ending number="3" type="discontinue"/>""")
+        val m4 = note("F", 5, "whole", 4)
+        val result = read(doc(m1, m2, m3, m4))
+        assertEquals(emptyList(), result.warnings)
+        val measures = result.score.parts[0].measures
+        assertEquals(listOf(null, Ending(listOf(1, 2)), Ending(listOf(3)), null), measures.map { it.ending })
+        assertEquals(Barline.REPEAT_END, measures[1].endBarline, "a barline with only an ending keeps the repeat")
+    }
+
+    private fun wedge(type: String, number: Int = 1) =
+        """<direction><direction-type><wedge type="$type" number="$number"/></direction-type></direction>"""
+
+    @Test
+    fun `hairpins are read from their start to their stop, across barlines, by number`() {
+        // A crescendo from beat 2 of measure 1 to beat 2 of measure 2, and a diminuendo, number 2, inside it.
+        val m1 = attributes() + note("C", 5, "quarter", 1) + wedge("crescendo") + note("D", 5, "quarter", 1) +
+            wedge("diminuendo", 2) + note("E", 5, "quarter", 1) + wedge("stop", 2) + note("F", 5, "quarter", 1)
+        val m2 = note("G", 5, "quarter", 1) + wedge("stop") + note("A", 5, "half", 2) +
+            "<direction><direction-type><dynamics><sfz/><fp/><ppp/><fff/><sf/><rfz/></dynamics>" +
+            "</direction-type></direction>" +
+            note("B", 5, "quarter", 1)
+        val result = read(doc(m1, m2))
+        assertEquals(emptyList(), result.warnings)
+        val directions = result.score.parts[0].measures[0].directions
+        val q = Duration.QUARTER.ticks
+        assertEquals(listOf(q, 2 * q), directions.map { it.offset })
+        assertEquals(
+            listOf(DirectionContent.Hairpin(true, 4 * q), DirectionContent.Hairpin(false, q)),
+            directions.map { it.content },
+        )
+        val marks = result.score.parts[0].measures[1].directions.map { (it.content as DirectionContent.Dynamic).mark }
+        assertEquals(
+            listOf(DynamicMark.SFZ, DynamicMark.FP, DynamicMark.PPP, DynamicMark.FFF, DynamicMark.SF, DynamicMark.RFZ),
+            marks,
+        )
+    }
+
+    @Test
+    fun `a stop on another staff stops the hairpin with its whole number, 1 not 11`() {
+        fun wedge(type: String, number: Int, staff: Int) =
+            wedge(type, number).replace("</direction-type>", "</direction-type><staff>$staff</staff>")
+        // Number 11 on the upper staff, and number 1 on the lower; the stop for 1 is on the upper staff.
+        val m = attributes("<staves>2</staves>") + wedge("crescendo", 11, 1) + note("C", 5, "quarter", 1) +
+            wedge("diminuendo", 1, 2) + note("D", 5, "quarter", 1) + wedge("stop", 1, 1) +
+            note("E", 5, "quarter", 1) + wedge("stop", 11, 1) + note("F", 5, "quarter", 1)
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val q = Duration.QUARTER.ticks
+        val directions = result.score.parts[0].measures[0].directions
         assertEquals(
             listOf(
-                "Tuplets, such as triplets, were replaced by rests: Piano, measure 1.",
-                "Second and later voices on a staff were left out, and only the first voice was kept: " +
+                Triple(0, 0, DirectionContent.Hairpin(true, 3 * q)),
+                Triple(1, q, DirectionContent.Hairpin(false, q)),
+            ),
+            directions.map { Triple(it.staff, it.offset, it.content) },
+        )
+    }
+
+    @Test
+    fun `a hairpin without a stop is left out with a warning`() {
+        val m = attributes() + wedge("crescendo") + note("C", 5, "whole", 4)
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.score.parts[0].measures[0].directions)
+        assertEquals(listOf("Hairpins without an end were left out"), result.warnings.map { it.what })
+    }
+
+    private fun marks(vararg names: String, fermata: Boolean = false) = "<notations>" +
+        (if (names.isEmpty()) "" else "<articulations>${names.joinToString("") { "<$it/>" }}</articulations>") +
+        (if (fermata) "<fermata type=\"upright\"/>" else "") + "</notations>"
+
+    @Test
+    fun `articulations and fermatas are read onto their note, a chord's from any of its notes`() {
+        // The reader takes a chord's notes by their <chord/>, wherever it is.
+        val chord = note("C", 4, "half", 2, marks("staccato")) +
+            note("E", 4, "half", 2, "<chord/>" + marks("strong-accent", fermata = true))
+        val m = attributes() + note("D", 5, "quarter", 1, marks("tenuto", "accent", "staccatissimo")) +
+            rest("quarter", 1, marks(fermata = true)) + chord
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val (d, rest, c) = result.score.staff(0)
+        assertEquals(setOf(Articulation.TENUTO, Articulation.ACCENT, Articulation.STACCATISSIMO), d.articulations)
+        assertEquals(setOf(Articulation.FERMATA), rest.articulations)
+        assertEquals(setOf(Articulation.STACCATO, Articulation.MARCATO, Articulation.FERMATA), c.articulations)
+    }
+
+    @Test
+    fun `other articulations, and articulations on rests, are left out with a warning`() {
+        val m = attributes() + note("D", 5, "half", 2, marks("spiccato", "accent")) +
+            rest("half", 2, marks("staccato", fermata = true))
+        val result = read(doc(m))
+        val (d, rest) = result.score.staff(0)
+        assertEquals(setOf(Articulation.ACCENT), d.articulations)
+        assertEquals(setOf(Articulation.FERMATA), rest.articulations)
+        assertEquals(
+            listOf(
+                "Articulations other than staccato, staccatissimo, tenuto, accent and marcato, such as breath marks, " +
+                    "were left out",
+                "Articulations on rests were left out",
+            ),
+            result.warnings.map { it.what },
+        )
+    }
+
+    private fun slur(type: String, number: Int = 1) = """<notations><slur type="$type" number="$number"/></notations>"""
+
+    @Test
+    fun `slurs are read onto the note they start from, across barlines, paired by number`() {
+        val m1 = attributes() + note("C", 5, "half", 2, slur("start")) + note("D", 5, "half", 2)
+        // A second slur, number 2, starts where the first ends: an elision.
+        val m2 = note("E", 5, "half", 2, slur("stop") + slur("start", 2)) + note("F", 5, "half", 2, slur("stop", 2))
+        val result = read(doc(m1, m2))
+        assertEquals(emptyList(), result.warnings)
+        val (c, d) = result.score.staff(0).map { it as NoteEvent }
+        val (e, f) = result.score.staff(1).map { it as NoteEvent }
+        assertEquals(e.id, c.slurTo)
+        assertEquals(null, d.slurTo)
+        assertEquals(f.id, e.slurTo)
+        assertEquals(listOf(Slur(c.id, e.id), Slur(e.id, f.id)), Slurs.of(result.score.parts[0], 0))
+    }
+
+    @Test
+    fun `a slur stop with no start is warned of, but not one each chord note marks`() {
+        // A stop with no slur open: the slur's start is missing.
+        val missing = read(doc(attributes() + note("C", 5, "half", 2) + note("D", 5, "half", 2, slur("stop"))))
+        assertEquals(
+            listOf(
+                "Slurs between staves, on rests, crossing another slur, or without a start or end were left out: " +
+                    "Piano, measure 1.",
+            ),
+            missing.warnings.map { it.message },
+        )
+        // A slur to a chord whose notes each mark its stop is one slur, without a warning.
+        val chord = attributes() + note("C", 5, "half", 2, slur("start")) + note("E", 5, "half", 2, slur("stop")) +
+            note("G", 5, "half", 2, "<chord/>" + slur("stop"))
+        val result = read(doc(chord))
+        assertEquals(emptyList(), result.warnings)
+        val (c, e) = result.score.staff(0).map { it.id }
+        assertEquals(listOf(Slur(c, e)), Slurs.of(result.score.parts[0], 0))
+    }
+
+    @Test
+    fun `slurs may nest, but those crossing another, or on rests, are left out with a warning`() {
+        // C to F, with D to E inside it; E to G would cross C to F; G to the rest is on a rest.
+        val m = attributes() + note("C", 5, "eighth", 1, slur("start")) + note("D", 5, "eighth", 1, slur("start", 2)) +
+            note("E", 5, "eighth", 1, slur("stop", 2) + slur("start", 3)) + note("F", 5, "eighth", 1, slur("stop")) +
+            note("G", 5, "eighth", 1, slur("stop", 3) + slur("start")) + rest("eighth", 1, slur("stop")) +
+            rest("quarter", 2)
+        val result = read(doc(m))
+        val ids = result.score.staff(0).map { it.id }
+        assertEquals(listOf(Slur(ids[0], ids[3]), Slur(ids[1], ids[2])), Slurs.of(result.score.parts[0], 0))
+        assertEquals(null, (result.score.staff(0)[2] as NoteEvent).slurTo, "a slur not shown isn't kept")
+        assertEquals(
+            listOf(
+                "Slurs between staves, on rests, crossing another slur, or without a start or end were left out: " +
                     "Piano, measure 1.",
             ),
             result.warnings.map { it.message },
@@ -280,13 +492,13 @@ class MusicXmlReaderTest {
 
     @Test
     fun `markings outside the v1 scope are reported once per kind, with where they were`() {
-        val slur = "<notations><slur type=\"start\"/></notations>"
-        val measures = (1..8).map { note("C", 5, "whole", 4, slur) }.toTypedArray()
+        val trill = "<notations><ornaments><trill-mark/></ornaments></notations>"
+        val measures = (1..8).map { note("C", 5, "whole", 4, trill) }.toTypedArray()
         measures[0] = "<attributes><divisions>1</divisions></attributes>" + measures[0]
         val partList = """<part-list><score-part id="P1"><part-name>Oboe</part-name></score-part></part-list>"""
         val result = read(doc(*measures, partList = partList))
         assertEquals(
-            listOf("Slurs were left out: Oboe, measures 1, 2, 3, 4, 5 and 3 more."),
+            listOf("Ornaments, such as trills, were left out: Oboe, measures 1, 2, 3, 4, 5 and 3 more."),
             result.warnings.map { it.message },
         )
     }

@@ -160,7 +160,7 @@ class LengthEditsTest {
             listOf(
                 "Move up a step", "Move down a step", "Move up an octave", "Move down an octave", "Sharpen", "Flatten",
                 "Add tie", "Make longer", "Make shorter", "Remove dot", "Turn into rest", "Swap with previous",
-                "Swap with next",
+                "Swap with next", "Make duplet", "Make quadruplet",
             ),
             Edits.available(s, setOf(ref(s.find("C5q.")))).map { it.name },
         )
@@ -172,6 +172,9 @@ class LengthEditsTest {
                 "Turn into a note",
                 "Swap with previous",
                 "Swap with next",
+                "Make triplet",
+                "Make quintuplet",
+                "Make sextuplet",
             ),
             Edits.available(s, setOf(ref(s.find("r:h")))).map { it.name },
         )

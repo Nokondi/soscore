@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
 import org.soscore.model.Direction
@@ -11,6 +12,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
+import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
@@ -24,18 +26,31 @@ import org.soscore.model.Placement
 import org.soscore.model.RestEvent
 import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
+import org.soscore.model.Slurs
 import org.soscore.model.StaffMeasure
 import org.soscore.model.StemDirection
 import org.soscore.model.Step
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
+import org.soscore.model.Tuplet
 
 /** The same score with every element identity replaced by a number, in reading order, so scores can be compared. */
 internal fun Score.withPlainIds(): Score {
     var n = 0
     fun next() = ElementId("${n++}")
+    // Events are numbered in order, as below, so a slur's end can be found by its number before it's reached.
+    val numbers = HashMap<ElementId, ElementId>()
+    var counted = 0
+    for (part in parts) {
+        counted++
+        for (m in part.measures) {
+            counted++
+            for (s in m.staves) s.events.forEach { numbers[it.id] = ElementId("${counted++}") }
+            counted += m.directions.size
+        }
+    }
     fun Event.renumbered(): Event = when (this) {
-        is NoteEvent -> copy(id = next())
+        is NoteEvent -> copy(id = next(), slurTo = slurTo?.let { numbers[it] ?: it })
         is RestEvent -> copy(id = next())
     }
     return copy(
@@ -147,6 +162,127 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun `tuplets are written with their ratio on each note, and marked where each starts and stops`() {
+        val eighths = Tuplet.triplet(NoteValue.EIGHTH)
+        val events = listOf(Step.C, Step.D, Step.E).map { note(it, 5, Duration(NoteValue.EIGHTH, tuplet = eighths)) } +
+            note(Step.F, 5, Duration(NoteValue.QUARTER, tuplet = eighths)) +
+            RestEvent(id(), Duration(NoteValue.EIGHTH, tuplet = eighths))
+        val m = Measure.singleStaff(id(), events, Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(2, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m)))).toMusicXml()
+        val notes = xml.split("<note>").drop(1)
+        assertTrue(notes.all { "<actual-notes>3</actual-notes><normal-notes>2</normal-notes>" in it.squeezed() })
+        // The quarter is in a triplet of eighths, so its normal type is said; the eighths' is their own.
+        assertTrue("<normal-type>eighth</normal-type>" in notes[3])
+        assertTrue("<normal-type>" !in notes[0])
+        val marks = notes.map { n -> Regex("""<tuplet type="(\w+)"[^>]*>""").findAll(n).map { it.value }.toList() }
+        assertEquals(
+            listOf(
+                listOf("""<tuplet type="start" number="1" bracket="no" />"""),
+                emptyList(),
+                listOf("""<tuplet type="stop" number="1" />"""),
+                listOf("""<tuplet type="start" number="1" bracket="yes" />"""),
+                listOf("""<tuplet type="stop" number="1" />"""),
+            ),
+            marks,
+        )
+        assertTrue("<divisions>3</divisions>" in xml, "a triplet eighth is one unit of three to a quarter")
+        val read = readMusicXml(xml).score.parts[0].measures[0].staves[0].events
+        assertEquals(events.map { it.duration }, read.map { it.duration })
+    }
+
+    @Test
+    fun `slurs are written on the notes they start and stop on, an elided one with the other number`() {
+        val e = note(Step.E, 5, Duration.QUARTER)
+        val f = note(Step.F, 5, Duration.QUARTER)
+        val d = note(Step.D, 5, Duration.QUARTER).copy(slurTo = e.id)
+        val c = note(Step.C, 5, Duration.QUARTER).copy(slurTo = d.id)
+        val chained = e.copy(slurTo = f.id)
+        val m = Measure.singleStaff(
+            id(),
+            listOf(c, d, chained, f),
+            Clef.TREBLE,
+            KeySignature.C_MAJOR,
+            TimeSignature(4, 4),
+        )
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m))))
+        val notes = score.toMusicXml().split("<note>").drop(1)
+        val marks = notes.map { n ->
+            Regex("""<slur type="(\w+)" number="(\d)"""").findAll(n).map { it.value }.toList()
+        }
+        // C to D, then D to E, then E to F: each slur starting where one ends takes the other number.
+        assertEquals(
+            listOf(
+                listOf("""<slur type="start" number="1""""),
+                listOf("""<slur type="stop" number="1"""", """<slur type="start" number="2""""),
+                listOf("""<slur type="stop" number="2"""", """<slur type="start" number="1""""),
+                listOf("""<slur type="stop" number="1""""),
+            ),
+            marks,
+        )
+        val read = readMusicXml(score.toMusicXml()).score.parts[0]
+        assertEquals(3, Slurs.of(read, 0).size)
+    }
+
+    @Test
+    fun `articulations are written on a chord's first note, and a rest's fermata on the rest`() {
+        val chord = NoteEvent(
+            id(),
+            listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4))),
+            Duration.HALF,
+            articulations = setOf(Articulation.ACCENT, Articulation.STACCATO, Articulation.FERMATA),
+        )
+        val rest = RestEvent(id(), Duration.HALF, articulations = setOf(Articulation.FERMATA))
+        val m = Measure.singleStaff(id(), listOf(chord, rest), Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(4, 4))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m)))).toMusicXml().squeezed()
+        val notes = xml.split("<note>").drop(1)
+        assertTrue(
+            "<articulations><staccato /><accent /></articulations><fermata type=\"upright\" />" in notes[0],
+            notes[0],
+        )
+        assertTrue("<articulations>" !in notes[1] && "<fermata" !in notes[1], "only on the chord's first note")
+        assertTrue("<notations><fermata type=\"upright\" /></notations>" in notes[2], notes[2])
+    }
+
+    @Test
+    fun `an ending is written on the barlines where it starts and stops, open where the music runs on`() {
+        fun m(ending: List<Int>?, barline: Barline = Barline.REGULAR) =
+            Measure.singleStaff(id(), listOf(note(Step.C, 5, Duration.WHOLE)))
+                .copy(ending = ending?.let(::Ending), endBarline = barline)
+        val first = m(null).copy(staves = listOf(StaffMeasure(listOf(note(Step.C, 5, Duration.WHOLE)), Clef.TREBLE)))
+        val measures = listOf(first, m(listOf(1), Barline.REPEAT_END), m(listOf(2)), m(null, Barline.FINAL))
+        val xml = Score(ScoreMetadata(), listOf(Part(id(), "Flute", measures))).toMusicXml().squeezed()
+        val written = xml.split("<measure ").drop(1)
+        assertTrue("""<ending number="1" type="start" />""" in written[1], written[1])
+        assertTrue("""<ending number="1" type="stop" /><repeat direction="backward" />""" in written[1], written[1])
+        assertTrue("""<ending number="2" type="start" />""" in written[2], written[2])
+        assertTrue("""<barline location="right"><ending number="2" type="discontinue" /></barline>""" in written[2])
+        val read = readMusicXml(xml).score.parts[0].measures.map { it.ending }
+        assertEquals(listOf(null, Ending(listOf(1)), Ending(listOf(2)), null), read)
+    }
+
+    @Test
+    fun `a hairpin is written as a wedge where it starts and a stop where it ends, in a later measure too`() {
+        val q = Duration.QUARTER.ticks
+        val m1 = Measure.singleStaff(
+            id(),
+            List(4) { note(Step.C, 5, Duration.QUARTER) },
+            Clef.TREBLE,
+            KeySignature.C_MAJOR,
+            TimeSignature(4, 4),
+        ).copy(directions = listOf(Direction(id(), q, DirectionContent.Hairpin(false, 7 * q))))
+        val m2 = Measure.singleStaff(id(), List(4) { note(Step.D, 5, Duration.QUARTER) })
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Flute", listOf(m1, m2))))
+        val measures = score.toMusicXml().squeezed().split("<measure ").drop(1)
+        assertTrue("""<wedge type="diminuendo" number="1" />""" in measures[0], measures[0])
+        // It stops at the end of measure 2, after its last note.
+        assertTrue(measures[1].substringAfterLast("</note>").contains("""<wedge type="stop" number="1" />"""))
+        val read = readMusicXml(score.toMusicXml()).score.parts[0].measures[0].directions.single()
+        assertEquals(DirectionContent.Hairpin(false, 7 * q), read.content)
+    }
+
+    private fun String.squeezed() = replace(Regex(""">\s+<"""), "><")
+
+    @Test
     fun `a subtitle without a title stays a subtitle`() {
         val score = Score(ScoreMetadata(subtitle = "Second movement"), emptyList())
         assertEquals(score.metadata, readMusicXml(score.toMusicXml()).score.metadata)
@@ -255,7 +391,11 @@ class MusicXmlWriterTest {
         assertTrue("""<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN"""" in xml)
         assertTrue("""<score-partwise version="4.0">""" in xml)
         val divisions = Regex("""<divisions>(\d+)</divisions>""").findAll(xml).map { it.groupValues[1] }.toList()
-        assertEquals(listOf("4", "8"), divisions, "piano: an mf a dotted eighth in needs 16ths; flute: 32nd notes")
+        assertEquals(
+            listOf("4", "24"),
+            divisions,
+            "piano: an mf a dotted eighth in needs 16ths; flute: 32nd notes and triplet eighths, a third of a 32nd",
+        )
         // In C minor (3 flats) the chord's E flat needs no sign. In E major (4 sharps) the G natural needs one, once,
         // and so does the F double sharp. The flute's B natural in C minor needs one.
         assertEquals(

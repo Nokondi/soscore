@@ -19,11 +19,17 @@ glyphs = {
  "accidentalDoubleSharp":0xE263,"accidentalDoubleFlat":0xE264,
  "repeatDot":0xE044,
  "dynamicPiano":0xE520,"dynamicForte":0xE522,"dynamicPP":0xE52B,"dynamicMP":0xE52C,"dynamicMF":0xE52D,
- "dynamicFF":0xE52F,
+ "dynamicFF":0xE52F,"dynamicPPP":0xE52A,"dynamicFFF":0xE530,"dynamicSforzando1":0xE536,"dynamicSforzato":0xE539,
+ "dynamicRinforzando2":0xE53D,"dynamicFortePiano":0xE534,
  "metNoteWhole":0xECA2,"metNoteHalfUp":0xECA3,"metNoteQuarterUp":0xECA5,"metNote8thUp":0xECA7,
  "metNote16thUp":0xECA9,"metNote32ndUp":0xECAB,"metAugmentationDot":0xECB7,
  "restWhole":0xE4E3,"restHalf":0xE4E4,"restQuarter":0xE4E5,"rest8th":0xE4E6,
  "rest16th":0xE4E7,"rest32nd":0xE4E8,
+ **{f"tuplet{i}":0xE880+i for i in range(10)},
+ "articAccentAbove":0xE4A0,"articAccentBelow":0xE4A1,"articStaccatoAbove":0xE4A2,"articStaccatoBelow":0xE4A3,
+ "articTenutoAbove":0xE4A4,"articTenutoBelow":0xE4A5,"articStaccatissimoAbove":0xE4A6,
+ "articStaccatissimoBelow":0xE4A7,"articMarcatoAbove":0xE4AC,"articMarcatoBelow":0xE4AD,
+ "fermataAbove":0xE4C0,"fermataBelow":0xE4C1,
 }
 def ident(n): return n[0].upper()+n[1:]
 L = []
@@ -35,7 +41,7 @@ ed = d["engravingDefaults"]
 L.append("    val engravingDefaults = EngravingDefaults(")
 keys = ["staffLineThickness","stemThickness","legerLineThickness","legerLineExtension",
         "thinBarlineThickness","thickBarlineThickness","thinThickBarlineSeparation",
-        "beamThickness","beamSpacing","repeatBarlineDotSeparation","barlineSeparation"]
+        "beamThickness","beamSpacing","repeatBarlineDotSeparation","barlineSeparation","tupletBracketThickness"]
 L.append(",\n".join(f"        {k} = {float(ed[k])}f" for k in keys))
 L.append("    )\n")
 L.append("    val glyphs: Map<Glyph, GlyphMetrics> = mapOf(")

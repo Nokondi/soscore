@@ -146,6 +146,21 @@ sealed interface LayoutItem {
         override val owner: ElementRef? = null,
     ) : LayoutItem
 
+    /**
+     * A wavy line from ([x1], [y1]) to ([x2], [y2]), as an arpeggio or a glissando is drawn: it waves [amplitude] to
+     * each side of the straight line between them, a whole wave every [wavelength], and is [thickness] thick.
+     */
+    data class WavyLineItem(
+        val x1: Float,
+        val y1: Float,
+        val x2: Float,
+        val y2: Float,
+        val amplitude: Float,
+        val wavelength: Float,
+        val thickness: Float,
+        override val owner: ElementRef? = null,
+    ) : LayoutItem
+
     /** Text such as the title or a tempo mark, drawn with a serif text font. [y] is the baseline. */
     data class TextItem(
         val text: String,

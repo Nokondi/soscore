@@ -314,10 +314,12 @@ internal object MeasurePlanner {
         } else {
             0f
         }
-        val left = accidentalsWidth + if (displacedLeft) Engraving.headWidth else 0f
+        val left = accidentalsWidth + (if (displacedLeft) Engraving.headWidth else 0f) +
+            if (event.arpeggio != null) Engraving.ARPEGGIO_WIDTH else 0f
         val right = Engraving.headWidth * (if (displacedRight) 2 else 1) +
             Engraving.dotsWidth(event.duration.dots) +
             (if (flag != null && stemUp) Bravura.metrics(flag).width else 0f) +
+            (if (event.glide != null) Engraving.GLIDE_ROOM else 0f) +
             Engraving.EVENT_RIGHT_CLEARANCE
         return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null)
     }

@@ -63,10 +63,20 @@ enum class Articulation {
 /** Which way a note's stem points, when it's set rather than left to the layout. */
 enum class StemDirection { UP, DOWN }
 
+/** A chord rolled, its notes played one after another: upwards, unless an arrow says [UP] or [DOWN]. */
+enum class Arpeggio { PLAIN, UP, DOWN }
+
+/**
+ * How a note goes on to the next, as MusicXML has them: a [GLISSANDO] sounds the distinct notes between, a [SLIDE] is
+ * continuous.
+ */
+enum class Glide { GLISSANDO, SLIDE }
+
 /**
  * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
  * it's null, the way engraving rules give for its notes. [slurTo] is the note or chord a slur from this one ends on,
- * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's.
+ * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's, as is
+ * its [arpeggio]. Its [glide] goes to the next note or chord on its staff ([Glides]).
  */
 data class NoteEvent(
     override val id: ElementId,
@@ -75,6 +85,8 @@ data class NoteEvent(
     val stem: StemDirection? = null,
     val slurTo: ElementId? = null,
     override val articulations: Set<Articulation> = emptySet(),
+    val arpeggio: Arpeggio? = null,
+    val glide: Glide? = null,
 ) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }

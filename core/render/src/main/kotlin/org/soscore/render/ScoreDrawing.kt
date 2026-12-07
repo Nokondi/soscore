@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import java.util.IdentityHashMap
 import kotlin.math.ceil
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import org.soscore.layout.ElementRef
 import org.soscore.layout.LayoutItem
 import org.soscore.layout.PageLayout
@@ -118,6 +120,9 @@ internal class ScoreLook(
     val overlays: Overlays = Overlays.NONE,
 ) {
     val matcher = SelectionMatcher(selection)
+
+    /** The colour of what [owner] draws: the selection's if it's selected, the ink's otherwise. */
+    fun colorOf(owner: ElementRef?): Color = if (matcher.isSelected(owner)) colors.selection else colors.ink
 }
 
 internal fun DrawScope.drawScore(layout: ScoreLayout, state: ScoreViewState, look: ScoreLook, layers: PartLayers) {
@@ -247,7 +252,7 @@ private fun DrawScope.drawItems(items: List<LayoutItem>, s: Float, look: ScoreLo
         for (item in items) {
             when (item) {
                 is LayoutItem.LineItem -> drawLine(
-                    color = if (matcher.isSelected(item.owner)) colors.selection else colors.ink,
+                    color = look.colorOf(item.owner),
                     start = Offset(item.x1 * s, item.y1 * s),
                     end = Offset(item.x2 * s, item.y2 * s),
                     strokeWidth = maxOf(item.thickness * s, 1f),
@@ -260,9 +265,12 @@ private fun DrawScope.drawItems(items: List<LayoutItem>, s: Float, look: ScoreLo
                     native.drawText(item.glyph.text, item.x * s, item.y * s, paints.glyph)
                 }
 
-                is LayoutItem.CurveItem -> drawPath(
-                    tiePath(item, s),
-                    color = if (matcher.isSelected(item.owner)) colors.selection else colors.ink,
+                is LayoutItem.CurveItem -> drawPath(tiePath(item, s), color = look.colorOf(item.owner))
+
+                is LayoutItem.WavyLineItem -> drawPath(
+                    wavyPath(item, s),
+                    color = look.colorOf(item.owner),
+                    style = Stroke(width = maxOf(item.thickness * s, 1f), cap = StrokeCap.Round),
                 )
 
                 is LayoutItem.TextItem -> {
@@ -303,6 +311,34 @@ private fun tiePath(tie: LayoutItem.CurveItem, s: Float): Path {
         cubicTo(x1 + third, yA + outer, x2 - third, yB + outer, x2, y2)
         cubicTo(x2 - third, yB + inner, x1 + third, yA + inner, x1, y1)
         close()
+    }
+}
+
+/**
+ * A wavy line as a path to stroke: half-waves along the line between its ends, each a quadratic curve whose control
+ * point sits twice the wave's amplitude to one side, alternately, so the curve reaches the amplitude at its middle.
+ * The waves are stretched a little so a whole number of half-waves fits.
+ */
+private fun wavyPath(wave: LayoutItem.WavyLineItem, s: Float): Path {
+    val dx = (wave.x2 - wave.x1) * s
+    val dy = (wave.y2 - wave.y1) * s
+    val length = hypot(dx, dy)
+    val halves = maxOf(1, (length / (wave.wavelength * s / 2)).roundToInt())
+    // Along the line, one half-wave at a time, and across it, the way the first half-wave bows.
+    val stepX = dx / halves
+    val stepY = dy / halves
+    val acrossX = if (length > 0f) -dy / length * wave.amplitude * s * 2 else 0f
+    val acrossY = if (length > 0f) dx / length * wave.amplitude * s * 2 else 0f
+    return Path().apply {
+        var x = wave.x1 * s
+        var y = wave.y1 * s
+        moveTo(x, y)
+        for (i in 0 until halves) {
+            val side = if (i % 2 == 0) 1f else -1f
+            quadraticTo(x + stepX / 2 + side * acrossX, y + stepY / 2 + side * acrossY, x + stepX, y + stepY)
+            x += stepX
+            y += stepY
+        }
     }
 }
 

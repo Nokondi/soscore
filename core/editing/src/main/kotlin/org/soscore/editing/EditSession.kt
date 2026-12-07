@@ -73,8 +73,9 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
         is EditResult.Refused -> result.reason
 
         is EditResult.Done -> {
-            // A slur the edit broke (its end made a rest, say) goes, not to come back if the rest is a note again.
-            val score = result.score.withoutBrokenSlurs()
+            // A slur or glide the edit broke (its end made a rest, say) goes, not to come back if the rest is a note
+            // again.
+            val score = result.score.withoutBrokenSlurs().withoutBrokenGlides()
             // A selected range takes in what's in it now.
             val selection = Ranges.refreshed(score, result.selection)
             val after = Snapshot(score, selection, result.cursor ?: current.cursor)

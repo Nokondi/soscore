@@ -27,6 +27,7 @@ import org.soscore.render.SymbolDragging
 
 /** The menu item and action that open the articulations panel. */
 internal const val ARTICULATIONS = "Articulations…"
+internal const val ARPEGGIOS = "Arpeggios and glissandos…"
 
 /** Whether [ref], not a range, has a context menu: a note, a rest, or a mark ([markMenu]). */
 private fun hasMenu(score: Score, ref: ElementRef): Boolean =
@@ -192,7 +193,8 @@ class Menus internal constructor(
             item(MoveEdits.swapPrevious),
             item(MoveEdits.swapNext),
         ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) } +
-            MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) }
+            MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) } +
+            MenuItem(ARPEGGIOS, event != null) { signs(SignKind.ARPEGGIOS) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

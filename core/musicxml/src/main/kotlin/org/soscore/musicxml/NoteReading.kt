@@ -1,6 +1,7 @@
 package org.soscore.musicxml
 
 import kotlin.math.roundToInt
+import org.soscore.model.Arpeggio
 import org.soscore.model.Duration
 import org.soscore.model.Event
 import org.soscore.model.Note
@@ -34,6 +35,7 @@ internal object NoteReading {
             // A chord's note is merged into the chord's event, which its slurs belong to.
             val placed = m.placed[staff].last().event
             m.part.slurs.read(n, placed.id, staff, placed is RestEvent)
+            m.part.glides.read(n, placed.id, staff, placed is RestEvent)
         }
     }
 
@@ -60,6 +62,7 @@ internal object NoteReading {
                 duration,
                 StemReading.direction(n.childText("stem")),
                 articulations = marks,
+                arpeggio = arpeggio(n),
             )
 
             else -> null
@@ -72,10 +75,11 @@ internal object NoteReading {
         val chord = previous?.takeIf { isChord && it.start == p.start }?.event as? NoteEvent
         val event = p.event
         when {
-            // A chord's articulations are those of any of its notes.
+            // A chord's articulations and arpeggio are those of any of its notes.
             chord != null && event is NoteEvent -> previous.event = chord.copy(
                 notes = chord.notes + event.notes,
                 articulations = chord.articulations + event.articulations,
+                arpeggio = chord.arpeggio ?: event.arpeggio,
             )
 
             isChord && event is RestEvent -> Unit
@@ -148,6 +152,16 @@ internal object NoteReading {
     /** `<accidental>` values that a pitch's alteration fully describes. */
     private val STANDARD_ACCIDENTALS = setOf("sharp", "flat", "natural", "double-sharp", "sharp-sharp", "flat-flat")
 
+    /** The arpeggio [n] is part of, from its `<arpeggiate>`: rolled up, down, or plainly. */
+    private fun arpeggio(n: XmlNode): Arpeggio? {
+        val mark = n.children("notations").firstNotNullOfOrNull { it.child("arpeggiate") } ?: return null
+        return when (mark.attr("direction")) {
+            "up" -> Arpeggio.UP
+            "down" -> Arpeggio.DOWN
+            else -> Arpeggio.PLAIN
+        }
+    }
+
     private fun warnAboutMarkings(m: MeasureReader, n: XmlNode) {
         if (n.has("lyric")) m.part.warn("Lyrics were left out")
         n.child("accidental")?.let { warnAboutAccidental(m, it) }
@@ -182,10 +196,7 @@ internal object NoteReading {
     private val NOTATIONS = mapOf(
         "ornaments" to "Ornaments, such as trills, were left out",
         "technical" to "Fingerings and other technical marks were left out",
-        "arpeggiate" to "Other note markings were left out",
         "non-arpeggiate" to "Other note markings were left out",
-        "glissando" to "Other note markings were left out",
-        "slide" to "Other note markings were left out",
         "dynamics" to "Some dynamics were left out",
         "accidental-mark" to "Other note markings were left out",
         "other-notation" to "Other note markings were left out",

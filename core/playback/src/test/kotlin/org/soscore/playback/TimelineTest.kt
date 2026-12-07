@@ -4,6 +4,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Test
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Direction
@@ -13,6 +14,7 @@ import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Event
+import org.soscore.model.Glide
 import org.soscore.model.LongScore
 import org.soscore.model.Measure
 import org.soscore.model.Note
@@ -165,6 +167,56 @@ class TimelineTest {
         assertEquals(listOf(3, 4, 3, 4), Timelines.order(after, 3..4))
         val t = Timelines.of(two)
         assertEquals(listOf(0, 1, 0, 2, 3), t.measures.map { it.index })
+    }
+
+    @Test
+    fun `an arpeggio's notes start one after another, upwards unless rolled down, and end together`() {
+        val step = Timelines.ARPEGGIO_STEP
+        val up = chord(Step.C, Step.E, Step.G, d = Duration.HALF).copy(arpeggio = Arpeggio.PLAIN)
+        val down = chord(Step.C, Step.E, Step.G, d = Duration.HALF).copy(arpeggio = Arpeggio.DOWN)
+        val t = Timelines.of(score(measure(up, down)))
+        val (first, second) = t.notes.partition { it.start < 2 * q }
+        assertEquals(
+            listOf(60 to 0, 64 to step, 67 to 2 * step),
+            first.sortedBy {
+                it.start
+            }.map { it.pitch to it.start },
+        )
+        assertEquals(
+            listOf(67 to 2 * q, 64 to 2 * q + step, 60 to 2 * q + 2 * step),
+            second.sortedBy { it.start }.map { it.pitch to it.start },
+        )
+        assertTrue(
+            t.notes.all {
+                it.start + it.length == (
+                    if (it.start <
+                        2 * q
+                    ) {
+                        2 * q
+                    } else {
+                        4 * q
+                    }
+                    )
+            },
+            "they end together",
+        )
+    }
+
+    @Test
+    fun `a glissando passes the key's scale notes in its note's second half, and a slide every semitone`() {
+        val glissando = note(Step.C, d = Duration.HALF).copy(glide = Glide.GLISSANDO)
+        val slide = note(Step.G, d = Duration.QUARTER).copy(glide = Glide.SLIDE)
+        val t = Timelines.of(score(measure(glissando, slide, note(Step.B))))
+        val played = t.notes.sortedBy { it.start }.map { it.pitch to it.start }
+        // The half note's second half shared by D, E and F; the quarter's by G sharp, A and B flat.
+        val third = q / 3
+        val sixth = q / 6
+        assertEquals(
+            listOf(60 to 0, 62 to q, 64 to q + third, 65 to q + 2 * third, 67 to 2 * q) +
+                listOf(68 to 2 * q + 3 * sixth, 69 to 2 * q + 4 * sixth, 70 to 2 * q + 5 * sixth, 71 to 3 * q),
+            played,
+        )
+        assertEquals(q, t.notes.first { it.pitch == 60 }.length, "C sounds its first half")
     }
 
     @Test

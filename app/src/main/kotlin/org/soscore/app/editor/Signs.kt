@@ -1,18 +1,23 @@
 package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
+import org.soscore.editing.ArpeggioEdits
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
 import org.soscore.editing.EndingEdits
+import org.soscore.editing.GlideEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
+import org.soscore.layout.ArpeggioNames
 import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
 import org.soscore.layout.EndingNames
+import org.soscore.layout.GlideNames
 import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
 import org.soscore.layout.endingLabel
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
@@ -20,6 +25,7 @@ import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.DynamicMark
 import org.soscore.model.Ending
+import org.soscore.model.Glide
 import org.soscore.model.KeySignature
 import org.soscore.model.TimeSignature
 
@@ -30,6 +36,7 @@ import org.soscore.model.TimeSignature
  */
 enum class SignKind(val label: String, val glyph: String, val key: Key, val text: Boolean = false) {
     ARTICULATIONS("Articulations", "\uE4A0", Key.A),
+    ARPEGGIOS("Arpeggios and glissandos", "", Key.G),
     CLEF("Clef", "", Key.C),
     KEY("Key signature", "", Key.K),
     TIME("Time signature", "", Key.T),
@@ -50,6 +57,10 @@ class SignChoice(
     val label: String,
     val spoken: String = label,
     val mark: Articulation? = null,
+    /** For an arpeggio's item: the arpeggio, which goes on the selected chords, or comes off them. */
+    val arpeggio: Arpeggio? = null,
+    /** For a glissando's or slide's item: the glide, which goes on the selected notes, or comes off them. */
+    val glide: Glide? = null,
     /** For a hairpin's item: true for a crescendo, false for a diminuendo; null for any other. */
     val hairpin: Boolean? = null,
     val make: ((InputCursor?) -> Edit)?,
@@ -61,6 +72,14 @@ object Signs {
         SignKind.ARTICULATIONS -> Articulation.entries.map { mark ->
             val name = ArticulationNames.of(mark).replaceFirstChar { it.uppercase() }
             SignChoice(name, mark = mark) { _ -> ArticulationEdits.add(mark) }
+        }
+
+        SignKind.ARPEGGIOS -> Arpeggio.entries.map { arpeggio ->
+            val name = ArpeggioNames.of(arpeggio).replaceFirstChar { it.uppercase() }
+            SignChoice(name, arpeggio = arpeggio) { _ -> ArpeggioEdits.add(arpeggio) }
+        } + Glide.entries.map { glide ->
+            val name = GlideNames.of(glide).replaceFirstChar { it.uppercase() }
+            SignChoice(name, glide = glide) { _ -> GlideEdits.add(glide) }
         }
 
         SignKind.CLEF -> Clef.entries.map { clef ->

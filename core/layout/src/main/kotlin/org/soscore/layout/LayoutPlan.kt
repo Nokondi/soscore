@@ -54,6 +54,9 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
     /** Each staff's hairpins, with where they start and end. */
     val hairpinSpans: List<List<HairpinSpan>> by lazy { staves.indices.map { hairpinSpans(this, it) } }
 
+    /** Each staff's glissandos and slides, with the measures they start and end in. */
+    val glideSpans: List<List<GlideLayout>> by lazy { staves.indices.map { glideLayouts(this, it) } }
+
     /** Each staff's slurs, as they're drawn: worked out once, as they can run across many measures. */
     val slurSpans: List<List<SlurSpan>> by lazy { staves.indices.map { slurSpans(this, it) } }
 

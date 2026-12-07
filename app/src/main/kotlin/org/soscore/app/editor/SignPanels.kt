@@ -24,7 +24,10 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontStyle
 import kotlinx.coroutines.flow.StateFlow
+import org.soscore.editing.ArpeggioEdits
+import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
+import org.soscore.editing.GlideEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
 import org.soscore.layout.ElementRef
@@ -50,13 +53,23 @@ internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteAct
             needs = A_PLACE,
             chosen = armed?.name,
         ) {
-            if (kind.text) Text(kind.glyph, fontStyle = FontStyle.Italic) else Glyph(kind.glyph)
+            when {
+                kind.text -> Text(kind.glyph, fontStyle = FontStyle.Italic)
+                kind == SignKind.ARPEGGIOS -> ArpeggioIcon()
+                else -> Glyph(kind.glyph)
+            }
         }
         DropdownMenu(expanded = state.panel == kind, onDismissRequest = actions.closePanel) {
             for (choice in Signs.choices(kind)) {
                 val mark = choice.mark
+                val arpeggio = choice.arpeggio
                 if (mark != null) {
-                    ArticulationItem(choice, mark, on = mark in state.articulations) { actions.choose(kind, choice) }
+                    MarkItem(choice, Signs.ARTICULATION_GLYPHS.getValue(mark), on = mark in state.articulations) {
+                        actions.choose(kind, choice)
+                    }
+                } else if (arpeggio != null || choice.glide != null) {
+                    val on = arpeggio?.let { it == state.arpeggio } ?: (choice.glide == state.glide)
+                    MarkItem(choice, glyph = null, on = on) { actions.choose(kind, choice) }
                 } else {
                     DropdownMenuItem(
                         text = { Text(choice.label) },
@@ -69,20 +82,22 @@ internal fun SignButton(kind: SignKind, state: PaletteState, actions: PaletteAct
     }
 }
 
-/** An articulation in its panel: its sign, its name, and a tick if it's [on]; a checkbox to screen readers. */
+/**
+ * A sign that goes on notes, an articulation or an arpeggio, in its panel: its [glyph], if it has one, its name, and
+ * a tick if it's [on]; a checkbox to screen readers.
+ */
 @Composable
-private fun ArticulationItem(choice: SignChoice, mark: Articulation, on: Boolean, onClick: () -> Unit) =
-    DropdownMenuItem(
-        text = { Text(choice.label) },
-        leadingIcon = { Glyph(Signs.ARTICULATION_GLYPHS.getValue(mark)) },
-        trailingIcon = { Text(if (on) "✓" else "") },
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = choice.spoken
-            role = Role.Checkbox
-            toggleableState = ToggleableState(on)
-        },
-        onClick = onClick,
-    )
+private fun MarkItem(choice: SignChoice, glyph: String?, on: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(choice.label) },
+    leadingIcon = glyph?.let { { Glyph(it) } },
+    trailingIcon = { Text(if (on) "✓" else "") },
+    modifier = Modifier.semantics(mergeDescendants = true) {
+        contentDescription = choice.spoken
+        role = Role.Checkbox
+        toggleableState = ToggleableState(on)
+    },
+    onClick = onClick,
+)
 
 /** What a disabled sign button needs selected, as TalkBack is told. */
 private const val A_PLACE = "a note, rest or sign"
@@ -97,8 +112,8 @@ class SignPlacing internal constructor(
     private val setState: ((EditorUiState) -> EditorUiState) -> Unit,
     private val place: ((InputCursor?) -> Edit) -> Unit,
     private val toSelection: ((InputCursor?) -> Edit) -> Unit,
-    /** Puts an articulation on the selected notes, or takes it off. */
-    private val articulate: (Articulation) -> Unit = {},
+    /** Puts an articulation or an arpeggio on the selected notes, or takes it off: the edit, given the selection. */
+    private val mark: (EditChoice) -> Unit = {},
     /** What `<` (true) or `>` (false) does. */
     private val hairpin: (Boolean) -> Unit = {},
     /** Chooses a sign for a tap or Enter to place, in Add mode. */
@@ -140,9 +155,9 @@ class SignPlacing internal constructor(
     fun chooseForSelection(kind: SignKind, choice: SignChoice) = choose(kind, choice, placing(toSelection))
 
     private fun choose(kind: SignKind, choice: SignChoice, target: (String, (InputCursor?) -> Edit) -> Unit) {
-        choice.mark?.let { mark ->
+        toggleOf(choice)?.let { toggle ->
             close()
-            articulate(mark)
+            mark(toggle)
             return
         }
         choice.hairpin?.let { crescendo ->
@@ -177,6 +192,19 @@ class SignPlacing internal constructor(
     }
 
     companion object {
+        /** What choosing [choice] does to the selection, if it's a sign that goes on notes and comes off again. */
+        private fun toggleOf(choice: SignChoice): EditChoice? {
+            val mark = choice.mark
+            val arpeggio = choice.arpeggio
+            val glide = choice.glide
+            return when {
+                mark != null -> { score, selection -> ArticulationEdits.toggle(mark, score, selection) }
+                arpeggio != null -> { score, selection -> ArpeggioEdits.toggle(arpeggio, score, selection) }
+                glide != null -> { score, selection -> GlideEdits.toggle(glide, score, selection) }
+                else -> null
+            }
+        }
+
         /** A dialog target that makes the edit with [place], whatever the sign's called. */
         private fun placing(place: ((InputCursor?) -> Edit) -> Unit): (String, (InputCursor?) -> Edit) -> Unit =
             { _, make -> place(make) }

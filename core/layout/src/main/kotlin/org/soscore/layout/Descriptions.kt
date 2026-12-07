@@ -1,6 +1,7 @@
 package org.soscore.layout
 
 import kotlin.math.abs
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
@@ -12,6 +13,9 @@ import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Endings
 import org.soscore.model.Event
+import org.soscore.model.Glide
+import org.soscore.model.GlideSpan
+import org.soscore.model.Glides
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.MeasureTimes
@@ -211,6 +215,35 @@ object ArticulationNames {
         Articulation.entries.filter { it in marks }.joinToString("") { ", ${of(it)}" }
 }
 
+/** Arpeggios by name: "arpeggio", "arpeggio up", "arpeggio down". */
+object ArpeggioNames {
+    fun of(a: Arpeggio): String = when (a) {
+        Arpeggio.PLAIN -> "arpeggio"
+        Arpeggio.UP -> "arpeggio up"
+        Arpeggio.DOWN -> "arpeggio down"
+    }
+
+    /** ", arpeggio up": [arpeggio] as it's spoken after a chord's length, or nothing. */
+    fun words(arpeggio: Arpeggio?): String = arpeggio?.let { ", ${of(it)}" }.orEmpty()
+}
+
+/** Glides by name: "glissando", "slide". */
+object GlideNames {
+    fun of(g: Glide): String = g.name.lowercase()
+
+    /** ", glissando to G 4", ", slide to the chord on E 4": [span] as it's spoken with the note it starts from. */
+    fun words(span: GlideSpan?): String {
+        span ?: return ""
+        val notes = span.to.notes
+        val to = if (notes.size == 1) {
+            Descriptions.pitch(notes[0].pitch)
+        } else {
+            "the chord on ${Descriptions.pitch(notes.minBy { it.pitch.midi }.pitch)}"
+        }
+        return ", ${of(span.kind)} to $to"
+    }
+}
+
 /** ", slur ends, slur starts": [ends] slurs ending on a note, and one starting there if [starts], as they're met. */
 private fun slurWords(ends: Int, starts: Boolean): String {
     val ending = when (ends) {
@@ -268,6 +301,9 @@ class ScoreDescriber(score: Score) {
     private val slurStarts = mutableSetOf<ElementId>()
     private val slurEnds = mutableMapOf<ElementId, Int>()
 
+    /** The glides, by the note or chord each starts from. */
+    private val glides = mutableMapOf<ElementId, GlideSpan>()
+
     init {
         for (part in score.parts) {
             for (staff in 0 until part.staves) {
@@ -276,6 +312,7 @@ class ScoreDescriber(score: Score) {
                     slurStarts += slur.from
                     slurEnds.merge(slur.to, 1, Int::plus)
                 }
+                for (glide in Glides.of(events)) glides[glide.from.id] = glide
                 events.forEachIndexed { e, event ->
                     val next = events.getOrNull(e + 1) as? NoteEvent
                     (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
@@ -366,9 +403,10 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
-        val marks = ArticulationNames.words(event.articulations)
+        val marks = ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations)
         val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
-        return "$pitch, $value note$chord$marks$tie$slurs, ${measure(located, ref.eventId)}"
+        val glide = GlideNames.words(glides[ref.eventId])
+        return "$pitch, $value note$chord$marks$tie$slurs$glide, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -384,8 +422,8 @@ class ScoreDescriber(score: Score) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            } + ArticulationNames.words(event.articulations) +
-                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
+            } + ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations) +
+                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts) + GlideNames.words(glides[event.id])
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }

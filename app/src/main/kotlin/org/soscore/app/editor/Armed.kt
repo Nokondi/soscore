@@ -2,7 +2,9 @@ package org.soscore.app.editor
 
 import org.soscore.editing.Edit
 import org.soscore.editing.InputCursor
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
+import org.soscore.model.Glide
 
 /**
  * What a tap on a staff in Add mode, or Enter at the input cursor, places in place of a note or rest: a sign chosen
@@ -17,6 +19,12 @@ sealed class Armed(val name: String, val kind: SignKind?) {
 
     /** An articulation, put on the note placed on, or taken off it. */
     class Mark(name: String, val mark: Articulation) : Armed(name, SignKind.ARTICULATIONS)
+
+    /** An arpeggio, put on the chord placed on, or taken off it. */
+    class Roll(name: String, val arpeggio: Arpeggio) : Armed(name, SignKind.ARPEGGIOS)
+
+    /** A glissando or slide, put on the note placed on, going on to the next, or taken off it. */
+    class Line(name: String, val glide: Glide) : Armed(name, SignKind.ARPEGGIOS)
 
     /** A hairpin, a [crescendo] or a diminuendo: placed once where it starts, and again where it ends. */
     class Hairpin(name: String, val crescendo: Boolean) : Armed(name, SignKind.DYNAMICS)
@@ -35,6 +43,8 @@ sealed class Armed(val name: String, val kind: SignKind?) {
             val make = choice.make
             return when {
                 choice.mark != null -> Mark(name, choice.mark)
+                choice.arpeggio != null -> Roll(name, choice.arpeggio)
+                choice.glide != null -> Line(name, choice.glide)
                 choice.hairpin != null -> Hairpin(name, choice.hairpin)
                 make != null -> Sign(name, kind, make)
                 else -> null
@@ -52,7 +62,14 @@ internal fun armedStatus(armed: Armed): String {
     val what = armed.name.replaceFirstChar { it.uppercase() }
     return when (armed) {
         is Armed.Mark -> "$what chosen. Tap a note to put a ${armed.name} on it, or press Enter at the cursor."
+
+        is Armed.Roll -> "$what chosen. Tap a chord to put an ${armed.name} on it, or press Enter at the cursor."
+
+        is Armed.Line ->
+            "$what chosen. Tap a note to put a ${armed.name} on it, to the next, or press Enter at the cursor."
+
         is Armed.Hairpin -> "$what chosen. Tap where it starts, then where it ends, or press Enter at each."
+
         else -> "$what chosen. Tap the score to place it there, or press Enter to place it at the cursor."
     }
 }

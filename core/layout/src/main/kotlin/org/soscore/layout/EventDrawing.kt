@@ -16,6 +16,7 @@ internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float, stemEnd: Float
     // Bottom to top, which is also the order keyboard and screen-reader navigation visit them.
     for (n in plan.notes.sortedBy { it.staffStep }) note(plan, n, head, x)
     if (plan.hasStem) stemAndFlag(plan, x, head, stemEnd)
+    arpeggio(plan, x)
     articulations(plan, x, from)
 }
 

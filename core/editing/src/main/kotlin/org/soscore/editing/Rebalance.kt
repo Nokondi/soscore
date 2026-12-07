@@ -313,9 +313,12 @@ internal class Pour(private val ids: IdSource) {
                 id = if (i == 0) event.id else ids.next(),
                 notes = if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
                 duration = d,
-                // Its slur starts on the first; an accent marks the first, a staccato or fermata the last.
+                // Its slur starts on the first; an accent marks the first, a staccato or fermata the last; it's
+                // rolled where it's struck, on the first, and glides on from the last.
                 slurTo = event.slurTo.takeIf { i == 0 },
                 articulations = marksOf(event, first = i == 0, last = last),
+                arpeggio = event.arpeggio.takeIf { i == 0 },
+                glide = event.glide.takeIf { last },
             )
         }
     }
@@ -331,11 +334,13 @@ internal class Pour(private val ids: IdSource) {
         val head = event.copy(
             notes = event.notes.map { it.copy(tiedToNext = true) },
             articulations = marksOf(event, first = true, last = false),
+            glide = null,
         )
         val tail = event.copy(
             id = ids.next(),
             slurTo = null,
             articulations = marksOf(event, first = false, last = true),
+            arpeggio = null,
         )
         return Fixed(head, at) to Fixed(tail, piece.ticks - at)
     }

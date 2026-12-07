@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
@@ -14,6 +15,7 @@ import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Event
+import org.soscore.model.Glide
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -241,6 +243,61 @@ class MusicXmlWriterTest {
         )
         assertTrue("<articulations>" !in notes[1] && "<fermata" !in notes[1], "only on the chord's first note")
         assertTrue("<notations><fermata type=\"upright\" /></notations>" in notes[2], notes[2])
+    }
+
+    @Test
+    fun `an arpeggio is written on every note of its chord, with its direction, and read back`() {
+        fun chord(arpeggio: Arpeggio) = NoteEvent(
+            id(),
+            listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4)), Note(Pitch(Step.G, 4))),
+            Duration.QUARTER,
+            arpeggio = arpeggio,
+        )
+        val events = listOf(chord(Arpeggio.PLAIN), chord(Arpeggio.UP), chord(Arpeggio.DOWN), note(Step.C, 5))
+        val m = Measure.singleStaff(id(), events, Clef.TREBLE, KeySignature.C_MAJOR, TimeSignature(4, 4))
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Piano", listOf(m))))
+        val notes = score.toMusicXml().squeezed().split("<note>").drop(1)
+        assertTrue(notes.take(3).all { "<arpeggiate />" in it }, "on every note of the plain one")
+        assertTrue(notes.slice(3..5).all { "<arpeggiate direction=\"up\" />" in it })
+        assertTrue(notes.slice(6..8).all { "<arpeggiate direction=\"down\" />" in it })
+        assertTrue("<arpeggiate" !in notes[9], "not on a note without one")
+        val read = readMusicXml(score.toMusicXml())
+        assertEquals(emptyList(), read.warnings)
+        val arpeggios = read.score.parts[0].measures[0].staves[0].events.map { (it as NoteEvent).arpeggio }
+        assertEquals(listOf(Arpeggio.PLAIN, Arpeggio.UP, Arpeggio.DOWN, null), arpeggios)
+    }
+
+    @Test
+    fun `glides are written from note to note, a chord's numbered from its lowest note up, and read back`() {
+        val chord = NoteEvent(
+            id(),
+            listOf(Note(Pitch(Step.E, 4)), Note(Pitch(Step.C, 4))),
+            Duration.HALF,
+            glide = Glide.GLISSANDO,
+        )
+        val to = NoteEvent(id(), listOf(Note(Pitch(Step.G, 4)), Note(Pitch(Step.C, 5))), Duration.QUARTER)
+        val slide = note(Step.D, 5).copy(glide = Glide.SLIDE)
+        val m = Measure.singleStaff(
+            id(),
+            listOf(chord, to, slide),
+            Clef.TREBLE,
+            KeySignature.C_MAJOR,
+            TimeSignature(4, 4),
+        )
+        val m2 = Measure.singleStaff(id(), listOf(note(Step.A, 4, Duration.WHOLE)))
+        val score = Score(ScoreMetadata(), listOf(Part(id(), "Violin", listOf(m, m2))))
+        val notes = score.toMusicXml().squeezed().split("<note>").drop(1)
+        // E 4 is the chord's higher note, so its glide is the second, to C 5.
+        assertTrue("""<glissando type="start" number="2" line-type="wavy" />""" in notes[0], notes[0])
+        assertTrue("""<glissando type="start" number="1" line-type="wavy" />""" in notes[1], notes[1])
+        assertTrue("""<glissando type="stop" number="1"""" in notes[2], notes[2])
+        assertTrue("""<glissando type="stop" number="2"""" in notes[3], notes[3])
+        assertTrue("""<slide type="start" number="1" line-type="solid" />""" in notes[4], notes[4])
+        assertTrue("""<slide type="stop" number="1"""" in notes[5], "across the barline")
+        val read = readMusicXml(score.toMusicXml())
+        assertEquals(emptyList(), read.warnings)
+        val glides = read.score.parts[0].measures.flatMap { it.staves[0].events }.map { (it as NoteEvent).glide }
+        assertEquals(listOf(Glide.GLISSANDO, null, Glide.SLIDE, null), glides)
     }
 
     @Test

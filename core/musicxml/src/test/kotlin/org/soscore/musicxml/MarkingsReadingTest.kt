@@ -1,0 +1,88 @@
+package org.soscore.musicxml
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import org.soscore.model.Arpeggio
+import org.soscore.model.ElementId
+import org.soscore.model.Event
+import org.soscore.model.Glide
+import org.soscore.model.NoteEvent
+import org.soscore.model.Score
+
+/** Reading arpeggios, glissandos and slides from MusicXML. */
+class MarkingsReadingTest {
+    private fun read(xml: String): ImportResult {
+        var n = 0
+        return MusicXmlReader(newId = { ElementId("e${n++}") }).read(xml.byteInputStream())
+    }
+
+    /** A one-part score-partwise document with [measures] (each the inside of a `<measure>`). */
+    private fun doc(vararg measures: String): String = """
+        <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+        <score-partwise version="4.0">
+          <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+          <part id="P1">
+            ${measures.mapIndexed { i, m -> """<measure number="${i + 1}">$m</measure>""" }.joinToString("\n")}
+          </part>
+        </score-partwise>
+    """.trim()
+
+    private fun note(step: String, octave: Int, type: String, duration: Int, extra: String = "") =
+        "<note><pitch><step>$step</step><octave>$octave</octave></pitch><duration>$duration</duration>" +
+            "<voice>1</voice><type>$type</type>$extra</note>"
+
+    private fun Score.staff(measure: Int): List<Event> = parts[0].measures[measure].staves[0].events
+
+    @Test
+    fun `an arpeggio is read onto its chord from any of its notes, with its direction`() {
+        fun arpeggiate(direction: String? = null) =
+            "<notations><arpeggiate${direction?.let { """ direction="$it"""" }.orEmpty()}/></notations>"
+        val plain = note("C", 4, "quarter", 1) + note("E", 4, "quarter", 1, "<chord/>" + arpeggiate())
+        val up = note("C", 4, "quarter", 1, arpeggiate("up")) + note("G", 4, "quarter", 1, "<chord/>")
+        val down =
+            note("D", 4, "half", 2, arpeggiate("down")) + note("F", 4, "half", 2, "<chord/>" + arpeggiate("down"))
+        val result = read(doc(ATTRIBUTES + plain + up + down))
+        assertEquals(emptyList(), result.warnings)
+        val arpeggios = result.score.staff(0).map { (it as NoteEvent).arpeggio }
+        assertEquals(listOf(Arpeggio.PLAIN, Arpeggio.UP, Arpeggio.DOWN), arpeggios)
+    }
+
+    private fun glide(name: String, type: String, number: Int = 1, line: String? = null): String {
+        val style = line?.let { """ line-type="$it"""" }.orEmpty()
+        return """<notations><$name type="$type" number="$number"$style/></notations>"""
+    }
+
+    @Test
+    fun `glissandos and slides are read onto the note they start from, going on to the next, across barlines`() {
+        val m1 = ATTRIBUTES + note("C", 4, "half", 2, glide("glissando", "start")) +
+            note("G", 4, "half", 2, glide("glissando", "stop") + glide("slide", "start"))
+        val m2 = note("E", 4, "whole", 4, glide("slide", "stop"))
+        val result = read(doc(m1, m2))
+        assertEquals(emptyList(), result.warnings)
+        val (c, g) = result.score.staff(0).map { it as NoteEvent }
+        assertEquals(Glide.GLISSANDO, c.glide)
+        assertEquals(Glide.SLIDE, g.glide)
+        assertEquals(null, (result.score.staff(1).single() as NoteEvent).glide)
+    }
+
+    @Test
+    fun `a glide that doesn't go on to the next note is left out, and another kind of line drawn as the usual one`() {
+        val m = ATTRIBUTES + note("C", 4, "quarter", 1, glide("glissando", "start")) + note("D", 4, "quarter", 1) +
+            note("E", 4, "quarter", 1, glide("glissando", "stop")) +
+            note("F", 4, "quarter", 1, glide("slide", "start", line = "dashed"))
+        val m2 = note("G", 4, "whole", 4, glide("slide", "stop", line = "dashed"))
+        val result = read(doc(m, m2))
+        assertEquals(listOf(null, null, null, Glide.SLIDE), result.score.staff(0).map { (it as NoteEvent).glide })
+        assertEquals(
+            listOf(
+                "Glissandos and slides with another kind of line, such as dashed, were drawn with their usual line",
+                "Glissandos and slides that don't go on to the next note were left out",
+            ),
+            result.warnings.map { it.what },
+        )
+    }
+
+    private companion object {
+        const val ATTRIBUTES = "<attributes><divisions>1</divisions></attributes>"
+    }
+}

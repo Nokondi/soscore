@@ -44,6 +44,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Shift+X", "Control Shift X", "Add text"),
             Shortcut("Ctrl+Shift+M", "Control Shift M", "Add a tempo mark"),
             Shortcut("Ctrl+Shift+A", "Control Shift A", "Add or remove an articulation or fermata, from a list"),
+            Shortcut("Ctrl+Shift+G", "Control Shift G", "Add or remove an arpeggio, glissando or slide, from a list"),
             Shortcut("Insert", "Insert", "Insert measures before the selection, or the cursor's measure"),
             Shortcut("Ctrl+B", "Control B", "Add a measure at the end"),
             Shortcut(

@@ -1,10 +1,14 @@
 package org.soscore.playback
 
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
 import org.soscore.model.ElementId
 import org.soscore.model.Event
+import org.soscore.model.Glide
+import org.soscore.model.GlideSpan
+import org.soscore.model.Glides
 import org.soscore.model.MeasureTimes
 import org.soscore.model.NoteEvent
 import org.soscore.model.Part
@@ -22,6 +26,9 @@ import org.soscore.model.Slurs
  *   part's measure starts together, as they're drawn.
  * - **Notes:** each note of each event, in time on its staff; a full-measure rest is silent for the whole measure.
  *   A note tied to the next note of the same pitch sounds as one note with it; a tie to nothing is let go.
+ * - **Arpeggios:** a rolled chord's notes start one after another, [ARPEGGIO_STEP] apart, and end together.
+ * - **Glissandos and slides:** a note sounds its first half, then the notes between it and the next are played in
+ *   turn: the key's scale for a glissando, every semitone for a slide.
  * - **Articulations:** under a slur or tenuto, a note sounds its whole length; staccato, half; staccatissimo, a
  *   quarter ([Touch]). An accent plays it [ACCENT] louder, and marcato [MARCATO] louder.
  * - **Dynamics:** how hard a part's notes are played, from its latest dynamic mark ([Dynamics]); mf before any.
@@ -49,6 +56,14 @@ object Timelines {
             played,
         )
     }
+
+    /** Semitones in a fifth and an octave, and the major scale's notes, in semitones above its keynote. */
+    internal const val FIFTH = 7
+    internal const val OCTAVE = 12
+    internal val MAJOR_SCALE = setOf(0, 2, 4, 5, 7, 9, 11)
+
+    /** How far apart an arpeggio's notes start: a sixty-fourth note. */
+    const val ARPEGGIO_STEP = Timeline.TICKS_PER_QUARTER / 16
 
     /** How much louder an accent plays a note, and marcato, in MIDI velocity. */
     const val ACCENT = 20
@@ -91,12 +106,16 @@ object Timelines {
         fermatas: MutableList<IntRange>,
     ): List<TimedNote> {
         val out = mutableListOf<TimedNote>()
+        // The key in force in each measure, for the notes a glissando passes.
+        var fifths = 0
+        val keys = part.measures.map { m -> m.key?.fifths?.also { fifths = it } ?: fifths }
         for (staff in 0 until part.staves) {
-            val line = StaffNotes(p, staff, dynamics, out, slurred(part, staff))
+            val glides = Glides.of(part, staff).associateBy { it.from.id }
+            val line = StaffNotes(p, staff, dynamics, out, slurred(part, staff), glides)
             for (measure in played) {
                 var at = measure.start
                 for (event in part.measures.getOrNull(measure.index)?.staves?.getOrNull(staff)?.events.orEmpty()) {
-                    val length = line.play(event, at)
+                    val length = line.play(event, at, keys.getOrElse(measure.index) { 0 })
                     // A full-measure rest takes no time of its own: it fills the measure.
                     val held = if (length == 0) measure.length else length
                     if (Articulation.FERMATA in event.articulations && held > 0) fermatas += at until at + held
@@ -129,15 +148,17 @@ private class StaffNotes(
     private val dynamics: Dynamics,
     private val out: MutableList<TimedNote>,
     private val slurred: Set<ElementId>,
+    /** The glides, by the note or chord each starts from. */
+    private val glides: Map<ElementId, GlideSpan> = emptyMap(),
 ) {
     /** Notes tied on into what comes next: by pitch, their place in [out]. */
     private val tied = mutableMapOf<Int, Int>()
 
     /**
-     * Plays [event] at [at]; returns how long it lasts, in ticks: none for a full-measure rest, which fills its
-     * measure.
+     * Plays [event] at [at], in the key of [fifths] sharps (flats, if negative); returns how long it lasts, in ticks:
+     * none for a full-measure rest, which fills its measure.
      */
-    fun play(event: Event, at: Int): Int {
+    fun play(event: Event, at: Int, fifths: Int = 0): Int {
         if (event is RestEvent && event.fullMeasure) {
             tied.clear()
             return 0
@@ -148,6 +169,7 @@ private class StaffNotes(
         val velocity = (dynamics.at(at) + loudnessOf(event)).coerceAtMost(MAX_VELOCITY)
         // A tie to a pitch that doesn't come next is let go.
         tied.keys.retainAll(sounding.map { it.pitch.midi }.toSet())
+        val rolled = (event as? NoteEvent)?.let { rolled(it) }.orEmpty()
         for (note in sounding) {
             val pitch = note.pitch.midi
             val held = tied[pitch]?.takeIf { out[it].start + out[it].length == at }
@@ -155,12 +177,57 @@ private class StaffNotes(
                 out[held] = out[held].copy(length = out[held].length + length, touch = touch)
                 held
             } else {
-                out += TimedNote(part, staff, pitch, at, length, velocity, touch)
+                val late = rolled[pitch] ?: 0
+                out += TimedNote(part, staff, pitch, at + late, length - late, velocity, touch)
                 out.lastIndex
             }
             if (note.tiedToNext) tied[pitch] = index else tied.remove(pitch)
         }
+        glides[event.id]?.let { glide(it, at, length, velocity, fifths) }
         return length
+    }
+
+    /**
+     * Plays [span], from a note or chord at [at], [length] long: each of its notes, unless tied on, sounds its first
+     * half, then the notes between it and the next are played in turn over its second half: the scale of the key of
+     * [fifths] for a glissando, every semitone for a slide.
+     */
+    private fun glide(span: GlideSpan, at: Int, length: Int, velocity: Int, fifths: Int) {
+        val half = at + length / 2
+        val gliding = span.pairs.filterNot { (a, _) -> span.from.notes[a].tiedToNext }
+        for ((a, b) in gliding) {
+            val pitch = span.from.notes[a].pitch.midi
+            val passed = between(pitch, span.to.notes[b].pitch.midi, span.kind, fifths)
+            val sounding = out.indexOfLast { it.pitch == pitch && it.start >= at && it.staff == staff }
+            if (passed.isNotEmpty() && sounding >= 0) {
+                out[sounding] = out[sounding].copy(length = maxOf(1, half - out[sounding].start))
+                val step = (at + length - half) / passed.size
+                passed.forEachIndexed { i, p ->
+                    out += TimedNote(part, staff, p, half + i * step, step, velocity, Touch.HELD)
+                }
+            }
+        }
+    }
+
+    /** The pitches strictly between [from] and [to], in order: in the major scale of [fifths] for a glissando. */
+    private fun between(from: Int, to: Int, kind: Glide, fifths: Int): List<Int> {
+        val all = if (to > from) (from + 1 until to).toList() else (to + 1 until from).reversed().toList()
+        if (kind == Glide.SLIDE) return all
+        val tonic = (fifths * Timelines.FIFTH).mod(Timelines.OCTAVE)
+        return all.filter { (it - tonic).mod(Timelines.OCTAVE) in Timelines.MAJOR_SCALE }
+    }
+
+    /**
+     * How late each note of [chord] starts, by pitch, if it's an arpeggio: one after another from the lowest (or,
+     * rolled down, the highest), [Timelines.ARPEGGIO_STEP] apart, or closer for a chord too short for that, so they
+     * all start before it ends, and end together.
+     */
+    private fun rolled(chord: NoteEvent): Map<Int, Int> {
+        val arpeggio = chord.arpeggio ?: return emptyMap()
+        val pitches = chord.notes.map { it.pitch.midi }.distinct().sorted()
+        val order = if (arpeggio == Arpeggio.DOWN) pitches.reversed() else pitches
+        val step = minOf(Timelines.ARPEGGIO_STEP, chord.duration.ticks / order.size)
+        return order.withIndex().associate { (i, pitch) -> pitch to i * step }
     }
 
     /** How much of its length [event] sounds: as its articulations say, or whole under a slur. */

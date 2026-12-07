@@ -284,7 +284,7 @@ class EditorViewModel : ViewModel() {
             }
             // The articulations and arpeggios panels, to put one on or take one off: those on it are also taken off
             // as actions.
-            val panels = listOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS).map { kind ->
+            val panels = listOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS, SignKind.GRACES).map { kind ->
                 ScoreAction("${kind.label}…") {
                     update { it.copy(selection = selection) }
                     signs.open(kind)

@@ -6,8 +6,12 @@ import org.soscore.model.Arpeggio
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.Glide
+import org.soscore.model.Grace
 import org.soscore.model.NoteEvent
+import org.soscore.model.NoteValue
+import org.soscore.model.Pitch
 import org.soscore.model.Score
+import org.soscore.model.Step
 
 /** Reading arpeggios, glissandos and slides from MusicXML. */
 class MarkingsReadingTest {
@@ -79,6 +83,28 @@ class MarkingsReadingTest {
                 "Glissandos and slides that don't go on to the next note were left out",
             ),
             result.warnings.map { it.what },
+        )
+    }
+
+    @Test
+    fun `grace notes are read onto the note they go before, a grace chord whole, and after-graces left out`() {
+        fun grace(step: String, slash: Boolean, extra: String = "") =
+            "<note><grace${if (slash) " slash=\"yes\"" else ""}/>$extra<pitch><step>$step</step><octave>5</octave>" +
+                "</pitch><voice>1</voice><type>16th</type></note>"
+        val m = ATTRIBUTES + grace("D", slash = true) + note("C", 5, "half", 2) + grace("E", slash = false) +
+            grace("G", slash = false, extra = "<chord/>") + note("C", 5, "half", 2) + grace("F", slash = true)
+        val result = read(doc(m))
+        val (first, second) = result.score.staff(0).map { it as NoteEvent }
+        assertEquals(listOf(Grace(listOf(Pitch(Step.D, 5)), NoteValue.SIXTEENTH, slashed = true)), first.graces)
+        assertEquals(
+            listOf(Grace(listOf(Pitch(Step.E, 5), Pitch(Step.G, 5)), NoteValue.SIXTEENTH, slashed = false)),
+            second.graces,
+        )
+        assertEquals(
+            listOf("Grace notes after a note, or before a rest, were left out"),
+            result.warnings.map {
+                it.what
+            },
         )
     }
 

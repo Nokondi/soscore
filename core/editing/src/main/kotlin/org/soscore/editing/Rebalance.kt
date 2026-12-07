@@ -319,6 +319,7 @@ internal class Pour(private val ids: IdSource) {
                 articulations = marksOf(event, first = i == 0, last = last),
                 arpeggio = event.arpeggio.takeIf { i == 0 },
                 glide = event.glide.takeIf { last },
+                graces = if (i == 0) event.graces else emptyList(),
             )
         }
     }
@@ -341,6 +342,7 @@ internal class Pour(private val ids: IdSource) {
             slurTo = null,
             articulations = marksOf(event, first = false, last = true),
             arpeggio = null,
+            graces = emptyList(),
         )
         return Fixed(head, at) to Fixed(tail, piece.ticks - at)
     }

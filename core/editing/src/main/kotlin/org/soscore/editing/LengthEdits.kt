@@ -69,6 +69,7 @@ object LengthEdits {
      */
     fun deletion(score: Score, selection: Set<ElementRef>): Edit {
         if (selection.firstOrNull() is ElementRef.RangeRef) return MeasureEdits.clear
+        if (selection.any { it is ElementRef.GraceRef }) return GraceEdits.remove
         if (selection.singleOrNull()?.let(MarkEdits::isMark) == true) return MarkEdits.remove
         val ref = selection.singleOrNull() as? ElementRef.NoteRef
         val chord = ref?.let { score.staffLines().note(it.eventId, it.noteIndex) }?.event?.notes?.size ?: 0

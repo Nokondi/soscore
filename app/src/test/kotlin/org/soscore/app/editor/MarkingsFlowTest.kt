@@ -31,8 +31,8 @@ import org.soscore.model.NoteEvent
 
 /**
  * Putting markings on notes, driven as a person would, through the palette's panels and keys, on a tablet-sized
- * screen: arpeggios, glissandos and slides. Each waits for the status line, which screen readers announce, to say
- * what was done.
+ * screen: arpeggios, glissandos and slides, and grace notes. Each waits for the status line, which screen readers
+ * announce, to say what was done.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -150,6 +150,28 @@ class MarkingsFlowTest {
         compose.onNode(hasContentDescription("Slide") and isToggleable()).performClick()
         status("Removed the slide")
         compose.runOnIdle { assertEquals(null, (firstEvents[0] as NoteEvent).glide) }
+    }
+
+    @Test
+    fun `the grace notes panel adds one before the note, which the arrows move and Delete removes`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        keys { pressKey(Key.D) }
+        status("Entered. D 5")
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.N) } } }
+        compose.onNodeWithContentDescription("Acciaccatura").performClick()
+        status("Added acciaccatura")
+        keys { pressKey(Key.DirectionUp) }
+        status("Moved up a step")
+        val grace = viewModel.state.value.selection.single()
+        assertEquals("acciaccatura, D 5, before C 5, beat 1, measure 1", viewModel.describe(grace))
+        keys { pressKey(Key.Delete) }
+        status("Removed the acciaccatura")
+        compose.runOnIdle { assertEquals(emptyList(), (firstEvents[0] as NoteEvent).graces) }
     }
 
     private companion object {

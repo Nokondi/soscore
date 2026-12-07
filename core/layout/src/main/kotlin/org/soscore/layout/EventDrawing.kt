@@ -13,6 +13,8 @@ private val DOT_WIDTH = Bravura.metrics(Glyph.AugmentationDot).width
 internal fun StaffDrawer.noteEvent(plan: NoteEventPlan, x: Float, stemEnd: Float? = null) {
     val head = NotationRules.noteheadGlyph(plan.event.duration.value)
     val from = items.size
+    // Its grace notes first, as they're read before it.
+    graces(plan, x - plan.leftWidth)
     // Bottom to top, which is also the order keyboard and screen-reader navigation visit them.
     for (n in plan.notes.sortedBy { it.staffStep }) note(plan, n, head, x)
     if (plan.hasStem) stemAndFlag(plan, x, head, stemEnd)

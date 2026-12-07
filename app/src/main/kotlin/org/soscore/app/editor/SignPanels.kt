@@ -215,7 +215,8 @@ class SignPlacing internal constructor(
          */
         fun canPlace(state: EditorUiState): Boolean = state.mode == EditMode.ADD ||
             state.selection.any {
-                it is ElementRef.NoteRef || it is ElementRef.EventRef || it is ElementRef.RangeRef ||
+                it is ElementRef.NoteRef || it is ElementRef.EventRef || it is ElementRef.GraceRef ||
+                    it is ElementRef.RangeRef ||
                     MarkEdits.isMark(it)
             }
     }

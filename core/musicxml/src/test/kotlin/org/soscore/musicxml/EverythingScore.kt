@@ -12,6 +12,7 @@ import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.Glide
+import org.soscore.model.Grace
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -33,8 +34,8 @@ import org.soscore.model.Tuplet
 /**
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
- * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, an arpeggio, a glissando, and
- * all the metadata. Used by the writer tests and the sample export.
+ * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, an arpeggio, a glissando,
+ * grace notes, and all the metadata. Used by the writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -84,8 +85,13 @@ internal class EverythingScore {
             articulations = setOf(Articulation.TENUTO, Articulation.MARCATO, Articulation.FERMATA),
             arpeggio = Arpeggio.UP,
         )
-        // A slur from the dotted quarter over the eighth to the chord.
-        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id)
+        // A slur from the dotted quarter over the eighth to the chord; an acciaccatura before it, and a grace chord.
+        val graces = listOf(
+            Grace(listOf(Pitch(Step.D, 5))),
+            // In the key, so they need no accidental.
+            Grace(listOf(Pitch(Step.B, 4, Pitch.FLAT), Pitch(Step.D, 5)), NoteValue.SIXTEENTH, slashed = false),
+        )
+        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id, graces = graces)
         // It glides on to the chord.
         val staccato = note(Step.D, 5, Duration.EIGHTH)
             .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT), glide = Glide.GLISSANDO)

@@ -13,7 +13,8 @@ internal fun StaffDrawer.arpeggio(plan: NoteEventPlan, x: Float) {
     val steps = plan.notes.map { it.staffStep }
     val top = y(steps.max()) - OVERHANG
     val bottom = y(steps.min()) + OVERHANG
-    val centre = x - plan.leftWidth + Engraving.ARPEGGIO_AMPLITUDE
+    // Right of its grace notes, if it has any.
+    val centre = x - plan.leftWidth + plan.graceWidth + Engraving.ARPEGGIO_AMPLITUDE
     items += LayoutItem.WavyLineItem(
         centre,
         bottom,

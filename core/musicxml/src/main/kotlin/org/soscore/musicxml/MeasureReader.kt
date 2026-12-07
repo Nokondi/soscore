@@ -5,6 +5,7 @@ import org.soscore.model.Clef
 import org.soscore.model.Direction
 import org.soscore.model.Duration
 import org.soscore.model.Event
+import org.soscore.model.Grace
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.NoteValue
@@ -31,6 +32,9 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
     /** Each staff's events in the first voice found on that staff. */
     val placed = List(Part.MAX_STAVES) { mutableListOf<Placed>() }
     val firstVoice = arrayOfNulls<String>(Part.MAX_STAVES)
+
+    /** Grace notes read on each staff, waiting for the note they go before. */
+    val pendingGraces = List(Part.MAX_STAVES) { mutableListOf<Grace>() }
 
     /** Where the last note started, and whether it was left out, for the chord notes that follow it. */
     var lastStart = 0
@@ -77,6 +81,8 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
                 else -> part.warn("Other markings were left out")
             }
         }
+        // Grace notes after the last note (after-graces) have nothing to go before.
+        if (pendingGraces.any { it.isNotEmpty() }) part.warn(NoteReading.GRACES_LEFT_OUT)
         return build()
     }
 

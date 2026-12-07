@@ -6,6 +6,7 @@ import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edit
 import org.soscore.editing.EndingEdits
 import org.soscore.editing.GlideEdits
+import org.soscore.editing.GraceEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
@@ -14,6 +15,7 @@ import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
 import org.soscore.layout.EndingNames
 import org.soscore.layout.GlideNames
+import org.soscore.layout.GraceNames
 import org.soscore.layout.HairpinNames
 import org.soscore.layout.KeyNames
 import org.soscore.layout.endingLabel
@@ -37,6 +39,7 @@ import org.soscore.model.TimeSignature
 enum class SignKind(val label: String, val glyph: String, val key: Key, val text: Boolean = false) {
     ARTICULATIONS("Articulations", "\uE4A0", Key.A),
     ARPEGGIOS("Arpeggios and glissandos", "", Key.G),
+    GRACES("Grace notes", "\uE560", Key.N),
     CLEF("Clef", "", Key.C),
     KEY("Key signature", "", Key.K),
     TIME("Time signature", "", Key.T),
@@ -80,6 +83,11 @@ object Signs {
         } + Glide.entries.map { glide ->
             val name = GlideNames.of(glide).replaceFirstChar { it.uppercase() }
             SignChoice(name, glide = glide) { _ -> GlideEdits.add(glide) }
+        }
+
+        SignKind.GRACES -> listOf(true, false).map { slashed ->
+            val name = GraceNames.name(slashed).replaceFirstChar { it.uppercase() }
+            SignChoice(name) { at -> GraceEdits.add(slashed, at) }
         }
 
         SignKind.CLEF -> Clef.entries.map { clef ->

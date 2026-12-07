@@ -15,6 +15,7 @@ import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Event
 import org.soscore.model.Glide
+import org.soscore.model.Grace
 import org.soscore.model.LongScore
 import org.soscore.model.Measure
 import org.soscore.model.Note
@@ -217,6 +218,19 @@ class TimelineTest {
             played,
         )
         assertEquals(q, t.notes.first { it.pitch == 60 }.length, "C sounds its first half")
+    }
+
+    @Test
+    fun `an acciaccatura is played on the beat, briefly, and an appoggiatura takes half its note`() {
+        val crushed = note(Step.C, d = Duration.HALF).copy(graces = listOf(Grace(listOf(Pitch(Step.D, 4)))))
+        val leaning = note(Step.E, d = Duration.HALF)
+            .copy(graces = listOf(Grace(listOf(Pitch(Step.F, 4)), slashed = false)))
+        val t = Timelines.of(score(measure(crushed, leaning)))
+        val a = Timelines.ACCIACCATURA
+        assertEquals(
+            listOf(Triple(62, 0, a), Triple(60, a, 2 * q - a), Triple(65, 2 * q, q), Triple(64, 3 * q, q)),
+            t.notes.sortedBy { it.start }.map { Triple(it.pitch, it.start, it.length) },
+        )
     }
 
     @Test

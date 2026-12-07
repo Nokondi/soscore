@@ -42,6 +42,9 @@ sealed interface ElementRef {
     /** One note within a chord (or the only note of a single note). */
     data class NoteRef(val eventId: ElementId, val noteIndex: Int) : ElementRef
 
+    /** Note [noteIndex] of grace note (or grace chord) [grace], counted from the first, before the note [eventId]. */
+    data class GraceRef(val eventId: ElementId, val grace: Int, val noteIndex: Int = 0) : ElementRef
+
     /**
      * A clef, key signature or time signature set on a measure, as drawn on one of its part's staves ([staff],
      * counted from 0 at the top). A grand staff draws the key on both staves, and each is visited in turn.

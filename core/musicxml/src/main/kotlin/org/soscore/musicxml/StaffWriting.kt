@@ -7,6 +7,7 @@ import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.Event
+import org.soscore.model.Grace
 import org.soscore.model.Measure
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
@@ -84,6 +85,7 @@ internal object StaffWriting {
         val tiedIn = p.tiedIn[s].toSet()
         val slurs = p.slurMarks[event.id].orEmpty()
         val stem = stemUp?.takeIf { Stems.hasStem(event) }?.let { if (it) "up" else "down" }
+        for (grace in event.graces) grace(p, grace, s, accidentals)
         event.notes.forEachIndexed { i, note ->
             note(
                 p,
@@ -141,6 +143,25 @@ internal object StaffWriting {
             val articulations = if (chord) emptySet() else event.articulations
             val glides = p.glideMarks[event.id to event.notes.indexOf(note)].orEmpty()
             notations(tieStop, note.tiedToNext, slurs, tuplet, NoteMarks(articulations, event.arpeggio, glides))
+        }
+
+    /** [grace] as `<note>`s with `<grace>`, before the note it goes before: a grace chord's further notes `<chord>`. */
+    private fun Xml.grace(p: PartWriter, grace: Grace, s: Int, accidentals: AccidentalState) =
+        grace.pitches.forEachIndexed { i, pitch ->
+            tag("note") {
+                tag("grace", "slash" to if (grace.slashed) "yes" else null)
+                if (i > 0) tag("chord")
+                tag("pitch") {
+                    text("step", pitch.step.name)
+                    if (pitch.alter != 0) text("alter", pitch.alter)
+                    text("octave", pitch.octave)
+                }
+                text("voice", voice(s))
+                text("type", TYPES.getValue(grace.value))
+                accidentals.accidentalFor(pitch)?.let { text("accidental", ACCIDENTALS.getValue(it)) }
+                text("stem", "up")
+                if (p.part.staves > 1) text("staff", s + 1)
+            }
         }
 
     private fun Xml.durationType(d: Duration) {

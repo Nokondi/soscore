@@ -93,6 +93,9 @@ internal class NoteEventPlan(
     override val rightWidth: Float,
     /** Whether the note is beamed to its neighbours, so its stem reaches the beam and it has no flag. */
     val beamed: Boolean = false,
+    /** Its grace notes, in order, and the room they take, leftmost of all. */
+    val graces: List<GracePlan> = emptyList(),
+    val graceWidth: Float = 0f,
 ) : EventPlan {
     val hasStem: Boolean get() = event.duration.value != NoteValue.WHOLE
 
@@ -297,6 +300,15 @@ internal object MeasurePlanner {
         /** The stem direction of the note's beamed group, or null if it isn't beamed. */
         beamStemUp: Boolean?,
     ): NoteEventPlan {
+        // Grace notes come first, so their accidentals carry on to the note, as any accidental does.
+        val graces = event.graces.map { g ->
+            GracePlan(
+                g,
+                g.pitches.map { clef.staffStep(it) },
+                g.pitches.map { accidentals.accidentalFor(it) },
+            )
+        }
+        val graceWidth = GraceRoom.width(graces)
         val notes = event.notes.mapIndexed { i, n ->
             NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch, tiedOver = n.pitch in tiedIn))
         }
@@ -315,13 +327,13 @@ internal object MeasurePlanner {
             0f
         }
         val left = accidentalsWidth + (if (displacedLeft) Engraving.headWidth else 0f) +
-            if (event.arpeggio != null) Engraving.ARPEGGIO_WIDTH else 0f
+            (if (event.arpeggio != null) Engraving.ARPEGGIO_WIDTH else 0f) + graceWidth
         val right = Engraving.headWidth * (if (displacedRight) 2 else 1) +
             Engraving.dotsWidth(event.duration.dots) +
             (if (flag != null && stemUp) Bravura.metrics(flag).width else 0f) +
             (if (event.glide != null) Engraving.GLIDE_ROOM else 0f) +
             Engraving.EVENT_RIGHT_CLEARANCE
-        return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null)
+        return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null, graces, graceWidth)
     }
 
     /**

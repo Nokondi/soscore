@@ -202,6 +202,7 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
                 Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }
                 SignButton(SignKind.ARTICULATIONS, state, actions)
                 SignButton(SignKind.ARPEGGIOS, state, actions)
+                SignButton(SignKind.GRACES, state, actions)
             }
             Divider(across)
             Group(across) { for (kind in SignKind.entries - NOTE_MARKS) SignButton(kind, state, actions) }
@@ -387,7 +388,7 @@ private const val SLUR_LEFT_HEAD = 0.9f
 private const val SLUR_RIGHT_HEAD = 0.65f
 
 /** The sign panels whose signs go on notes, beside Tie and Slur rather than with the other signs. */
-private val NOTE_MARKS = setOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS)
+private val NOTE_MARKS = setOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS, SignKind.GRACES)
 
 private val SIZE: Dp = 52.dp
 

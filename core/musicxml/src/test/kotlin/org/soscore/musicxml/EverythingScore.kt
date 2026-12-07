@@ -35,7 +35,7 @@ import org.soscore.model.Tuplet
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
  * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, an arpeggio, a glissando,
- * grace notes, and all the metadata. Used by the writer tests and the sample export.
+ * grace notes, pedal marks, and all the metadata. Used by the writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -107,11 +107,14 @@ internal class EverythingScore {
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
+                Direction(id(), 0, DirectionContent.Pedal(1920), staff = 1),
                 // In time order: sfz, a diminuendo above the lower staff, and a crescendo on into the next measure.
                 Direction(id(), 960, DirectionContent.Dynamic(DynamicMark.SFZ)),
                 Direction(id(), 960, DirectionContent.Hairpin(false, 960), staff = 1, placement = Placement.ABOVE),
                 Direction(id(), 1920, DirectionContent.Text("cresc."), placement = Placement.BELOW),
                 Direction(id(), 1920, DirectionContent.Hairpin(true, 2880)),
+                // Pedals on the lower staff, changed halfway: Ped. and a line, then a line alone.
+                Direction(id(), 1920, DirectionContent.Pedal(1920, line = true, sign = false), staff = 1),
             ),
         )
     }

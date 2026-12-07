@@ -138,9 +138,15 @@ internal fun SignField(label: String, value: String, kind: SignKind, actions: In
 @Composable
 internal fun DirectionProperties(content: DirectionContent, actions: InspectorActions) = when (content) {
     is DirectionContent.Dynamic -> SignField("Dynamic", Descriptions.dynamic(content.mark), SignKind.DYNAMICS, actions)
+
     is DirectionContent.Text -> TextProperties(content, actions)
+
     is DirectionContent.Tempo -> TempoProperties(content, actions)
+
     is DirectionContent.Hairpin -> HairpinProperties(content, actions)
+
+    // Said in full above; lengthened and shortened from its menu, actions and keys.
+    is DirectionContent.Pedal -> Unit
 }
 
 @Composable

@@ -234,6 +234,24 @@ class TimelineTest {
     }
 
     @Test
+    fun `notes played while the pedal is down sound on until it comes up, or until played again`() {
+        val pedal = Direction(id(), 0, DirectionContent.Pedal(3 * q))
+        val m = measure(note(Step.C), note(Step.E), note(Step.C), note(Step.G)).copy(directions = listOf(pedal))
+        val t = Timelines.of(score(m))
+        assertEquals(
+            listOf(Triple(60, 0, 2 * q), Triple(64, q, 2 * q), Triple(60, 2 * q, q)),
+            t.notes.filter { it.start < 3 * q }.sortedBy { it.start }.map { Triple(it.pitch, it.start, it.length) },
+        )
+        assertEquals(
+            Triple(3 * q, q, Touch.NORMAL),
+            t.notes.single {
+                it.pitch == 67
+            }.let { Triple(it.start, it.length, it.touch) },
+            "after it comes up, as usual",
+        )
+    }
+
+    @Test
     fun `a chord's notes start together`() {
         val t = Timelines.of(score(measure(chord(Step.C, Step.E, Step.G, d = Duration.WHOLE))))
         assertEquals(listOf(60, 64, 67), t.notes.map { it.pitch })

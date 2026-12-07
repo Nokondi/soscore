@@ -25,10 +25,14 @@ internal object StaffWriting {
         val stops = p.hairpinStops[index to s].orEmpty().map { (offset, number) ->
             offset to { x: Xml, from: Int -> x.hairpinStop(p, s, number, offset - from) }
         }
+        val pedals = p.pedalStops[index to s].orEmpty().map { (offset, pedal) ->
+            offset to { x: Xml, from: Int -> x.pedal(p, s, pedal, "stop", offset - from) }
+        }
         val own = m.directions.filter { it.staff == s }.map { d ->
             d.offset to { x: Xml, from: Int -> x.direction(p, d, d.offset - from) }
         }
-        val directions = (stops + own).sortedBy { it.first }.toMutableList()
+        // Where one pedal comes up as the next goes down, the one coming up first.
+        val directions = (stops + pedals + own).sortedBy { it.first }.toMutableList()
         val accidentals = AccidentalState(p.key)
         // Each beamed note's beams, by event, worked out as the layout does.
         val beamGroups = Beaming.groups(events, p.time, m.pickup)
@@ -170,12 +174,7 @@ internal object StaffWriting {
     }
 
     private fun Xml.direction(p: PartWriter, d: Direction, offset: Int) {
-        val placement = when (d.placement) {
-            Placement.ABOVE -> "above"
-            Placement.BELOW -> "below"
-            null -> null
-        }
-        tag("direction", "placement" to placement) {
+        tag("direction", "placement" to placementOf(d.placement)) {
             when (val c = d.content) {
                 is DirectionContent.Dynamic -> tag("direction-type") {
                     tag("dynamics") { tag(c.mark.name.lowercase()) }
@@ -189,6 +188,8 @@ internal object StaffWriting {
                     val type = if (c.crescendo) "crescendo" else "diminuendo"
                     tag("wedge", "type" to type, "number" to "${p.hairpinNumbers[d.id] ?: 1}")
                 }
+
+                is DirectionContent.Pedal -> pedalType(c, "start")
             }
             if (offset != 0) text("offset", p.units(offset))
             if (p.part.staves > 1) text("staff", d.staff + 1)

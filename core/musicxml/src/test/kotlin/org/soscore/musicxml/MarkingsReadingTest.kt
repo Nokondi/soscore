@@ -3,6 +3,7 @@ package org.soscore.musicxml
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.soscore.model.Arpeggio
+import org.soscore.model.DirectionContent
 import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.Glide
@@ -106,6 +107,26 @@ class MarkingsReadingTest {
                 it.what
             },
         )
+    }
+
+    @Test
+    fun `pedals are read from going down to coming up, a change ending one and starting the next`() {
+        fun pedal(type: String, extra: String = "") =
+            """<direction><direction-type><pedal type="$type"$extra/></direction-type></direction>"""
+        val m = ATTRIBUTES + pedal("start", """ line="yes" sign="no"""") + note("C", 3, "half", 2) +
+            pedal("change") + note("D", 3, "half", 2) + pedal("stop")
+        val result = read(doc(m))
+        assertEquals(emptyList(), result.warnings)
+        val q = org.soscore.model.Duration.QUARTER.ticks
+        assertEquals(
+            listOf(
+                0 to DirectionContent.Pedal(2 * q, line = true, sign = false),
+                2 * q to DirectionContent.Pedal(2 * q),
+            ),
+            result.score.parts[0].measures[0].directions.map { it.offset to it.content },
+        )
+        val unended = read(doc(ATTRIBUTES + pedal("start") + note("C", 3, "whole", 4)))
+        assertEquals(listOf("Pedal marks without an end were left out"), unended.warnings.map { it.what })
     }
 
     private companion object {

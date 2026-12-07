@@ -242,10 +242,34 @@ sealed interface DirectionContent {
      * score as written, repeats not taken ([MeasureTimes]). Kept by its length, it ends at the same moment when the
      * measures are rebarred.
      */
-    data class Hairpin(val crescendo: Boolean, val length: Int) : DirectionContent {
+    data class Hairpin(val crescendo: Boolean, override val length: Int) : Lasting {
         init {
             require(length > 0) { "a hairpin needs a length, was $length" }
         }
+
+        override fun lasting(length: Int): Hairpin = copy(length = length)
+    }
+
+    /**
+     * The piano's sustain pedal, held down from its direction's moment for [length] ticks of the score as written,
+     * drawn with "Ped." where it goes down ([sign]) and a bracket [line] under the music, or either alone (with "*"
+     * where it comes up, if there's no line).
+     */
+    data class Pedal(override val length: Int, val line: Boolean = true, val sign: Boolean = true) : Lasting {
+        init {
+            require(length > 0) { "a pedal needs a length, was $length" }
+            require(line || sign) { "a pedal is drawn with a line, Ped., or both" }
+        }
+
+        override fun lasting(length: Int): Pedal = copy(length = length)
+    }
+
+    /** A direction that lasts [length] ticks from its moment: a hairpin or a pedal mark. */
+    sealed interface Lasting : DirectionContent {
+        val length: Int
+
+        /** This, [length] ticks long. */
+        fun lasting(length: Int): Lasting
     }
 }
 

@@ -90,6 +90,7 @@ object MarkEdits {
         is DirectionContent.Text -> "Add text"
         is DirectionContent.Tempo -> "Add tempo mark"
         is DirectionContent.Hairpin -> "Add ${HairpinNames.of(content.crescendo)}"
+        is DirectionContent.Pedal -> "Add pedal"
     }
 }
 

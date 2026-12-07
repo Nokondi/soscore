@@ -31,8 +31,8 @@ import org.soscore.model.NoteEvent
 
 /**
  * Putting markings on notes, driven as a person would, through the palette's panels and keys, on a tablet-sized
- * screen: arpeggios, glissandos and slides, and grace notes. Each waits for the status line, which screen readers
- * announce, to say what was done.
+ * screen: arpeggios, glissandos and slides, grace notes, and pedal marks. Each waits for the status line, which
+ * screen readers announce, to say what was done.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -172,6 +172,25 @@ class MarkingsFlowTest {
         keys { pressKey(Key.Delete) }
         status("Removed the acciaccatura")
         compose.runOnIdle { assertEquals(emptyList(), (firstEvents[0] as NoteEvent).graces) }
+    }
+
+    @Test
+    fun `the pedal panel puts a pedal under the note, which Alt Shift right lengthens`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        status("Entered. C 5")
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.P) } } }
+        compose.onNodeWithContentDescription("pedal, with Ped. and a line").performClick()
+        status("Added. pedal, beat 1, measure 1")
+        assertEquals(1, viewModel.state.value.score.parts[0].measures[0].directions.size)
+        keys { withKeyDown(Key.AltLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionRight) } } }
+        status("Lengthened")
+        val undo = viewModel.state.value.undoName
+        assertEquals("Lengthen pedal", undo)
     }
 
     private companion object {

@@ -135,6 +135,7 @@ object Edits {
             TupletEdits.available(score, selection) + SlurEdits.available(score, selection) +
             ArticulationEdits.available(score, selection) + ArpeggioEdits.available(score, selection) +
             GlideEdits.available(score, selection) + GraceEdits.available(score, selection) +
+            PedalEdits.available(score, selection) +
             HairpinEdits.available(score, selection) +
             MarkEdits.available(score, selection)
 

@@ -52,7 +52,7 @@ private fun changeOf(score: Score, ref: ElementRef): MarkChange? = when (ref) {
         is DirectionContent.Dynamic -> MarkChange(CHANGE_DYNAMIC, SignKind.DYNAMICS)
         is DirectionContent.Text -> MarkChange(CHANGE_TEXT, SignKind.TEXT, listOf(content.text))
         is DirectionContent.Tempo -> MarkChange("Change tempo…", SignKind.TEMPO)
-        is DirectionContent.Hairpin, null -> null
+        is DirectionContent.Hairpin, is DirectionContent.Pedal, null -> null
     }
 
     else -> null

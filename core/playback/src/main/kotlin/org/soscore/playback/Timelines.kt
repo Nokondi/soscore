@@ -30,6 +30,7 @@ import org.soscore.model.Slurs
  * - **Arpeggios:** a rolled chord's notes start one after another, [ARPEGGIO_STEP] apart, and end together.
  * - **Grace notes:** in their note's time, on its beat: an acciaccatura a thirty-second note, an appoggiatura half
  *   the note's length; the note sounds the rest.
+ * - **Pedal:** each note that starts while the sustain pedal is down sounds on until it comes up.
  * - **Glissandos and slides:** a note sounds its first half, then the notes between it and the next are played in
  *   turn: the key's scale for a glissando, every semitone for a slide.
  * - **Articulations:** under a slur or tenuto, a note sounds its whole length; staccato, half; staccatissimo, a
@@ -129,7 +130,29 @@ object Timelines {
                 }
             }
         }
-        return out
+        return sustained(out, pedals(part, played))
+    }
+
+    /** When [part]'s pedals are down, by when they're reached in [played]. */
+    private fun pedals(part: Part, played: List<PlayedMeasure>): List<IntRange> = played.flatMap { m ->
+        part.measures.getOrNull(m.index)?.directions.orEmpty().mapNotNull { d ->
+            (d.content as? DirectionContent.Pedal)?.let { (m.start + d.offset) until (m.start + d.offset + it.length) }
+        }
+    }
+
+    /**
+     * [notes] with each one that starts while a pedal is down sounding on until it comes up, or until the same note
+     * starts again, if that's sooner.
+     */
+    private fun sustained(notes: List<TimedNote>, pedals: List<IntRange>): List<TimedNote> {
+        if (pedals.isEmpty()) return notes
+        val starts = notes.groupBy { it.pitch }.mapValues { (_, same) -> same.map { it.start }.sorted() }
+        return notes.map { note ->
+            val pedal = pedals.firstOrNull { note.start in it } ?: return@map note
+            val again = starts.getValue(note.pitch).firstOrNull { it > note.start } ?: Int.MAX_VALUE
+            val end = maxOf(note.start + note.length, minOf(pedal.last + 1, again))
+            note.copy(length = end - note.start, touch = Touch.HELD)
+        }
     }
 
     /** The notes and chords under a slur on staff [staff] of [part]: from each slur's first up to its last. */

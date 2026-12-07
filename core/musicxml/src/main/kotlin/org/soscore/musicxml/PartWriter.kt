@@ -87,6 +87,9 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
     /** Where each hairpin stops, by (measure index, staff): its offset in the measure and its number. */
     val hairpinStops: Map<Pair<Int, Int>, List<Pair<Int, Int>>>
 
+    /** Where each pedal comes up, by (measure index, staff): its offset in the measure, and the pedal. */
+    val pedalStops: Map<Pair<Int, Int>, List<Pair<Int, DirectionContent.Pedal>>>
+
     init {
         val hairpins = part.measures.flatMapIndexed { m, measure ->
             measure.directions.mapNotNull { d ->
@@ -107,6 +110,15 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         }
         hairpinNumbers = numbers
         hairpinStops = stops
+        val pedals = mutableMapOf<Pair<Int, Int>, MutableList<Pair<Int, DirectionContent.Pedal>>>()
+        part.measures.forEachIndexed { m, measure ->
+            for (d in measure.directions) {
+                val pedal = d.content as? DirectionContent.Pedal ?: continue
+                val end = MeasureTimes.locate(starts, starts[m] + d.offset + pedal.length, asEnd = true)
+                pedals.getOrPut(end.measure to d.staff) { mutableListOf() } += end.offset to pedal
+            }
+        }
+        pedalStops = pedals
     }
 
     /** For each staff, the pitches tied into the next event, carried across barlines. */

@@ -10,6 +10,7 @@ import org.soscore.editing.GraceEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MarkEdits
+import org.soscore.editing.PedalEdits
 import org.soscore.layout.ArpeggioNames
 import org.soscore.layout.ArticulationNames
 import org.soscore.layout.Descriptions
@@ -47,6 +48,7 @@ enum class SignKind(val label: String, val glyph: String, val key: Key, val text
     DYNAMICS("Dynamics", "", Key.D),
     TEXT("Text", "abc", Key.X, text = true),
     TEMPO("Tempo", "", Key.M),
+    PEDAL("Pedal", "Ped.", Key.P, text = true),
 }
 
 /**
@@ -89,6 +91,16 @@ object Signs {
             val name = GraceNames.name(slashed).replaceFirstChar { it.uppercase() }
             SignChoice(name) { at -> GraceEdits.add(slashed, at) }
         }
+
+        SignKind.PEDAL -> listOf(
+            SignChoice("Ped. and line", "pedal, with Ped. and a line") { at ->
+                PedalEdits.add(line = true, sign = true, at)
+            },
+            SignChoice("Ped. and *", "pedal, with Ped. and a star") { at ->
+                PedalEdits.add(line = false, sign = true, at)
+            },
+            SignChoice("Line", "pedal, with a line") { at -> PedalEdits.add(line = true, sign = false, at) },
+        )
 
         SignKind.CLEF -> Clef.entries.map { clef ->
             val name = Descriptions.clef(clef).replaceFirstChar { it.uppercase() }

@@ -51,6 +51,9 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
     /** The first part's ending brackets, drawn over each line's top staff. */
     val endingBrackets: List<EndingBracket> by lazy { Endings.of(parts.firstOrNull()?.measures.orEmpty()) }
 
+    /** Each staff's pedals, with where they start and end. */
+    val pedalSpans: List<List<HairpinSpan>> by lazy { staves.indices.map { hairpinSpans(this, it, pedals = true) } }
+
     /** Each staff's hairpins, with where they start and end. */
     val hairpinSpans: List<List<HairpinSpan>> by lazy { staves.indices.map { hairpinSpans(this, it) } }
 

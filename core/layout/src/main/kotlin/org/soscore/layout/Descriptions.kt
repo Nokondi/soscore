@@ -121,6 +121,8 @@ object Descriptions {
 
         is DirectionContent.Hairpin -> HairpinNames.of(content.crescendo)
 
+        is DirectionContent.Pedal -> "pedal"
+
         is DirectionContent.Text -> "text, ${content.text}"
 
         is DirectionContent.Tempo -> {
@@ -527,8 +529,8 @@ class ScoreDescriber(score: Score) {
     private fun direction(ref: ElementRef.DirectionRef): String {
         val (located, direction) = directions[ref.directionId] ?: return ""
         val beat = Descriptions.beat(direction.offset, located.time)
-        val end = (direction.content as? DirectionContent.Hairpin)?.let { hairpin ->
-            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + hairpin.length, true)
+        val end = (direction.content as? DirectionContent.Lasting)?.let { lasting ->
+            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + lasting.length, true)
             located.part.measures.getOrNull(end.measure)?.id?.let(measures::get)?.let { at ->
                 ", to " + hairpinEnd(end, starts, number(at), at.time)
             }

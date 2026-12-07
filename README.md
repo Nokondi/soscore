@@ -6,9 +6,26 @@ See [docs/PLAN.md](docs/PLAN.md) for the implementation plan.
 
 ## Status
 
-Phase 0 (foundations and rendering trial). The app shows a built-in sample score drawn by our own
-layout engine with the Bravura music font. You can zoom, scroll, select symbols in Edit mode, and see
-which pitch a tap maps to in Add mode. Editing, file open/save, and MusicXML come in later phases.
+SOScore is still in development. What it does now:
+
+- **Files:** opens `.musicxml`, `.xml` and `.mxl`, from the system's file picker or shared from another app. Saves
+  `.musicxml`, and exports `.mxl` and MIDI. The Library lists recent files, and drafts survive the app being closed.
+  New scores start from a form: title, composer, instruments, key, time, tempo and length.
+- **Viewing:** pages engraved by SOScore's own layout engine with the Bravura font, or one continuous line. Zoom and
+  scroll by touch, buttons or keys.
+- **Entering and editing:** Add mode enters notes, rests and signs by touch, stylus or keyboard: pick from the
+  palette, then tap where it goes or press Enter at the cursor. Edit mode changes the selection from the palette, the
+  inspector, a symbol's menu, drags or the keyboard. Copy and paste, inserting and deleting measures, and undo and redo.
+- **Symbols:** notes, chords, rests, dots, ties, clefs, keys, time signatures, barlines and repeats, dynamics, text,
+  tempo marks, tuplets, slurs, articulations and fermatas, hairpins, and first and second endings.
+- **Playback:** Android's built-in MIDI synthesizer plays from the start, the selection or the cursor, or a range
+  alone, with repeats, endings, tempo, dynamics and hairpins. The view follows the music.
+- **Accessibility:** everything works with TalkBack, the keyboard alone and Switch Access. Every symbol is spoken in
+  words, and `Ctrl+/` lists the keyboard shortcuts.
+- **Tablets and phones:** laid out for tablets first, with a denser layout on narrower windows.
+
+Not yet: more than one voice per staff, lyrics, grace notes, ornaments, multi-measure rests, page layout overrides,
+part extraction, PDF export and transposition. See [docs/PLAN.md](docs/PLAN.md) for what's next.
 
 ## Building
 
@@ -101,7 +118,11 @@ it keeps (Play App Signing).
 
 ## Code checks
 
-CI runs all of these; run them locally before pushing.
+CI runs the checks, the unit tests and the debug build. Run them locally before pushing:
+
+```sh
+./gradlew spotlessCheck detekt test lint assembleDebug
+```
 
 ```sh
 ./gradlew spotlessApply   # format all Kotlin and Gradle files (ktlint, Android Studio style)
@@ -119,13 +140,13 @@ CI runs all of these; run them locally before pushing.
 
 | Module | What it contains |
 |---|---|
-| `core/model` | Score model: pitches, durations, clefs, keys, time signatures, measures, parts. Plain Kotlin. |
+| `core/model` | Score model: pitches, durations and tuplets, clefs, keys, time signatures, measures, parts, and the marks on them. Plain Kotlin. |
 | `core/layout` | Turns a score into positioned glyphs and lines (in staff spaces). Plain Kotlin. |
 | `core/render` | Compose `ScoreView` that draws a layout with Bravura and handles zoom, pan and taps. |
 | `core/musicxml` | Reads and writes MusicXML, plain and compressed (`.mxl`). Plain Kotlin. |
 | `core/editing` | The edits made to a score, with undo and redo. Plain Kotlin. |
 | `core/playback` | What a score sounds like: its notes in time, with tempo, ties, repeats and dynamics. Plain Kotlin. |
-| `app` | The Android app: editor screen, view model, sample score. |
+| `app` | The Android app: the Library, the New Score form, the editor (palette, sign panels, inspector, menus), files, drafts and playing. |
 | `benchmark` | Macrobenchmark tests of the app's speed on a device: scrolling the 50-page score. |
 | `tools` | `gen_bravura_metrics.py` regenerates the glyph metrics in `core/layout` from Bravura's metadata. `measure_scrolling.sh` measures how smoothly a long score scrolls on a device. `svg_to_vector.py` makes the launcher icon's layers from `art/logo.svg`. |
 

@@ -579,9 +579,10 @@ class EditorFlowTest {
         field.assertTextContains("dolce")
         field.performTextReplacement("dolcissimo")
         compose.onNodeWithText("Change").performClick()
-        compose.waitForIdle()
-        compose.waitUntil(TIMEOUT) {
-            firstDirections.map { it.content } == listOf(DirectionContent.Text("dolcissimo"))
+        // Waiting on the status line, as waiting on the score itself can time out on a slow machine.
+        status("Replaced. text, dolcissimo")
+        compose.runOnIdle {
+            assertEquals(listOf(DirectionContent.Text("dolcissimo")), firstDirections.map { it.content })
         }
     }
 

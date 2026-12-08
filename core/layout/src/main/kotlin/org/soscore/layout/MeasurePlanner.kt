@@ -341,28 +341,14 @@ internal object MeasurePlanner {
      * Works upward from the bottom note for up-stems, downward from the top note for down-stems.
      */
     private fun displaceSeconds(notes: List<NotePlan>, headsUpward: Boolean) {
-        val ordered = if (headsUpward) notes.sortedBy { it.staffStep } else notes.sortedByDescending { it.staffStep }
-        ordered.zipWithNext { previous, note ->
-            if (!previous.displaced && abs(note.staffStep - previous.staffStep) == 1) note.displaced = true
-        }
+        displacedSeconds(notes.map { it.staffStep }, headsUpward).forEachIndexed { i, d -> notes[i].displaced = d }
     }
 
     /** Stacks accidentals into columns so that ones too close vertically don't collide. Returns the column count. */
     private fun assignAccidentalColumns(notes: List<NotePlan>): Int {
-        val columns = mutableListOf<MutableList<Int>>()
-        for (n in notes.filter { it.accidental != null }.sortedByDescending { it.staffStep }) {
-            val col = columns.indexOfFirst { c ->
-                c.all { abs(it - n.staffStep) >= Engraving.ACCIDENTAL_CLEARANCE_STEPS }
-            }
-            if (col >= 0) {
-                columns[col] += n.staffStep
-                n.accidentalColumn = col
-            } else {
-                columns += mutableListOf(n.staffStep)
-                n.accidentalColumn = columns.lastIndex
-            }
-        }
-        return columns.size
+        val columns = accidentalColumns(notes.map { n -> n.staffStep.takeIf { n.accidental != null } })
+        columns.forEachIndexed { i, c -> notes[i].accidentalColumn = c ?: 0 }
+        return columnCount(columns)
     }
 
     private fun planRest(event: RestEvent): RestEventPlan {

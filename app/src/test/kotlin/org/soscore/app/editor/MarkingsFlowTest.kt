@@ -28,6 +28,8 @@ import org.soscore.layout.ElementRef
 import org.soscore.model.Arpeggio
 import org.soscore.model.Glide
 import org.soscore.model.NoteEvent
+import org.soscore.model.Pitch
+import org.soscore.model.Step
 
 /**
  * Putting markings on notes, driven as a person would, through the palette's panels and keys, on a tablet-sized
@@ -175,6 +177,37 @@ class MarkingsFlowTest {
     }
 
     @Test
+    fun `the inspector changes a grace note's pitch and removes it, without a keyboard`() {
+        compose.onNodeWithText("Add").performClick()
+        status("Add mode")
+        keys { pressKey(Key.C) }
+        status("Entered. C 5")
+        compose.onNodeWithText("Edit").performClick()
+        status("Edit mode")
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.N) } } }
+        compose.onNodeWithContentDescription("Acciaccatura").performClick()
+        status("Added acciaccatura")
+        compose.onNodeWithContentDescription("Octave, 5").performClick()
+        compose.onNodeWithContentDescription("4").performClick()
+        status("Changed to C 4")
+        // The palette's accidentals work on it, as on a note.
+        compose.onNodeWithContentDescription("Sharp").performClick()
+        status("Made sharp")
+        compose.onNodeWithContentDescription("Accidental, Sharp").performClick()
+        compose.onNodeWithContentDescription("Double flat").performClick()
+        status("Changed to C double flat 4")
+        compose.runOnIdle {
+            val event = firstEvents[0] as NoteEvent
+            assertEquals(listOf(Pitch(Step.C, 4, Pitch.DOUBLE_FLAT)), event.graces.single().pitches)
+            assertEquals(Pitch(Step.C, 5), event.notes.single().pitch)
+        }
+        compose.onNodeWithText("Remove grace note").performClick()
+        status("Removed the acciaccatura")
+        compose.runOnIdle { assertEquals(emptyList(), (firstEvents[0] as NoteEvent).graces) }
+    }
+
+    @Test
     fun `the pedal panel puts a pedal under the note, which Alt Shift right lengthens`() {
         compose.onNodeWithText("Add").performClick()
         status("Add mode")
@@ -191,6 +224,16 @@ class MarkingsFlowTest {
         status("Lengthened")
         val undo = viewModel.state.value.undoName
         assertEquals("Lengthen pedal", undo)
+        // Its menu, opened by a long press or Shift F10, does the same without a keyboard.
+        val ref = viewModel.state.value.selection.single()
+        assertEquals(
+            listOf("Lengthen pedal", "Shorten pedal", "Remove", "Play from here"),
+            viewModel.menus.items(ref).map { it.label },
+        )
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        compose.onNodeWithText("Shorten pedal").performClick()
+        status("Shortened")
+        assertEquals("Shorten pedal", viewModel.state.value.undoName)
     }
 
     private companion object {

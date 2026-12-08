@@ -63,9 +63,10 @@ internal class HairpinReading(private val part: PartReader) {
         if (type != "start" && type != "change") return null
         val id = part.newId()
         if (open.put(key, id to at) != null) pedalsUnended = true
-        // A pedal is drawn with Ped. and a line unless the file says otherwise.
-        val line = pedal.attr("line") != "no"
-        val sign = pedal.attr("sign") != "no" || !line
+        // MusicXML's defaults: no line, and Ped. and * unless there's a line. One with neither (sign="no" and no
+        // line) is drawn with Ped. and *, so it can still be seen.
+        val line = pedal.attr("line") == "yes"
+        val sign = (pedal.attr("sign")?.let { it == "yes" } ?: !line) || !line
         return id to DirectionContent.Pedal(1, line, sign)
     }
 

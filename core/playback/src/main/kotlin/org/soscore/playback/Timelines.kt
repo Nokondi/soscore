@@ -51,8 +51,12 @@ object Timelines {
         }
         if (structure.isEmpty()) return Timeline(emptyList(), listOf(TempoChange(0, Tempos.DEFAULT)), emptyList())
         val fermatas = mutableListOf<IntRange>()
+        val written = writtenStarts(lengths)
         val notes = score.parts.flatMapIndexed { p, part ->
-            notes(p, part, played, Dynamics.of(part, played, lengths), fermatas)
+            sustained(
+                notes(p, part, played, Dynamics.of(part, played, lengths), fermatas),
+                pedals(part, played, written),
+            )
         }
         return Timeline(
             notes.sortedWith(compareBy({ it.start }, { it.part }, { it.pitch })),
@@ -130,19 +134,26 @@ object Timelines {
                 }
             }
         }
-        return sustained(out, pedals(part, played))
-    }
-
-    /** When [part]'s pedals are down, by when they're reached in [played]. */
-    private fun pedals(part: Part, played: List<PlayedMeasure>): List<IntRange> = played.flatMap { m ->
-        part.measures.getOrNull(m.index)?.directions.orEmpty().mapNotNull { d ->
-            (d.content as? DirectionContent.Pedal)?.let { (m.start + d.offset) until (m.start + d.offset + it.length) }
-        }
+        return out
     }
 
     /**
+     * When [part]'s pedals are down as [played], measures starting at [written] ticks in the score as written: each
+     * from when it's reached to its end as played ([playedEnd]).
+     */
+    private fun pedals(part: Part, played: List<PlayedMeasure>, written: List<Int>): List<IntRange> =
+        played.withIndex().flatMap { (i, m) ->
+            part.measures.getOrNull(m.index)?.directions.orEmpty().mapNotNull { d ->
+                (d.content as? DirectionContent.Pedal)?.let {
+                    (m.start + d.offset) until playedEnd(played, i, d.offset, it.length, written)
+                }
+            }
+        }
+
+    /**
      * [notes] with each one that starts while a pedal is down sounding on until it comes up, or until the same note
-     * starts again, if that's sooner.
+     * starts again, if that's sooner. One that would stop sounding later anyway, as its touch has it
+     * ([MidiFiles.sounding]: a staccato note half its length, say), is left as it is.
      */
     private fun sustained(notes: List<TimedNote>, pedals: List<IntRange>): List<TimedNote> {
         if (pedals.isEmpty()) return notes
@@ -150,8 +161,12 @@ object Timelines {
         return notes.map { note ->
             val pedal = pedals.firstOrNull { note.start in it } ?: return@map note
             val again = starts.getValue(note.pitch).firstOrNull { it > note.start } ?: Int.MAX_VALUE
-            val end = maxOf(note.start + note.length, minOf(pedal.last + 1, again))
-            note.copy(length = end - note.start, touch = Touch.HELD)
+            val end = minOf(pedal.last + 1, again)
+            if (end > note.start + MidiFiles.sounding(note)) {
+                note.copy(length = end - note.start, touch = Touch.HELD)
+            } else {
+                note
+            }
         }
     }
 
@@ -198,15 +213,16 @@ private class StaffNotes(
         val velocity = (dynamics.at(at) + loudnessOf(event)).coerceAtMost(MAX_VELOCITY)
         // A tie to a pitch that doesn't come next is let go.
         tied.keys.retainAll(sounding.map { it.pitch.midi }.toSet())
-        val rolled = (event as? NoteEvent)?.let { rolled(it) }.orEmpty()
-        // Grace notes first, in the note's time: it starts once they're played.
+        // Grace notes first, in the note's time: it starts once they're played, and is rolled in what's left.
         val graces = (event as? NoteEvent)?.graces.orEmpty()
         val graced = graceTime(graces, length)
+        val rolled = (event as? NoteEvent)?.let { rolled(it, length - graced) }.orEmpty()
         graces.forEachIndexed { i, g ->
             val each = graced / graces.size
             g.pitches.forEach { out += TimedNote(part, staff, it.midi, at + i * each, each, velocity, Touch.NORMAL) }
         }
-        for (note in sounding) {
+        // Each note's place in [out]: a new note's, or, tied on, the note it holds on.
+        val indices = sounding.map { note ->
             val pitch = note.pitch.midi
             val held = tied[pitch]?.takeIf { out[it].start + out[it].length == at }
             val index = if (held != null) {
@@ -218,28 +234,30 @@ private class StaffNotes(
                 out.lastIndex
             }
             if (note.tiedToNext) tied[pitch] = index else tied.remove(pitch)
+            index
         }
-        glides[event.id]?.let { glide(it, at, length, velocity, fifths) }
+        glides[event.id]?.let { glide(it, indices, at, length, fifths) }
         return length
     }
 
     /**
-     * Plays [span], from a note or chord at [at], [length] long: each of its notes, unless tied on, sounds its first
-     * half, then the notes between it and the next are played in turn over its second half: the scale of the key of
-     * [fifths] for a glissando, every semitone for a slide.
+     * Plays [span], from a note or chord at [at], [length] long, whose notes sound as [indices] in [out]: each of its
+     * notes, unless tied on, sounds until halfway through it (a note tied into it, from where it was struck), then
+     * the notes between it and the next are played in turn over its second half, as loud as it: the scale of the key
+     * of [fifths] for a glissando, every semitone for a slide.
      */
-    private fun glide(span: GlideSpan, at: Int, length: Int, velocity: Int, fifths: Int) {
+    private fun glide(span: GlideSpan, indices: List<Int>, at: Int, length: Int, fifths: Int) {
         val half = at + length / 2
         val gliding = span.pairs.filterNot { (a, _) -> span.from.notes[a].tiedToNext }
         for ((a, b) in gliding) {
-            val pitch = span.from.notes[a].pitch.midi
-            val passed = between(pitch, span.to.notes[b].pitch.midi, span.kind, fifths)
-            val sounding = out.indexOfLast { it.pitch == pitch && it.start >= at && it.staff == staff }
-            if (passed.isNotEmpty() && sounding >= 0) {
-                out[sounding] = out[sounding].copy(length = maxOf(1, half - out[sounding].start))
+            val sounding = indices.getOrNull(a) ?: continue
+            val note = out[sounding]
+            val passed = between(note.pitch, span.to.notes[b].pitch.midi, span.kind, fifths)
+            if (passed.isNotEmpty()) {
+                out[sounding] = note.copy(length = maxOf(1, half - note.start))
                 val step = (at + length - half) / passed.size
                 passed.forEachIndexed { i, p ->
-                    out += TimedNote(part, staff, p, half + i * step, step, velocity, Touch.HELD)
+                    out += TimedNote(part, staff, p, half + i * step, step, note.velocity, Touch.HELD)
                 }
             }
         }
@@ -255,14 +273,14 @@ private class StaffNotes(
 
     /**
      * How late each note of [chord] starts, by pitch, if it's an arpeggio: one after another from the lowest (or,
-     * rolled down, the highest), [Timelines.ARPEGGIO_STEP] apart, or closer for a chord too short for that, so they
-     * all start before it ends, and end together.
+     * rolled down, the highest), [Timelines.ARPEGGIO_STEP] apart, or closer when the [room] it has (its length, less
+     * any grace notes) is too short for that, so they all start before it ends, and end together.
      */
-    private fun rolled(chord: NoteEvent): Map<Int, Int> {
+    private fun rolled(chord: NoteEvent, room: Int): Map<Int, Int> {
         val arpeggio = chord.arpeggio ?: return emptyMap()
         val pitches = chord.notes.map { it.pitch.midi }.distinct().sorted()
         val order = if (arpeggio == Arpeggio.DOWN) pitches.reversed() else pitches
-        val step = minOf(Timelines.ARPEGGIO_STEP, chord.duration.ticks / order.size)
+        val step = minOf(Timelines.ARPEGGIO_STEP, room / order.size)
         return order.withIndex().associate { (i, pitch) -> pitch to i * step }
     }
 

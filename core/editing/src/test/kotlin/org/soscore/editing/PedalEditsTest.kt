@@ -52,4 +52,29 @@ class PedalEditsTest {
             pedals(done(PedalEdits.add(true, false, cursor), s, emptySet()).score),
         )
     }
+
+    @Test
+    fun `a pedal can't overlap another on its staff, added or lengthened, but can meet it at a change`() {
+        val s = n.score("C3q D3q E3h", "F3w")
+        val c = setOf<ElementRef>(ElementRef.NoteRef(s.find("C3q").id, 0))
+        val first = done(PedalEdits.add(line = true, sign = true), s, c)
+        val e = setOf<ElementRef>(ElementRef.NoteRef(s.find("E3h").id, 0))
+        assertEquals(
+            "There's a pedal there already. Lengthen, shorten or delete it instead.",
+            assertIs<EditResult.Refused>(PedalEdits.add(true, true).apply(first.score, e, IdSource.counting())).reason,
+        )
+        // Shortened to end at the D, another goes down there: a change.
+        var score = done(PedalEdits.shorten, first.score, first.selection).score
+        score = done(PedalEdits.shorten, score, first.selection).score
+        val d = setOf<ElementRef>(ElementRef.NoteRef(s.find("D3q").id, 0))
+        // With IDs of its own, as an editing session's are all different.
+        score = assertIs<EditResult.Done>(
+            PedalEdits.add(line = true, sign = false).apply(score, d, IdSource.counting("second")),
+        ).score
+        assertEquals(listOf(0 to q, q to 3 * q), pedals(score).map { it.first to it.second.length })
+        assertEquals(
+            PedalEdits.REACHES_NEXT,
+            assertIs<EditResult.Refused>(PedalEdits.lengthen.apply(score, first.selection, IdSource.counting())).reason,
+        )
+    }
 }

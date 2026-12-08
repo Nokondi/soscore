@@ -75,4 +75,35 @@ class ArpeggioEditsTest {
         assertEquals(listOf("Remove arpeggio"), ArpeggioEdits.available(score, setOf(ref(c))).map { it.name })
         assertEquals(emptyList(), ArpeggioEdits.available(s, setOf(ref(c))))
     }
+
+    @Test
+    fun `taking a rolled chord down to one note takes its arpeggio off`() {
+        val s = n.score("C4+E4h D4+F4h")
+        val c = s.find("C4+E4h")
+        val score = assertIs<EditResult.Done>(toggle(Arpeggio.UP, s, c)).score
+        val e = ElementRef.NoteRef(c.id, 1)
+        val removed = assertIs<EditResult.Done>(LengthEdits.removeFromChord.apply(score, setOf(e), IdSource.counting()))
+        assertEquals(null, arpeggio(removed.score, c))
+        // A chord that keeps two notes stays rolled.
+        val three = n.score("C4+E4+G4h")
+        val chord = three.find("C4+E4+G4h")
+        val rolled = assertIs<EditResult.Done>(toggle(Arpeggio.UP, three, chord)).score
+        val two = LengthEdits.removeFromChord.apply(rolled, setOf(ElementRef.NoteRef(chord.id, 2)), IdSource.counting())
+        assertEquals(Arpeggio.UP, arpeggio(assertIs<EditResult.Done>(two).score, chord))
+    }
+
+    @Test
+    fun `a single note's arpeggio, from a file, can still be taken off`() {
+        val s = n.score("C5q D5q")
+        val note = s.find("C5q") as NoteEvent
+        val score = s.replacingEvents(mapOf(note.id to note.copy(arpeggio = Arpeggio.PLAIN)))
+        assertEquals(listOf("Remove arpeggio"), ArpeggioEdits.available(score, setOf(ref(note))).map { it.name })
+        val off = assertIs<EditResult.Done>(toggle(Arpeggio.PLAIN, score, note))
+        assertEquals("Removed the arpeggio", off.done)
+        assertEquals(null, arpeggio(off.score, note))
+        assertEquals(
+            "Only a chord can have an arpeggio. Select a chord first.",
+            assertIs<EditResult.Refused>(toggle(Arpeggio.UP, off.score, note)).reason,
+        )
+    }
 }

@@ -99,4 +99,55 @@ class GraceTest {
             },
         )
     }
+
+    @Test
+    fun `each grace note has its own value's beams, and one that can't be beamed stands alone`() {
+        fun drawn(vararg values: NoteValue): Pair<NoteEvent, PageLayout> {
+            val graces = values.mapIndexed { i, v -> Grace(listOf(Pitch(Step.entries[1 + i], 5)), v, slashed = false) }
+            val c = note(Step.C, 5, *graces.toTypedArray())
+            return c to layout(score(c, note(Step.D, 5), note(Step.E, 5), note(Step.F, 5))).pages.first()
+        }
+
+        fun beams(page: PageLayout, owner: ElementRef) =
+            page.items.filterIsInstance<LineItem>().filter { it.owner == owner && it.y1 == it.y2 }
+
+        fun flags(page: PageLayout, owner: ElementRef) = page.items.filterIsInstance<GlyphItem>().filter {
+            it.owner == owner && it.glyph.name.startsWith("Flag")
+        }
+        // An eighth then a sixteenth: one beam across both, and a short second one on the sixteenth alone.
+        val (a, mixed) = drawn(NoteValue.EIGHTH, NoteValue.SIXTEENTH)
+        val first = ElementRef.GraceRef(a.id, 0, 0)
+        val second = ElementRef.GraceRef(a.id, 1, 0)
+        assertEquals(1, beams(mixed, first).size, "the beam joining them")
+        val stub = beams(mixed, second).single()
+        assertTrue(stub.x2 - stub.x1 < beams(mixed, first).single().let { it.x2 - it.x1 }, "short, on the sixteenth")
+        // A quarter then an eighth: no beam; the eighth has its flag, the quarter none.
+        val (b, apart) = drawn(NoteValue.QUARTER, NoteValue.EIGHTH)
+        assertEquals(
+            emptyList(),
+            beams(apart, ElementRef.GraceRef(b.id, 0, 0)) + beams(apart, ElementRef.GraceRef(b.id, 1, 0)),
+        )
+        assertEquals(emptyList(), flags(apart, ElementRef.GraceRef(b.id, 0, 0)))
+        assertEquals(Glyph.Flag8thUp, flags(apart, ElementRef.GraceRef(b.id, 1, 0)).single().glyph)
+    }
+
+    @Test
+    fun `a grace chord a second apart has its heads either side of the stem and its accidentals apart`() {
+        val sharp = Pitch.SHARP
+        val c = note(Step.F, 5, Grace(listOf(Pitch(Step.C, 5, sharp), Pitch(Step.D, 5, sharp))))
+        val page = layout(score(c, note(Step.D, 5), note(Step.E, 5), note(Step.F, 5))).pages.first()
+        val glyphs = page.items.filterIsInstance<GlyphItem>()
+        fun of(k: Int, glyph: Glyph) =
+            glyphs.single { it.owner == ElementRef.GraceRef(c.id, 0, k) && it.glyph == glyph }
+        val (cHead, dHead) = of(0, Glyph.NoteheadBlack).bounds to of(1, Glyph.NoteheadBlack).bounds
+        assertTrue(dHead.left >= cHead.right - 0.01f, "the D beside the C, not on it")
+        val (cSharp, dSharp) = of(0, Glyph.AccidentalSharp).bounds to of(1, Glyph.AccidentalSharp).bounds
+        assertTrue(
+            cSharp.right <= dSharp.left || dSharp.right <= cSharp.left,
+            "the sharps side by side, not on each other",
+        )
+        assertTrue(maxOf(cSharp.right, dSharp.right) <= cHead.left + 0.01f, "both left of the heads")
+        val main = glyphs.single { it.owner == ElementRef.NoteRef(c.id, 0) && it.glyph == Glyph.NoteheadBlack }.bounds
+        assertTrue(dHead.right < main.left, "all of it left of its note")
+    }
 }

@@ -234,6 +234,21 @@ class TimelineTest {
     }
 
     @Test
+    fun `a short rolled chord after grace notes is rolled in the time they leave`() {
+        val d = Duration.SIXTEENTH
+        val graces = listOf(Grace(listOf(Pitch(Step.B, 3)), slashed = false))
+        val rolled = chord(Step.C, Step.E, Step.G, d = d).copy(arpeggio = Arpeggio.PLAIN, graces = graces)
+        val t = Timelines.of(score(measure(rolled)))
+        val chordNotes = t.notes.filter { it.pitch != 59 }
+        assertEquals(listOf(60, 64, 67), chordNotes.sortedBy { it.start }.map { it.pitch }, "still rolled upwards")
+        assertTrue(chordNotes.all { it.length > 0 }, "no note ends before it starts: $chordNotes")
+        assertTrue(
+            chordNotes.all { it.start >= d.ticks / 2 && it.start + it.length == d.ticks },
+            "after the grace, ending together",
+        )
+    }
+
+    @Test
     fun `notes played while the pedal is down sound on until it comes up, or until played again`() {
         val pedal = Direction(id(), 0, DirectionContent.Pedal(3 * q))
         val m = measure(note(Step.C), note(Step.E), note(Step.C), note(Step.G)).copy(directions = listOf(pedal))

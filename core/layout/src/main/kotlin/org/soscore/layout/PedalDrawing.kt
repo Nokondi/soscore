@@ -1,6 +1,7 @@
 package org.soscore.layout
 
 import org.soscore.model.DirectionContent
+import org.soscore.model.MeasureTimes
 
 /** Sizes of pedal marks, in staff spaces. */
 private object PedalMetrics {
@@ -35,7 +36,7 @@ internal fun StaffDrawer.pedals(
     width: Float,
 ): List<HitTarget> {
     if (spans.isEmpty()) return emptyList()
-    val pieces = hairpinPieces(plan, s, spans, measures)
+    val pieces = pedalPieces(plan, spans, measures)
     val outline = Skyline(width).apply { addAll(items) }
     // One level for the line's pedals, so a change meets its next pedal; clear of everything above each.
     val lowest = pieces.maxOf { outline.bottom(it.left, it.right) ?: y(Staff.BOTTOM_LINE) }
@@ -88,6 +89,43 @@ internal fun StaffDrawer.pedals(
         }
         HitTarget(owner, Rect(piece.left, top, right, baseline).inflate(Engraving.HIT_SLOP))
     }
+}
+
+/**
+ * Where each of [spans] goes on this line of [measures], side to side: from the moment it goes down to the moment it
+ * comes up, each at the note or rest there ([pedalX]), so a pedal ending where the next starts meets it at one point.
+ * One running on from the line before, or into the next, runs to the line's edge. Unlike a hairpin's, its ends
+ * don't make room for dynamics: it's drawn below them.
+ */
+private fun pedalPieces(
+    plan: LayoutPlan,
+    spans: List<HairpinSpan>,
+    measures: List<MeasureGeometry>,
+): List<HairpinPiece> {
+    val first = measures.first()
+    val last = measures.last()
+    val lineEnd = plan.starts[last.index + 1]
+    return spans.map { span ->
+        val startsHere = span.start.measure >= first.index
+        val endsHere = span.endTick <= lineEnd
+        HairpinPiece(
+            span,
+            if (startsHere) pedalX(plan, span.startTick, measures) ?: first.contentLeft else first.contentLeft,
+            if (endsHere) pedalX(plan, span.endTick, measures) ?: last.right else last.right,
+            if (startsHere) span.startTick else plan.starts[first.index],
+            if (endsHere) span.endTick else lineEnd,
+            startsHere,
+        )
+    }
+}
+
+/**
+ * Where a pedal goes down or comes up at [tick], on a line of [measures]: at the note or rest there, or where one
+ * would be. At a barline, that's the next measure's first, if it's on the line; null if it's past the line's end.
+ */
+private fun pedalX(plan: LayoutPlan, tick: Int, measures: List<MeasureGeometry>): Float? {
+    val at = MeasureTimes.locate(plan.starts, tick)
+    return measures.firstOrNull { it.index == at.measure }?.xAt(at.offset)
 }
 
 /**

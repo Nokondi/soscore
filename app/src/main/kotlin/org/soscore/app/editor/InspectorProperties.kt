@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.soscore.editing.Edit
 import org.soscore.editing.EditResult
+import org.soscore.editing.GraceEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.Inspection
 import org.soscore.editing.Inspector
@@ -41,6 +42,7 @@ import org.soscore.model.Barline
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.IdSource
+import org.soscore.model.KeySignature
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 import org.soscore.model.Score
@@ -49,19 +51,7 @@ import org.soscore.model.Step
 
 @Composable
 internal fun NoteProperties(note: Inspection.OfNote, actions: InspectorActions) {
-    InspectorHeading("Pitch")
-    val pitch = note.pitch
-    ChoiceField("Letter", pitch.step.name, LETTERS, { i ->
-        val step = Step.entries[i]
-        actions.edit(Inspector.pitch(Pitch(step, pitch.octave, note.key.alterFor(step))))
-    })
-    val alters = Pitch.DOUBLE_FLAT..Pitch.DOUBLE_SHARP
-    ChoiceField("Accidental", ACCIDENTALS[pitch.alter - Pitch.DOUBLE_FLAT].label, ACCIDENTALS, { i ->
-        actions.edit(Inspector.pitch(pitch.copy(alter = alters.first + i)))
-    })
-    ChoiceField("Octave", "${pitch.octave}", OCTAVES, { i ->
-        actions.edit(Inspector.pitch(pitch.copy(octave = Pitch.MIN_OCTAVE + i)))
-    })
+    PitchFields(note.pitch, note.key, actions)
     if (note.chord > 1) {
         InspectorText("One note of a chord of ${note.chord}.")
         InspectorButton("Remove from chord", { actions.edit(LengthEdits.removeFromChord) })
@@ -200,9 +190,6 @@ private class Refusal(private val reason: String) : Edit {
 
 private fun count(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"
 
-private val LETTERS = Step.entries.map { Option(it.name) }
-private val ACCIDENTALS = listOf("Double flat", "Flat", "Natural", "Sharp", "Double sharp").map { Option(it) }
-private val OCTAVES = (Pitch.MIN_OCTAVE..Pitch.MAX_OCTAVE).map { Option("$it") }
 private val LENGTHS = NoteValue.entries.map { Option(lengthName(Duration(it)).replaceFirstChar(Char::uppercase)) }
 private val STEMS = listOf(null, StemDirection.UP, StemDirection.DOWN)
 private val STEM_NAMES = listOf("Automatic", "Up", "Down")

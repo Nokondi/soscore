@@ -71,7 +71,10 @@ internal class Dynamics(
             val inOrder by lazy { inOrder(lengths) }
             val straight by lazy { of(part, inOrder, lengths) }
             val marks =
-                Marks(part, played) { index -> inOrder.getOrNull(index)?.let { straight.level(it.start) } ?: MF }
+                Marks(part, played, writtenStarts(lengths)) { index ->
+                    inOrder.getOrNull(index)?.let { straight.level(it.start) }
+                        ?: MF
+                }
             var steps = marks.levels.sortedWith(compareBy({ it.first }, { it.second })).map { it.first to it.third }
             val ramps = mutableListOf<Ramp>()
             for ((start, end, crescendo) in marks.hairpins.sortedBy { it.first }) {
@@ -97,9 +100,15 @@ internal class Dynamics(
 
         /**
          * [part]'s dynamic marks and hairpins, by when they're reached in [played], with the level [before] each
-         * measure a repeat goes back to.
+         * measure a repeat goes back to. A hairpin ends where it does as played ([playedEnd]), measures starting at
+         * [written] ticks in the score as written.
          */
-        private class Marks(part: Part, played: List<PlayedMeasure>, before: (Int) -> Int) {
+        private class Marks(
+            part: Part,
+            private val played: List<PlayedMeasure>,
+            private val written: List<Int>,
+            before: (Int) -> Int,
+        ) {
             /** (when, priority, velocity): at one moment a mark comes after, and so wins over, a level restored. */
             val levels = mutableListOf<Triple<Int, Int, Int>>()
             val accents = mutableListOf<Pair<Int, DynamicMark>>()
@@ -115,19 +124,21 @@ internal class Dynamics(
                     for (d in part.measures.getOrNull(
                         measure.index,
                     )?.directions.orEmpty()) {
-                        add(measure.start + d.offset, d)
+                        add(i, d)
                     }
                 }
             }
 
-            private fun add(at: Int, d: Direction) {
+            private fun add(i: Int, d: Direction) {
+                val at = played[i].start + d.offset
                 when (val c = d.content) {
                     is DirectionContent.Dynamic -> {
                         LEVELS[c.mark]?.let { levels += Triple(at, 1, it) }
                         if (c.mark !in LEVELS || c.mark == DynamicMark.FP) accents += at to c.mark
                     }
 
-                    is DirectionContent.Hairpin -> hairpins += Triple(at, at + c.length, c.crescendo)
+                    is DirectionContent.Hairpin ->
+                        hairpins += Triple(at, playedEnd(played, i, d.offset, c.length, written), c.crescendo)
 
                     else -> Unit
                 }

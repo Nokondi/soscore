@@ -261,7 +261,8 @@ private object RemoveFromChord : Edit {
         ) {
             untiedInto(EventAt(note.line, note.position), setOf(note.pitch), changes)
         }
-        changes[event.id] = event.copy(notes = left)
+        // A single note can't be rolled.
+        changes[event.id] = event.copy(notes = left, arpeggio = event.arpeggio.takeIf { left.size > 1 })
         val selected = ElementRef.NoteRef(event.id, minOf(note.index, left.lastIndex))
         return EditResult.Done(score.replacingEvents(changes), setOf(selected), "Removed from the chord")
     }

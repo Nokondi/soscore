@@ -32,6 +32,9 @@ sealed interface Inspection {
         val key: KeySignature = KeySignature.C_MAJOR,
     ) : Inspection
 
+    /** One note of a grace note or grace chord of [chord] notes, before its main note, in [key]. */
+    data class OfGrace(val pitch: Pitch, val slashed: Boolean, val chord: Int, val key: KeySignature) : Inspection
+
     /** A whole chord: its [pitches], lowest first. */
     data class OfChord(val pitches: List<Pitch>, val duration: Duration, val tied: Boolean, val stem: StemDirection?) :
         Inspection
@@ -69,6 +72,8 @@ object Inspector {
         val lines = score.staffLines()
         val events = selectedEvents(lines, selection).map { it.event }
         return when {
+            first is ElementRef.GraceRef -> grace(score, lines, first)
+
             first is ElementRef.RangeRef || events.size > 1 -> range(events)
 
             first is ElementRef.NoteRef || first is ElementRef.EventRef -> event(
@@ -110,6 +115,15 @@ object Inspector {
                 Inspection.OfNote(note.pitch, event.duration, note.tiedToNext, event.stem, event.notes.size, key)
             }
         }
+    }
+
+    /** The grace note [ref]: its pitch, which [pitch] changes as it does a note's, in the key at its main note. */
+    private fun grace(score: Score, lines: List<StaffLine>, ref: ElementRef.GraceRef): Inspection {
+        val at = lines.event(ref.eventId) ?: return Inspection.Other
+        val grace = (at.event as? NoteEvent)?.graces?.getOrNull(ref.grace) ?: return Inspection.Other
+        val pitch = grace.pitches.getOrNull(ref.noteIndex) ?: return Inspection.Other
+        val key = score.keyAt(at.place.part, at.place.measure)
+        return Inspection.OfGrace(pitch, grace.slashed, grace.pitches.size, key)
     }
 
     private fun mark(score: Score, ref: ElementRef): Inspection {

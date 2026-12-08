@@ -3,12 +3,14 @@ package org.soscore.layout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.soscore.layout.LayoutItem.GlyphItem
 import org.soscore.layout.LayoutItem.LineItem
 import org.soscore.layout.LayoutItem.TextItem
 import org.soscore.model.Clef
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
+import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -89,11 +91,37 @@ class PedalTest {
     }
 
     @Test
+    fun `a change's notch rises and falls at one point, the note where it changes, dynamic or not`() {
+        val first = Direction(ElementId("a"), 0, DirectionContent.Pedal(2 * q))
+        val second = Direction(ElementId("b"), 2 * q, DirectionContent.Pedal(2 * q))
+        val forte = Direction(ElementId("f"), 2 * q, DirectionContent.Dynamic(DynamicMark.F))
+        for (marks in listOf(arrayOf(first, second), arrayOf(first, second, forte))) {
+            directions = marks
+            val drawn = page
+            fun slant(d: Direction) =
+                owned(drawn, d).filterIsInstance<LineItem>().single { it.x1 != it.x2 && it.y1 != it.y2 }
+            val up = slant(first)
+            val down = slant(second)
+            // The first's notch rises to the peak; the second's falls from it.
+            val peak = if (up.y1 < up.y2) up.x1 to up.y1 else up.x2 to up.y2
+            val start = if (down.y1 < down.y2) down.x1 to down.y1 else down.x2 to down.y2
+            assertEquals(peak.first, start.first, TOLERANCE, "meeting side to side, with ${marks.size} marks")
+            assertEquals(peak.second, start.second, TOLERANCE)
+            val heads = drawn.items.filterIsInstance<GlyphItem>().filter { it.owner is ElementRef.NoteRef }
+            assertEquals(heads.map { it.bounds.left }.sorted()[2], peak.first, TOLERANCE, "at the third note")
+        }
+    }
+
+    @Test
     fun `a pedal is spoken as a hairpin is, from where it goes down to where it comes up`() {
         val pedal = Direction(ElementId("ped"), q, DirectionContent.Pedal(2 * q))
         assertEquals(
             "pedal, beat 2, measure 1, to beat 4, measure 1",
             ScoreDescriber(score(pedal)).describe(ElementRef.DirectionRef(pedal.id)),
         )
+    }
+
+    private companion object {
+        const val TOLERANCE = 0.01f
     }
 }

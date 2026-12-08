@@ -124,7 +124,7 @@ object MidiFiles {
      * How long [note] sounds, in ticks: a little short, so the next is heard apart from it; under a slur or tenuto, its
      * whole length; staccato, half; staccatissimo, a quarter.
      */
-    private fun sounding(note: TimedNote): Int = when (note.touch) {
+    internal fun sounding(note: TimedNote): Int = when (note.touch) {
         Touch.NORMAL -> note.length - minOf(note.length / SHORTER_BY, MOST_SHORTER)
         Touch.HELD -> note.length
         Touch.STACCATO -> maxOf(1, note.length / 2)

@@ -6,6 +6,7 @@ import org.soscore.layout.HairpinNames
 import org.soscore.layout.ScoreDescriber
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
+import org.soscore.model.ElementId
 import org.soscore.model.IdSource
 import org.soscore.model.MeasureTimes
 import org.soscore.model.Score
@@ -48,7 +49,10 @@ object HairpinEdits {
         val end = at.tick + lasting.length
         val next = moments(score, at.part, at.staff).firstOrNull { it > end }
             ?: return@HairpinChange EditResult.Refused("It runs to the end of the score already.")
-        lasting.lasting(next - at.tick)
+        // A pedal runs up to the next on its staff, not over it: one pedal is down at a time.
+        val clash = lasting is DirectionContent.Pedal &&
+            PedalEdits.overlaps(score, at.part, at.staff, at.tick until next, except = at.id)
+        if (clash) EditResult.Refused(PedalEdits.REACHES_NEXT) else lasting.lasting(next - at.tick)
     }
 
     /** Shortening the selected hairpin or pedal, called [what], a note at a time. */
@@ -95,7 +99,7 @@ internal fun moments(score: Score, part: Int, staff: Int): List<Int> {
 }
 
 /** A hairpin's place: its part and staff, its measure, and its moment in the score's time. */
-private class HairpinAt(val part: Int, val staff: Int, val measure: Int, val tick: Int)
+private class HairpinAt(val part: Int, val staff: Int, val measure: Int, val tick: Int, val id: ElementId)
 
 /** [score] with a new hairpin [content] on [spot], selected, said as it's described: "Added. crescendo hairpin, …". */
 private fun added(score: Score, spot: Spot, content: DirectionContent.Hairpin, ids: IdSource): EditResult.Done {
@@ -166,7 +170,7 @@ private class HairpinChange(
         val hairpin = found?.direction?.content as? DirectionContent.Lasting
             ?: return EditResult.Refused("Select a hairpin or pedal first.")
         val start = MeasureTimes.starts(score)[found.measure] + found.direction.offset
-        val at = HairpinAt(found.part, found.direction.staff, found.measure, start)
+        val at = HairpinAt(found.part, found.direction.staff, found.measure, start, found.direction.id)
         return when (val changed = change(score, at, hairpin)) {
             is EditResult -> changed
 

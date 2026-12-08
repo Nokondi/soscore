@@ -111,6 +111,8 @@ internal fun InspectorPanel(
 private fun Properties(inspection: Inspection, actions: InspectorActions) = when (inspection) {
     is Inspection.OfNote -> NoteProperties(inspection, actions)
 
+    is Inspection.OfGrace -> GraceProperties(inspection, actions)
+
     is Inspection.OfChord -> ChordProperties(inspection, actions)
 
     is Inspection.OfRest -> RestProperties(inspection, actions)

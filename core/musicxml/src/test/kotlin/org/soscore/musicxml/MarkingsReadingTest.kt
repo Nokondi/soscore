@@ -121,12 +121,30 @@ class MarkingsReadingTest {
         assertEquals(
             listOf(
                 0 to DirectionContent.Pedal(2 * q, line = true, sign = false),
-                2 * q to DirectionContent.Pedal(2 * q),
+                // Without line or sign, MusicXML's defaults: Ped. and *, no line.
+                2 * q to DirectionContent.Pedal(2 * q, line = false, sign = true),
             ),
             result.score.parts[0].measures[0].directions.map { it.offset to it.content },
         )
         val unended = read(doc(ATTRIBUTES + pedal("start") + note("C", 3, "whole", 4)))
         assertEquals(listOf("Pedal marks without an end were left out"), unended.warnings.map { it.what })
+    }
+
+    @Test
+    fun `a pedal's line and sign default as MusicXML says, a line meaning no sign unless one is asked for`() {
+        fun pedalOf(attributes: String): DirectionContent? {
+            val start = """<direction><direction-type><pedal type="start"$attributes/></direction-type></direction>"""
+            val stop = """<direction><direction-type><pedal type="stop"/></direction-type></direction>"""
+            return read(doc(ATTRIBUTES + start + note("C", 3, "whole", 4) + stop))
+                .score.parts[0].measures[0].directions.single().content
+        }
+        val whole = org.soscore.model.Duration.WHOLE.ticks
+        assertEquals(DirectionContent.Pedal(whole, line = false, sign = true), pedalOf(""))
+        assertEquals(DirectionContent.Pedal(whole, line = true, sign = false), pedalOf(""" line="yes""""))
+        assertEquals(DirectionContent.Pedal(whole, line = true, sign = true), pedalOf(""" line="yes" sign="yes""""))
+        assertEquals(DirectionContent.Pedal(whole, line = false, sign = true), pedalOf(""" line="no" sign="yes""""))
+        // Neither asked for: drawn with Ped. and *, so it's still seen.
+        assertEquals(DirectionContent.Pedal(whole, line = false, sign = true), pedalOf(""" sign="no""""))
     }
 
     private companion object {

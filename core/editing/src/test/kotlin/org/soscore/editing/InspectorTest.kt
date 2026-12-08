@@ -62,6 +62,28 @@ class InspectorTest {
     }
 
     @Test
+    fun `a grace note shows its pitch, which the inspector's pitch changes`() {
+        val s = n.score("C5h D5h")
+        val c = s.find("C5h")
+        val added = done(GraceEdits.add(slashed = true), s, setOf(ElementRef.NoteRef(c.id, 0)))
+        val grace = added.selection.single()
+        assertEquals(
+            Inspection.OfGrace(
+                Pitch(Step.C, 5),
+                slashed = true,
+                chord = 1,
+                key = org.soscore.model.KeySignature.C_MAJOR,
+            ),
+            Inspector.of(added.score, added.selection),
+        )
+        val changed = done(Inspector.pitch(Pitch(Step.A, 4, Pitch.FLAT)), added.score, setOf(grace))
+        assertEquals("Changed to A flat 4", changed.done)
+        val event = changed.score.find("C5h") as NoteEvent
+        assertEquals(listOf(Pitch(Step.A, 4, Pitch.FLAT)), event.graces.single().pitches)
+        assertEquals(Pitch(Step.C, 5), event.notes.single().pitch, "the main note is left as it was")
+    }
+
+    @Test
     fun `setting a pitch sets the notes tied to it too`() {
         val s = n.score("C5h~ C5h")
         val first = s.find("C5h~")

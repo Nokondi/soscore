@@ -66,6 +66,7 @@ import org.soscore.editing.SelectionSummary
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.Descriptions
+import org.soscore.layout.ElementRef
 import org.soscore.layout.TupletNames
 import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
@@ -105,6 +106,8 @@ internal class PaletteState(
     val glide: Glide? = null,
     /** The sign a tap or Enter places in Add mode, chosen in a panel, instead of a note or rest. */
     val armed: Armed? = null,
+    /** Whether the accidentals do anything: with a note selected, or, in Edit mode, a grace note. */
+    val accidentals: Boolean = noteSelected,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -143,6 +146,8 @@ internal class PaletteState(
                 articulations = ArticulationEdits.on(state.score, state.selection),
                 arpeggio = ArpeggioEdits.on(state.score, state.selection),
                 glide = GlideEdits.on(state.score, state.selection),
+                accidentals = (selected != null && !selected.rest) ||
+                    state.selection.any { it is ElementRef.GraceRef },
             )
         }
     }
@@ -194,9 +199,9 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
             }
             Divider(across)
             Group(across) {
-                Action("Sharp", state.noteSelected, { actions.accidental(Pitch.SHARP) }) { Glyph(SHARP) }
-                Action("Flat", state.noteSelected, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
-                Action("Natural", state.noteSelected, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
+                Action("Sharp", state.accidentals, { actions.accidental(Pitch.SHARP) }) { Glyph(SHARP) }
+                Action("Flat", state.accidentals, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
+                Action("Natural", state.accidentals, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
                 Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
                 val canSlur = state.noteSelected || (state.adding && state.slurred)
                 Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }

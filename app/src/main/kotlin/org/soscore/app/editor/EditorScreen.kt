@@ -86,6 +86,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
     StopPlayingWhenLeft(viewModel.playback)
     FocusScoreAfterSigns(state.signPanel != null || state.signDialog != null, scoreFocus)
+    val focusScore = rememberFocusScore(scoreFocus)
     FitTheView(compact, state, viewState, viewModel.views::follow)
 
     Scaffold(
@@ -104,7 +105,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
             if (state.opening) LinearProgressIndicator(Modifier.fillMaxWidth())
             ScoreNotices(state, notices)
             val paletteActions = remember(viewModel) { paletteActions(viewModel) }
-            val inspectorActions = remember(viewModel) { inspectorActions(viewModel) }
+            val inspectorActions = remember(viewModel) { inspectorActions(viewModel, focusScore) }
             val inspectorModel = rememberInspectorModel(state, viewModel::describe)
             val inspector = inspectorSlot(inspectorShown, inspectorModel, inspectorActions)
             WithPalette(state, paletteActions, Modifier.weight(1f), inspector) {

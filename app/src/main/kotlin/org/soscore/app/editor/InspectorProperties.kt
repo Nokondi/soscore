@@ -54,7 +54,7 @@ internal fun NoteProperties(note: Inspection.OfNote, actions: InspectorActions) 
     PitchFields(note.pitch, note.key, actions)
     if (note.chord > 1) {
         InspectorText("One note of a chord of ${note.chord}.")
-        InspectorButton("Remove from chord", { actions.edit(LengthEdits.removeFromChord) })
+        InspectorButton("Remove from chord", { actions.edit(LengthEdits.removeFromChord) }, actions.focusScore)
     }
     LengthProperties(note.duration, actions)
     SwitchField("Tied to the next note", note.tied, { actions.chosen(NoteEdits::tieOrUntie) })
@@ -80,7 +80,7 @@ internal fun RestProperties(rest: Inspection.OfRest, actions: InspectorActions) 
     } else {
         LengthProperties(rest.duration, actions)
     }
-    InspectorButton("Turn into a note", { actions.edit(LengthEdits.toNote()) })
+    InspectorButton("Turn into a note", { actions.edit(LengthEdits.toNote()) }, actions.focusScore)
 }
 
 @Composable
@@ -93,7 +93,7 @@ internal fun RangeProperties(range: Inspection.OfRange, actions: InspectorAction
         val selected = range.stems.singleOrNull().let { if (range.stems.size == 1) STEMS.indexOf(it) else null }
         RadioField("Stems", STEM_NAMES, selected, { i -> actions.edit(Inspector.stem(STEMS[i])) })
     }
-    InspectorButton("Clear to rests", { actions.edit(MeasureEdits.clear) })
+    InspectorButton("Clear to rests", { actions.edit(MeasureEdits.clear) }, actions.focusScore)
 }
 
 @Composable
@@ -146,7 +146,7 @@ private fun TextProperties(content: DirectionContent.Text, actions: InspectorAct
         OutlinedTextField(text, { text = it }, label = { Text("Text") }, singleLine = true)
         InspectorButton("Change text", {
             if (text.isNotBlank()) actions.edit(MarkEdits.direction(DirectionContent.Text(text.trim())))
-        })
+        }, actions.focusScore)
     }
 }
 
@@ -177,7 +177,7 @@ private fun TempoProperties(content: DirectionContent.Tempo, actions: InspectorA
                 is Made.Sign -> actions.edit(made.make(null))
                 is Made.Wrong -> actions.edit(Refusal(made.reason))
             }
-        })
+        }, actions.focusScore)
     }
 }
 

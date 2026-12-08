@@ -13,7 +13,7 @@ import org.soscore.model.Step
 internal fun GraceProperties(grace: Inspection.OfGrace, actions: InspectorActions) {
     PitchFields(grace.pitch, grace.key, actions)
     if (grace.chord > 1) InspectorText("One note of a grace chord of ${grace.chord}.")
-    InspectorButton("Remove grace note", { actions.edit(GraceEdits.remove) })
+    InspectorButton("Remove grace note", { actions.edit(GraceEdits.remove) }, actions.focusScore)
 }
 
 /**

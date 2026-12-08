@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -233,6 +234,17 @@ internal fun FocusScoreAfterSigns(open: Boolean, scoreFocus: FocusRequester) {
         if (wasOpen && !open) scoreFocus.requestFocus()
         wasOpen = open
     }
+}
+
+/**
+ * Gives [scoreFocus] keyboard focus once the screen has settled, when what had focus has gone: a request, not done
+ * at once, as it's made while the control is being taken away, and not at all once the score itself has gone.
+ */
+@Composable
+internal fun rememberFocusScore(scoreFocus: FocusRequester): () -> Unit {
+    var asked by remember { mutableIntStateOf(0) }
+    LaunchedEffect(asked) { if (asked > 0) scoreFocus.requestFocus() }
+    return remember { { asked++ } }
 }
 
 /** Control and Shift with these keys open the palette's sign panels. */

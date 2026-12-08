@@ -58,12 +58,16 @@ import org.soscore.model.Step
 /** What the inspector shows: the selection's [inspection], in words [description], and if it's [removable]. */
 internal class InspectorModel(val inspection: Inspection?, val description: String, val removable: Boolean)
 
-/** What the inspector's controls do: make an edit, or one chosen when it's made, put a sign, and hide the panel. */
+/**
+ * What the inspector's controls do: make an edit, or one chosen when it's made, put a sign, and hide the panel; and
+ * give the score keyboard focus, when the focused control goes.
+ */
 internal class InspectorActions(
     val edit: (Edit) -> Unit,
     val chosen: (EditChoice) -> Unit,
     val sign: (SignKind, SignChoice) -> Unit,
     val hide: () -> Unit,
+    val focusScore: () -> Unit = {},
 )
 
 /**
@@ -86,23 +90,28 @@ internal fun InspectorPanel(
         Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * BELOW_HEIGHT).dp)
     }
     Surface(modifier.then(size), tonalElevation = 2.dp) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Inspector",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                )
-                TextButton(onClick = actions.hide) { Text("Hide") }
-            }
-            val inspection = model.inspection
-            if (inspection == null) {
-                InspectorText("Nothing selected. Select a symbol to see and change its properties.")
-            } else {
-                InspectorText(Descriptions.spoken(model.description).replaceFirstChar { it.uppercase() })
-                Properties(inspection, actions)
-                if (model.removable) InspectorButton("Remove", { actions.edit(MarkEdits.remove) })
-            }
+        InspectorContent(model, actions)
+    }
+}
+
+@Composable
+private fun InspectorContent(model: InspectorModel, actions: InspectorActions) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Inspector",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            TextButton(onClick = actions.hide, Modifier.trackFocus(actions.focusScore) {}) { Text("Hide") }
+        }
+        val inspection = model.inspection
+        if (inspection == null) {
+            InspectorText("Nothing selected. Select a symbol to see and change its properties.")
+        } else {
+            InspectorText(Descriptions.spoken(model.description).replaceFirstChar { it.uppercase() })
+            Properties(inspection, actions)
+            if (model.removable) InspectorButton("Remove", { actions.edit(MarkEdits.remove) }, actions.focusScore)
         }
     }
 }
@@ -136,12 +145,13 @@ private fun Properties(inspection: Inspection, actions: InspectorActions) = when
 }
 
 /** The inspector's controls: edits to the selection, signs from the palette's lists, and hiding it. */
-internal fun inspectorActions(viewModel: EditorViewModel) = InspectorActions(
+internal fun inspectorActions(viewModel: EditorViewModel, focusScore: () -> Unit) = InspectorActions(
     edit = viewModel.editing::edit,
     chosen = viewModel.editing::chosen,
     // The inspector shows the selection, so its signs change the selection in Add mode as in Edit mode.
     sign = viewModel.signs::chooseForSelection,
     hide = { viewModel.notices.toggleInspector(shown = true) },
+    focusScore = focusScore,
 )
 
 /** What the inspector shows of [state]'s selection. */

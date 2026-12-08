@@ -14,6 +14,7 @@ import org.soscore.editing.HairpinEdits
 import org.soscore.editing.Inspector
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
+import org.soscore.editing.PedalEdits
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.ElementRef
@@ -76,7 +77,13 @@ internal fun handleHairpinKey(event: KeyEvent, state: EditorUiState, editing: Ed
     val sideways = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
     val altShift = event.isAltPressed && event.isShiftPressed
     if (state.mode != EditMode.EDIT || !altShift || !sideways) return false
-    editing.edit(if (event.key == Key.DirectionRight) HairpinEdits.lengthen else HairpinEdits.shorten)
+    val pedal = PedalEdits.selected(state.score, state.selection) != null
+    editing.edit(
+        when {
+            event.key == Key.DirectionRight -> if (pedal) PedalEdits.lengthen else HairpinEdits.lengthen
+            else -> if (pedal) PedalEdits.shorten else HairpinEdits.shorten
+        },
+    )
     return true
 }
 

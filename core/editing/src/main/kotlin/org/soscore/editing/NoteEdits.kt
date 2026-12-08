@@ -67,7 +67,9 @@ object NoteEdits {
 
     /** The edits that can be offered for [selection]: none unless it holds a note. */
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
-        if (selectedNotes(score.staffLines(), selection).isEmpty()) {
+        if (selection.any { it is ElementRef.GraceRef }) {
+            listOf(stepUp, stepDown, octaveUp, octaveDown, sharpen, flatten)
+        } else if (selectedNotes(score.staffLines(), selection).isEmpty()) {
             emptyList()
         } else {
             listOf(stepUp, stepDown, octaveUp, octaveDown, sharpen, flatten, tieOrUntie(score, selection))
@@ -131,7 +133,10 @@ object Edits {
     fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
         NoteEdits.available(score, selection) + LengthEdits.available(score, selection) + swaps(score, selection) +
             TupletEdits.available(score, selection) + SlurEdits.available(score, selection) +
-            ArticulationEdits.available(score, selection) + HairpinEdits.available(score, selection) +
+            ArticulationEdits.available(score, selection) + ArpeggioEdits.available(score, selection) +
+            GlideEdits.available(score, selection) + GraceEdits.available(score, selection) +
+            PedalEdits.available(score, selection) +
+            HairpinEdits.available(score, selection) +
             MarkEdits.available(score, selection)
 
     /** The first selected note's or rest's event, for copying, or null. */
@@ -190,7 +195,12 @@ internal class PitchEdit(
     private val change: (Pitch, KeySignature) -> Pitch?,
     private val limit: (Pitch) -> String,
 ) : Edit {
-    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+    // A selected grace note's pitch changes as a note's does.
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult =
+        GraceEdits.repitched(score, selection, change, limit, done) ?: notes(score, selection)
+
+    /** The selected notes with their pitches changed, and the notes tied to them. */
+    private fun notes(score: Score, selection: Set<ElementRef>): EditResult {
         val targets = selectedNotes(score.staffLines(), selection)
         if (targets.isEmpty()) return EditResult.Refused(NoteEdits.SELECT_A_NOTE)
         val events = mutableMapOf<ElementId, NoteEvent>()

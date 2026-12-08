@@ -69,15 +69,12 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             label(d, s, sys, Rect(left - maxOf(indent, MIN_LABEL_WIDTH), 0f, left, Staff.HEIGHT))
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
             measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), pending) }
-            d.ties(plan.ties(s, sys.measureIndices), tieContinuationStart(measures.first().contentLeft), right - 1f)
-            d.slurs(
-                plan.slurs(s, sys.measureIndices),
-                lineStart = measures.first().contentLeft - SLUR_INSET,
-                lineEnd = right - SLUR_INSET,
-            )
+            d.lines(plan, s, sys.measureIndices, measures.first().contentLeft, right)
             val hairpins = plan.hairpins(s, sys.measureIndices)
             val hairpinHits = d.lineDirections(plan, s, pending, hairpins, measures, options.pageWidth)
-            if (hairpinHits.isNotEmpty()) inReadingOrder(d, s, hairpinHits)
+            // Pedals under everything else of the staff.
+            val pedalHits = d.pedals(plan, s, plan.pedals(s, sys.measureIndices), measures, options.pageWidth)
+            if (hairpinHits.isNotEmpty() || pedalHits.isNotEmpty()) inReadingOrder(d, s, hairpinHits + pedalHits)
             if (s == 0) d.endings(plan, measures, options.pageWidth)
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
@@ -158,7 +155,7 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         }
         val columnHits = events(d, s, g)
         // Each direction's tap target goes just before the events at or after its beat.
-        measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Hairpin }
+        measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Lasting }
             .forEach { pending += PendingDirection(it, g.xAt(it.offset), columnHits[g.columnAtOrAfter(it.offset)]) }
         plan.ctx(s, g.index + 1)?.takeIf { it.clefChanged }?.let { d.clefChange(g.contentRight, it) }
         shownEndBarline(plan.staves[s].part, g, next)?.takeIf { it != Barline.REGULAR }?.let { type ->
@@ -221,7 +218,9 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         }
         for (hit in hits) {
             val ref = hit.ref as ElementRef.DirectionRef
-            val start = plan.hairpinSpans[s].first { it.direction.id == ref.directionId }.startTick
+            val start = (plan.hairpinSpans[s] + plan.pedalSpans[s]).first {
+                it.direction.id == ref.directionId
+            }.startTick
             val before = d.hits.indexOfFirst { h ->
                 val id = (h.ref as? ElementRef.NoteRef)?.eventId ?: (h.ref as? ElementRef.EventRef)?.eventId
                 id != null && (at[id] ?: -1) >= start
@@ -291,9 +290,6 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
     }
 
     private companion object {
-        /** How far inside the line's music a slur continued from or to another line starts or ends. */
-        const val SLUR_INSET = 0.5f
-
         /** The narrowest a staff label's tap target is, where a line has no part names. */
         const val MIN_LABEL_WIDTH = 3f
 
@@ -304,3 +300,16 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         const val TEXT_CENTER = 0.35f
     }
 }
+
+/**
+ * Staff [s]'s ties, slurs and glides in [plan] on the line of measures [range], whose music runs from [contentLeft] to
+ * [right]: those running on from the line before, or into the next, to or from its ends.
+ */
+private fun StaffDrawer.lines(plan: LayoutPlan, s: Int, range: IntRange, contentLeft: Float, right: Float) {
+    ties(plan.ties(s, range), tieContinuationStart(contentLeft), right - 1f)
+    slurs(plan.slurs(s, range), lineStart = contentLeft - SLUR_INSET, lineEnd = right - SLUR_INSET)
+    glides(plan.glides(s, range), lineStart = contentLeft - SLUR_INSET, lineEnd = right - SLUR_INSET)
+}
+
+/** How far inside the line's music a slur or glide continued from or to another line starts or ends. */
+private const val SLUR_INSET = 0.5f

@@ -3,6 +3,7 @@ package org.soscore.app.editor
 import org.soscore.editing.Edit
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.MarkEdits
+import org.soscore.editing.PedalEdits
 import org.soscore.layout.AttributeKind
 import org.soscore.layout.ElementRef
 import org.soscore.model.DirectionContent
@@ -23,20 +24,20 @@ internal class MarkChange(val label: String, val kind: SignKind, val values: Lis
 
 /**
  * A mark's context menu: [change], opening the panel that replaces it, if it has one; [edits] to it, such as a
- * hairpin's length; then removing it, disabled where it can't be ([removable]: a score's first clef, say).
+ * hairpin's or pedal's length; then removing it, disabled where it can't be ([removable]: a score's first clef, say).
  */
 internal class MarkMenu(val change: MarkChange?, val edits: List<Edit>, val removable: Boolean)
 
 /**
- * The menu of [ref] if it's a mark: a clef, key or time change, a barline, a dynamic, text or tempo mark, a hairpin
- * or an ending. Null for anything else.
+ * The menu of [ref] if it's a mark: a clef, key or time change, a barline, a dynamic, text or tempo mark, a hairpin,
+ * a pedal or an ending. Null for anything else.
  */
 internal fun markMenu(score: Score, ref: ElementRef): MarkMenu? {
     if (!MarkEdits.isMark(ref)) return null
-    val hairpin = HairpinEdits.available(score, setOf(ref))
+    val lengths = HairpinEdits.available(score, setOf(ref)) + PedalEdits.available(score, setOf(ref))
     val change = changeOf(score, ref)
-    if (change == null && hairpin.isEmpty() && ref !is ElementRef.EndingRef) return null
-    return MarkMenu(change, hairpin, MarkEdits.available(score, setOf(ref)).isNotEmpty())
+    if (change == null && lengths.isEmpty() && ref !is ElementRef.EndingRef) return null
+    return MarkMenu(change, lengths, MarkEdits.available(score, setOf(ref)).isNotEmpty())
 }
 
 private fun changeOf(score: Score, ref: ElementRef): MarkChange? = when (ref) {
@@ -52,7 +53,7 @@ private fun changeOf(score: Score, ref: ElementRef): MarkChange? = when (ref) {
         is DirectionContent.Dynamic -> MarkChange(CHANGE_DYNAMIC, SignKind.DYNAMICS)
         is DirectionContent.Text -> MarkChange(CHANGE_TEXT, SignKind.TEXT, listOf(content.text))
         is DirectionContent.Tempo -> MarkChange("Change tempo…", SignKind.TEMPO)
-        is DirectionContent.Hairpin, null -> null
+        is DirectionContent.Hairpin, is DirectionContent.Pedal, null -> null
     }
 
     else -> null

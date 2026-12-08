@@ -106,7 +106,7 @@ internal fun LayoutPlan.systemKey(sys: SystemPlan): Any {
     val barlines = range.flatMap { i -> parts.map { endBarline(it, i) } }
     val names = parts.map { listOf(it.name, it.abbreviation, it.staves) }
     val slurs = staves.indices.map { s -> slurs(s, range).map { it.key } }
-    val hairpins = staves.indices.map { s -> hairpins(s, range).map { it.key } }
+    val hairpins = staves.indices.map { s -> hairpins(s, range).map { it.key } + pedals(s, range).map { it.key } }
     // Each bracket over the line: where on it it starts and ends, or that it runs on from the line before or into
     // the next (drawn open at that end), its numbers, and the measure it starts on, lines away perhaps, which owns it.
     val first = parts.firstOrNull()?.measures.orEmpty()

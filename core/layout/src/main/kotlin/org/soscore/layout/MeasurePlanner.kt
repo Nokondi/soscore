@@ -93,6 +93,9 @@ internal class NoteEventPlan(
     override val rightWidth: Float,
     /** Whether the note is beamed to its neighbours, so its stem reaches the beam and it has no flag. */
     val beamed: Boolean = false,
+    /** Its grace notes, in order, and the room they take, leftmost of all. */
+    val graces: List<GracePlan> = emptyList(),
+    val graceWidth: Float = 0f,
 ) : EventPlan {
     val hasStem: Boolean get() = event.duration.value != NoteValue.WHOLE
 
@@ -297,6 +300,15 @@ internal object MeasurePlanner {
         /** The stem direction of the note's beamed group, or null if it isn't beamed. */
         beamStemUp: Boolean?,
     ): NoteEventPlan {
+        // Grace notes come first, so their accidentals carry on to the note, as any accidental does.
+        val graces = event.graces.map { g ->
+            GracePlan(
+                g,
+                g.pitches.map { clef.staffStep(it) },
+                g.pitches.map { accidentals.accidentalFor(it) },
+            )
+        }
+        val graceWidth = GraceRoom.width(graces)
         val notes = event.notes.mapIndexed { i, n ->
             NotePlan(i, clef.staffStep(n.pitch), accidentals.accidentalFor(n.pitch, tiedOver = n.pitch in tiedIn))
         }
@@ -314,12 +326,14 @@ internal object MeasurePlanner {
         } else {
             0f
         }
-        val left = accidentalsWidth + if (displacedLeft) Engraving.headWidth else 0f
+        val left = accidentalsWidth + (if (displacedLeft) Engraving.headWidth else 0f) +
+            (if (event.arpeggio != null) Engraving.ARPEGGIO_WIDTH else 0f) + graceWidth
         val right = Engraving.headWidth * (if (displacedRight) 2 else 1) +
             Engraving.dotsWidth(event.duration.dots) +
             (if (flag != null && stemUp) Bravura.metrics(flag).width else 0f) +
+            (if (event.glide != null) Engraving.GLIDE_ROOM else 0f) +
             Engraving.EVENT_RIGHT_CLEARANCE
-        return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null)
+        return NoteEventPlan(event, notes, stemUp, left, right, beamed = beamStemUp != null, graces, graceWidth)
     }
 
     /**
@@ -327,28 +341,14 @@ internal object MeasurePlanner {
      * Works upward from the bottom note for up-stems, downward from the top note for down-stems.
      */
     private fun displaceSeconds(notes: List<NotePlan>, headsUpward: Boolean) {
-        val ordered = if (headsUpward) notes.sortedBy { it.staffStep } else notes.sortedByDescending { it.staffStep }
-        ordered.zipWithNext { previous, note ->
-            if (!previous.displaced && abs(note.staffStep - previous.staffStep) == 1) note.displaced = true
-        }
+        displacedSeconds(notes.map { it.staffStep }, headsUpward).forEachIndexed { i, d -> notes[i].displaced = d }
     }
 
     /** Stacks accidentals into columns so that ones too close vertically don't collide. Returns the column count. */
     private fun assignAccidentalColumns(notes: List<NotePlan>): Int {
-        val columns = mutableListOf<MutableList<Int>>()
-        for (n in notes.filter { it.accidental != null }.sortedByDescending { it.staffStep }) {
-            val col = columns.indexOfFirst { c ->
-                c.all { abs(it - n.staffStep) >= Engraving.ACCIDENTAL_CLEARANCE_STEPS }
-            }
-            if (col >= 0) {
-                columns[col] += n.staffStep
-                n.accidentalColumn = col
-            } else {
-                columns += mutableListOf(n.staffStep)
-                n.accidentalColumn = columns.lastIndex
-            }
-        }
-        return columns.size
+        val columns = accidentalColumns(notes.map { n -> n.staffStep.takeIf { n.accidental != null } })
+        columns.forEachIndexed { i, c -> notes[i].accidentalColumn = c ?: 0 }
+        return columnCount(columns)
     }
 
     private fun planRest(event: RestEvent): RestEventPlan {

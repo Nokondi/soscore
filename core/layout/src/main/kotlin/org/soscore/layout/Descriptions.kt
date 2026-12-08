@@ -1,6 +1,7 @@
 package org.soscore.layout
 
 import kotlin.math.abs
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
@@ -12,6 +13,10 @@ import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Endings
 import org.soscore.model.Event
+import org.soscore.model.Glide
+import org.soscore.model.GlideSpan
+import org.soscore.model.Glides
+import org.soscore.model.Grace
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
 import org.soscore.model.MeasureTimes
@@ -116,6 +121,8 @@ object Descriptions {
 
         is DirectionContent.Hairpin -> HairpinNames.of(content.crescendo)
 
+        is DirectionContent.Pedal -> "pedal"
+
         is DirectionContent.Text -> "text, ${content.text}"
 
         is DirectionContent.Tempo -> {
@@ -211,6 +218,43 @@ object ArticulationNames {
         Articulation.entries.filter { it in marks }.joinToString("") { ", ${of(it)}" }
 }
 
+/** Arpeggios by name: "arpeggio", "arpeggio up", "arpeggio down". */
+object ArpeggioNames {
+    fun of(a: Arpeggio): String = when (a) {
+        Arpeggio.PLAIN -> "arpeggio"
+        Arpeggio.UP -> "arpeggio up"
+        Arpeggio.DOWN -> "arpeggio down"
+    }
+
+    /** ", arpeggio up": [arpeggio] as it's spoken after a chord's length, or nothing. */
+    fun words(arpeggio: Arpeggio?): String = arpeggio?.let { ", ${of(it)}" }.orEmpty()
+}
+
+/** Grace notes by name: "acciaccatura", "appoggiatura". */
+object GraceNames {
+    fun of(grace: Grace): String = name(grace.slashed)
+
+    /** An acciaccatura if [slashed], an appoggiatura if not. */
+    fun name(slashed: Boolean): String = if (slashed) "acciaccatura" else "appoggiatura"
+}
+
+/** Glides by name: "glissando", "slide". */
+object GlideNames {
+    fun of(g: Glide): String = g.name.lowercase()
+
+    /** ", glissando to G 4", ", slide to the chord on E 4": [span] as it's spoken with the note it starts from. */
+    fun words(span: GlideSpan?): String {
+        span ?: return ""
+        val notes = span.to.notes
+        val to = if (notes.size == 1) {
+            Descriptions.pitch(notes[0].pitch)
+        } else {
+            "the chord on ${Descriptions.pitch(notes.minBy { it.pitch.midi }.pitch)}"
+        }
+        return ", ${of(span.kind)} to $to"
+    }
+}
+
 /** ", slur ends, slur starts": [ends] slurs ending on a note, and one starting there if [starts], as they're met. */
 private fun slurWords(ends: Int, starts: Boolean): String {
     val ending = when (ends) {
@@ -268,6 +312,9 @@ class ScoreDescriber(score: Score) {
     private val slurStarts = mutableSetOf<ElementId>()
     private val slurEnds = mutableMapOf<ElementId, Int>()
 
+    /** The glides, by the note or chord each starts from. */
+    private val glides = mutableMapOf<ElementId, GlideSpan>()
+
     init {
         for (part in score.parts) {
             for (staff in 0 until part.staves) {
@@ -276,6 +323,7 @@ class ScoreDescriber(score: Score) {
                     slurStarts += slur.from
                     slurEnds.merge(slur.to, 1, Int::plus)
                 }
+                for (glide in Glides.of(events)) glides[glide.from.id] = glide
                 events.forEachIndexed { e, event ->
                     val next = events.getOrNull(e + 1) as? NoteEvent
                     (event as? NoteEvent)?.notes?.forEachIndexed { i, note ->
@@ -327,13 +375,25 @@ class ScoreDescriber(score: Score) {
 
     fun describe(ref: ElementRef): String = when (ref) {
         is ElementRef.NoteRef -> note(ref)
+
+        is ElementRef.GraceRef -> events[ref.eventId]?.let { (located, event) ->
+            graceWords(ref, event)?.let { "$it, ${measure(located, ref.eventId)}" }
+        }.orEmpty()
+
         is ElementRef.EventRef -> event(ref)
+
         is ElementRef.AttributeRef -> attribute(ref)
+
         is ElementRef.StaffRef -> staff(ref)
+
         is ElementRef.TextRef -> text(ref)
+
         is ElementRef.BarlineRef -> barline(ref)
+
         is ElementRef.DirectionRef -> direction(ref)
+
         is ElementRef.EndingRef -> measures[ref.measureId]?.let { endingWords(it.part, it.index) }.orEmpty()
+
         is ElementRef.RangeRef -> range(ref)
     }
 
@@ -366,9 +426,10 @@ class ScoreDescriber(score: Score) {
             key in tiedForward -> ", tied to the next note"
             else -> ""
         }
-        val marks = ArticulationNames.words(event.articulations)
+        val marks = ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations)
         val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
-        return "$pitch, $value note$chord$marks$tie$slurs, ${measure(located, ref.eventId)}"
+        val glide = GlideNames.words(glides[ref.eventId])
+        return "$pitch, $value note$chord$marks$tie$slurs$glide, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -384,8 +445,8 @@ class ScoreDescriber(score: Score) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            } + ArticulationNames.words(event.articulations) +
-                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts)
+            } + ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations) +
+                slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts) + GlideNames.words(glides[event.id])
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
     }
@@ -468,8 +529,8 @@ class ScoreDescriber(score: Score) {
     private fun direction(ref: ElementRef.DirectionRef): String {
         val (located, direction) = directions[ref.directionId] ?: return ""
         val beat = Descriptions.beat(direction.offset, located.time)
-        val end = (direction.content as? DirectionContent.Hairpin)?.let { hairpin ->
-            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + hairpin.length, true)
+        val end = (direction.content as? DirectionContent.Lasting)?.let { lasting ->
+            val end = MeasureTimes.locate(starts, starts[located.index] + direction.offset + lasting.length, true)
             located.part.measures.getOrNull(end.measure)?.id?.let(measures::get)?.let { at ->
                 ", to " + hairpinEnd(end, starts, number(at), at.time)
             }
@@ -500,3 +561,18 @@ private fun hairpinEnd(end: Moment, starts: List<Int>, number: Int, time: TimeSi
     } else {
         "${Descriptions.beat(end.offset, time)}, measure $number"
     }
+
+/** A grace note before [event], as it's spoken before where it is: "acciaccatura, D 5, before C 5". */
+private fun graceWords(ref: ElementRef.GraceRef, event: Event): String? {
+    val note = event as? NoteEvent ?: return null
+    val grace = note.graces.getOrNull(ref.grace) ?: return null
+    val pitch = grace.pitches.getOrNull(ref.noteIndex)?.let(Descriptions::pitch) ?: return null
+    val size = grace.pitches.size
+    val chord = if (size > 1) ", note ${ref.noteIndex + 1} of $size in grace chord" else ""
+    val before = if (note.notes.size == 1) {
+        Descriptions.pitch(note.notes[0].pitch)
+    } else {
+        "the chord on ${Descriptions.pitch(note.notes.minBy { it.pitch.midi }.pitch)}"
+    }
+    return "${GraceNames.of(grace)}, $pitch$chord, before $before"
+}

@@ -7,6 +7,7 @@ import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
 import org.soscore.model.Event
+import org.soscore.model.Grace
 import org.soscore.model.Measure
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
@@ -24,10 +25,14 @@ internal object StaffWriting {
         val stops = p.hairpinStops[index to s].orEmpty().map { (offset, number) ->
             offset to { x: Xml, from: Int -> x.hairpinStop(p, s, number, offset - from) }
         }
+        val pedals = p.pedalStops[index to s].orEmpty().map { (offset, pedal) ->
+            offset to { x: Xml, from: Int -> x.pedal(p, s, pedal, "stop", offset - from) }
+        }
         val own = m.directions.filter { it.staff == s }.map { d ->
             d.offset to { x: Xml, from: Int -> x.direction(p, d, d.offset - from) }
         }
-        val directions = (stops + own).sortedBy { it.first }.toMutableList()
+        // Where one pedal comes up as the next goes down, the one coming up first.
+        val directions = (stops + pedals + own).sortedBy { it.first }.toMutableList()
         val accidentals = AccidentalState(p.key)
         // Each beamed note's beams, by event, worked out as the layout does.
         val beamGroups = Beaming.groups(events, p.time, m.pickup)
@@ -68,7 +73,7 @@ internal object StaffWriting {
         durationType(rest.duration)
         timeModification(rest.duration)
         if (p.part.staves > 1) text("staff", s + 1)
-        notations(tieStop = false, tieStart = false, emptyList(), tuplet, rest.articulations)
+        notations(tieStop = false, tieStart = false, emptyList(), tuplet, NoteMarks(rest.articulations))
         p.tiedIn[s].clear()
     }
 
@@ -84,6 +89,7 @@ internal object StaffWriting {
         val tiedIn = p.tiedIn[s].toSet()
         val slurs = p.slurMarks[event.id].orEmpty()
         val stem = stemUp?.takeIf { Stems.hasStem(event) }?.let { if (it) "up" else "down" }
+        for (grace in event.graces) grace(p, grace, s, accidentals)
         event.notes.forEachIndexed { i, note ->
             note(
                 p,
@@ -136,8 +142,30 @@ internal object StaffWriting {
             stem?.let { text("stem", it) }
             if (p.part.staves > 1) text("staff", s + 1)
             beams.forEachIndexed { level, type -> text("beam", BEAM_TYPES.getValue(type), "number" to "${level + 1}") }
-            // A chord's articulations go on its first note, as its slurs do.
-            notations(tieStop, note.tiedToNext, slurs, tuplet, if (chord) emptySet() else event.articulations)
+            // A chord's articulations go on its first note, as its slurs do; its arpeggio on every note, as it's
+            // usually written.
+            val articulations = if (chord) emptySet() else event.articulations
+            val glides = p.glideMarks[event.id to event.notes.indexOf(note)].orEmpty()
+            notations(tieStop, note.tiedToNext, slurs, tuplet, NoteMarks(articulations, event.arpeggio, glides))
+        }
+
+    /** [grace] as `<note>`s with `<grace>`, before the note it goes before: a grace chord's further notes `<chord>`. */
+    private fun Xml.grace(p: PartWriter, grace: Grace, s: Int, accidentals: AccidentalState) =
+        grace.pitches.forEachIndexed { i, pitch ->
+            tag("note") {
+                tag("grace", "slash" to if (grace.slashed) "yes" else null)
+                if (i > 0) tag("chord")
+                tag("pitch") {
+                    text("step", pitch.step.name)
+                    if (pitch.alter != 0) text("alter", pitch.alter)
+                    text("octave", pitch.octave)
+                }
+                text("voice", voice(s))
+                text("type", TYPES.getValue(grace.value))
+                accidentals.accidentalFor(pitch)?.let { text("accidental", ACCIDENTALS.getValue(it)) }
+                text("stem", "up")
+                if (p.part.staves > 1) text("staff", s + 1)
+            }
         }
 
     private fun Xml.durationType(d: Duration) {
@@ -146,12 +174,7 @@ internal object StaffWriting {
     }
 
     private fun Xml.direction(p: PartWriter, d: Direction, offset: Int) {
-        val placement = when (d.placement) {
-            Placement.ABOVE -> "above"
-            Placement.BELOW -> "below"
-            null -> null
-        }
-        tag("direction", "placement" to placement) {
+        tag("direction", "placement" to placementOf(d.placement)) {
             when (val c = d.content) {
                 is DirectionContent.Dynamic -> tag("direction-type") {
                     tag("dynamics") { tag(c.mark.name.lowercase()) }
@@ -165,6 +188,8 @@ internal object StaffWriting {
                     val type = if (c.crescendo) "crescendo" else "diminuendo"
                     tag("wedge", "type" to type, "number" to "${p.hairpinNumbers[d.id] ?: 1}")
                 }
+
+                is DirectionContent.Pedal -> pedalType(c, "start")
             }
             if (offset != 0) text("offset", p.units(offset))
             if (p.part.staves > 1) text("staff", d.staff + 1)

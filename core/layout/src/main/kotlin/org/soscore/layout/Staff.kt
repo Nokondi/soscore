@@ -80,6 +80,20 @@ internal object Engraving {
     /** Accidentals closer than this many staff steps would collide and go in separate columns. */
     const val ACCIDENTAL_CLEARANCE_STEPS = 6
 
+    /** An arpeggio's wavy line: how far it waves to each side, how long a wave is, and how thick it is. */
+    const val ARPEGGIO_AMPLITUDE = 0.2f
+    const val ARPEGGIO_WAVELENGTH = 0.8f
+    const val ARPEGGIO_THICKNESS = 0.13f
+
+    /** Gap between an arpeggio and the chord, its accidentals and any notehead set to its left. */
+    const val ARPEGGIO_GAP = 0.3f
+
+    /** Room an arpeggio takes left of its chord. */
+    const val ARPEGGIO_WIDTH = 2 * ARPEGGIO_AMPLITUDE + ARPEGGIO_GAP
+
+    /** Room after a note that glides to the next, so its line can be seen. */
+    const val GLIDE_ROOM = 1.5f
+
     /** Extra room around symbols for tapping. */
     const val HIT_SLOP = 0.3f
     const val NOTE_HIT_SLOP = 0.25f

@@ -1,8 +1,10 @@
 package org.soscore.musicxml
 
 import kotlin.math.roundToInt
+import org.soscore.model.Arpeggio
 import org.soscore.model.Duration
 import org.soscore.model.Event
+import org.soscore.model.Grace
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
 import org.soscore.model.NoteValue
@@ -16,7 +18,7 @@ internal object NoteReading {
 
     fun read(m: MeasureReader, n: XmlNode) {
         if (n.has("grace")) {
-            m.part.warn("Grace notes were left out")
+            grace(m, n)
             return
         }
         // A chord note starts with the note before it, and is left out if that note was.
@@ -33,7 +35,18 @@ internal object NoteReading {
             place(m.placed[staff], Placed(start, event, length), isChord)
             // A chord's note is merged into the chord's event, which its slurs belong to.
             val placed = m.placed[staff].last().event
+            // Grace notes read since the last note go before this one, or are left out before a rest.
+            val graces = m.pendingGraces[staff]
+            if (graces.isNotEmpty() && !isChord) {
+                if (placed is NoteEvent) {
+                    m.placed[staff].last().event = placed.copy(graces = placed.graces + graces)
+                } else {
+                    m.part.warn(GRACES_LEFT_OUT)
+                }
+                graces.clear()
+            }
             m.part.slurs.read(n, placed.id, staff, placed is RestEvent)
+            m.part.glides.read(n, placed.id, staff, placed is RestEvent)
         }
     }
 
@@ -60,6 +73,7 @@ internal object NoteReading {
                 duration,
                 StemReading.direction(n.childText("stem")),
                 articulations = marks,
+                arpeggio = arpeggio(n),
             )
 
             else -> null
@@ -72,10 +86,11 @@ internal object NoteReading {
         val chord = previous?.takeIf { isChord && it.start == p.start }?.event as? NoteEvent
         val event = p.event
         when {
-            // A chord's articulations are those of any of its notes.
+            // A chord's articulations and arpeggio are those of any of its notes.
             chord != null && event is NoteEvent -> previous.event = chord.copy(
                 notes = chord.notes + event.notes,
                 articulations = chord.articulations + event.articulations,
+                arpeggio = chord.arpeggio ?: event.arpeggio,
             )
 
             isChord && event is RestEvent -> Unit
@@ -148,6 +163,36 @@ internal object NoteReading {
     /** `<accidental>` values that a pitch's alteration fully describes. */
     private val STANDARD_ACCIDENTALS = setOf("sharp", "flat", "natural", "double-sharp", "sharp-sharp", "flat-flat")
 
+    /**
+     * A grace note [n], kept until the next note on its staff, which it goes before: a grace chord's further notes
+     * join the grace note before. An acciaccatura has a slash.
+     */
+    private fun grace(m: MeasureReader, n: XmlNode) {
+        val staff = (n.childText("staff")?.toIntOrNull() ?: 1) - 1
+        if (!keep(m, n, staff, n.childText("voice") ?: "1")) return
+        val pitch = n.child("pitch")?.let { pitch(m, it) } ?: return m.part.warn(GRACES_LEFT_OUT)
+        val pending = m.pendingGraces[staff]
+        if (n.has("chord") && pending.isNotEmpty()) {
+            pending[pending.lastIndex] = pending.last().let { it.copy(pitches = it.pitches + pitch) }
+        } else {
+            val value = NOTE_TYPES[n.childText("type")] ?: NoteValue.EIGHTH
+            pending += Grace(listOf(pitch), value, slashed = n.child("grace")?.attr("slash") == "yes")
+        }
+    }
+
+    /** What's said of grace notes SOScore can't keep. */
+    const val GRACES_LEFT_OUT = "Grace notes after a note, or before a rest, were left out"
+
+    /** The arpeggio [n] is part of, from its `<arpeggiate>`: rolled up, down, or plainly. */
+    private fun arpeggio(n: XmlNode): Arpeggio? {
+        val mark = n.children("notations").firstNotNullOfOrNull { it.child("arpeggiate") } ?: return null
+        return when (mark.attr("direction")) {
+            "up" -> Arpeggio.UP
+            "down" -> Arpeggio.DOWN
+            else -> Arpeggio.PLAIN
+        }
+    }
+
     private fun warnAboutMarkings(m: MeasureReader, n: XmlNode) {
         if (n.has("lyric")) m.part.warn("Lyrics were left out")
         n.child("accidental")?.let { warnAboutAccidental(m, it) }
@@ -182,10 +227,7 @@ internal object NoteReading {
     private val NOTATIONS = mapOf(
         "ornaments" to "Ornaments, such as trills, were left out",
         "technical" to "Fingerings and other technical marks were left out",
-        "arpeggiate" to "Other note markings were left out",
         "non-arpeggiate" to "Other note markings were left out",
-        "glissando" to "Other note markings were left out",
-        "slide" to "Other note markings were left out",
         "dynamics" to "Some dynamics were left out",
         "accidental-mark" to "Other note markings were left out",
         "other-notation" to "Other note markings were left out",

@@ -21,12 +21,14 @@ import org.soscore.app.files.ScoreFile
 import org.soscore.app.files.ScoreOpener
 import org.soscore.app.files.ScoreSaver
 import org.soscore.app.sample.SampleScore
+import org.soscore.editing.ArpeggioEdits
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
 import org.soscore.editing.Edits
 import org.soscore.editing.Entry
+import org.soscore.editing.GlideEdits
 import org.soscore.editing.HairpinEdits
 import org.soscore.editing.InputCursor
 import org.soscore.editing.MeasureCheck
@@ -223,7 +225,7 @@ class EditorViewModel : ViewModel() {
         { change -> _state.update(change) },
         placeEdit,
         { make -> editing.edit(make(null)) },
-        { mark -> editing.chosen { score, selection -> ArticulationEdits.toggle(mark, score, selection) } },
+        { toggle -> editing.chosen(toggle) },
         { crescendo -> hairpinning.key(crescendo) },
         { armed -> arming.toggle(armed) },
     )
@@ -280,17 +282,20 @@ class EditorViewModel : ViewModel() {
                     edit(action)
                 }
             }
-            // The articulations panel, to put one on or take one off: those on it are also taken off as actions.
-            val marks = ScoreAction(ARTICULATIONS) {
-                update { it.copy(selection = selection) }
-                signs.open(SignKind.ARTICULATIONS)
-            }.takeIf { ArticulationEdits.events(score, selection).isNotEmpty() }
+            // The articulations and arpeggios panels, to put one on or take one off: those on it are also taken off
+            // as actions.
+            val panels = listOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS, SignKind.GRACES).map { kind ->
+                ScoreAction("${kind.label}…") {
+                    update { it.copy(selection = selection) }
+                    signs.open(kind)
+                }
+            }.takeIf { ArticulationEdits.events(score, selection).isNotEmpty() }.orEmpty()
             val play = PlayStart.at(score, ref)?.let { start ->
                 ScoreAction(if (ref is ElementRef.RangeRef) "Play these measures" else "Play from here") {
                     playback.play(start)
                 }
             }
-            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + listOfNotNull(marks, play)
+            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels + listOfNotNull(play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -1247,7 +1252,17 @@ class EditorViewModel : ViewModel() {
                 when (armed) {
                     is Armed.Sign -> s.perform(armed.make(s.cursor))
 
-                    is Armed.Mark -> mark(s, armed)
+                    is Armed.Mark -> onEvent(s, armed.name) { score, selection ->
+                        ArticulationEdits.toggle(armed.mark, score, selection)
+                    }
+
+                    is Armed.Roll -> onEvent(s, armed.name) { score, selection ->
+                        ArpeggioEdits.toggle(armed.arpeggio, score, selection)
+                    }
+
+                    is Armed.Line -> onEvent(s, armed.name) { score, selection ->
+                        GlideEdits.toggle(armed.glide, score, selection)
+                    }
 
                     is Armed.Hairpin -> hairpinning.toggleIn(s, armed.crescendo, HAIRPIN_END)
 
@@ -1270,12 +1285,15 @@ class EditorViewModel : ViewModel() {
             return said
         }
 
-        /** Puts [armed]'s articulation on the note or rest at the cursor, which it selects, or takes it off. */
-        private fun mark(s: EditSession, armed: Armed.Mark): String {
+        /**
+         * Puts the sign called [name] on the note or rest at the cursor, which it selects, or takes it off: the edit
+         * [toggle] gives for it.
+         */
+        private fun onEvent(s: EditSession, name: String, toggle: EditChoice): String {
             val event = Cursors.eventAt(s.score, s.cursor)
-                ?: return "Tap a note to put a ${armed.name} on it, or move the cursor to one."
+                ?: return "Tap a note to put a $name on it, or move the cursor to one."
             s.select(setOf(ElementRef.EventRef(event.id)))
-            return s.perform(ArticulationEdits.toggle(armed.mark, s.score, s.selection))
+            return s.perform(toggle(s.score, s.selection))
         }
     }
 

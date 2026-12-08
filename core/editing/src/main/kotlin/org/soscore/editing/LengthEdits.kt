@@ -69,6 +69,7 @@ object LengthEdits {
      */
     fun deletion(score: Score, selection: Set<ElementRef>): Edit {
         if (selection.firstOrNull() is ElementRef.RangeRef) return MeasureEdits.clear
+        if (selection.any { it is ElementRef.GraceRef }) return GraceEdits.remove
         if (selection.singleOrNull()?.let(MarkEdits::isMark) == true) return MarkEdits.remove
         val ref = selection.singleOrNull() as? ElementRef.NoteRef
         val chord = ref?.let { score.staffLines().note(it.eventId, it.noteIndex) }?.event?.notes?.size ?: 0
@@ -260,7 +261,8 @@ private object RemoveFromChord : Edit {
         ) {
             untiedInto(EventAt(note.line, note.position), setOf(note.pitch), changes)
         }
-        changes[event.id] = event.copy(notes = left)
+        // A single note can't be rolled.
+        changes[event.id] = event.copy(notes = left, arpeggio = event.arpeggio.takeIf { left.size > 1 })
         val selected = ElementRef.NoteRef(event.id, minOf(note.index, left.lastIndex))
         return EditResult.Done(score.replacingEvents(changes), setOf(selected), "Removed from the chord")
     }

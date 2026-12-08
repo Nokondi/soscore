@@ -63,10 +63,32 @@ enum class Articulation {
 /** Which way a note's stem points, when it's set rather than left to the layout. */
 enum class StemDirection { UP, DOWN }
 
+/** A chord rolled, its notes played one after another: upwards, unless an arrow says [UP] or [DOWN]. */
+enum class Arpeggio { PLAIN, UP, DOWN }
+
+/**
+ * How a note goes on to the next, as MusicXML has them: a [GLISSANDO] sounds the distinct notes between, a [SLIDE] is
+ * continuous.
+ */
+enum class Glide { GLISSANDO, SLIDE }
+
+/**
+ * A grace note, or a grace chord of [pitches], played before the note it's kept with, in that note's time, not the
+ * measure's: an acciaccatura if [slashed], crushed in quickly; an appoggiatura if not, taking time from the note.
+ * [value] is how it's written: an eighth, usually.
+ */
+data class Grace(val pitches: List<Pitch>, val value: NoteValue = NoteValue.EIGHTH, val slashed: Boolean = true) {
+    init {
+        require(pitches.isNotEmpty()) { "a grace note needs a pitch" }
+    }
+}
+
 /**
  * A single note or a chord. All notes share one duration and stem. The stem points the way [stem] says, or, if
  * it's null, the way engraving rules give for its notes. [slurTo] is the note or chord a slur from this one ends on,
- * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's.
+ * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's, as is
+ * its [arpeggio]. Its [glide] goes to the next note or chord on its staff ([Glides]). Its [graces] come before it, in
+ * order.
  */
 data class NoteEvent(
     override val id: ElementId,
@@ -75,6 +97,9 @@ data class NoteEvent(
     val stem: StemDirection? = null,
     val slurTo: ElementId? = null,
     override val articulations: Set<Articulation> = emptySet(),
+    val arpeggio: Arpeggio? = null,
+    val glide: Glide? = null,
+    val graces: List<Grace> = emptyList(),
 ) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }
@@ -217,10 +242,34 @@ sealed interface DirectionContent {
      * score as written, repeats not taken ([MeasureTimes]). Kept by its length, it ends at the same moment when the
      * measures are rebarred.
      */
-    data class Hairpin(val crescendo: Boolean, val length: Int) : DirectionContent {
+    data class Hairpin(val crescendo: Boolean, override val length: Int) : Lasting {
         init {
             require(length > 0) { "a hairpin needs a length, was $length" }
         }
+
+        override fun lasting(length: Int): Hairpin = copy(length = length)
+    }
+
+    /**
+     * The piano's sustain pedal, held down from its direction's moment for [length] ticks of the score as written,
+     * drawn with "Ped." where it goes down ([sign]) and a bracket [line] under the music, or either alone (with "*"
+     * where it comes up, if there's no line).
+     */
+    data class Pedal(override val length: Int, val line: Boolean = true, val sign: Boolean = true) : Lasting {
+        init {
+            require(length > 0) { "a pedal needs a length, was $length" }
+            require(line || sign) { "a pedal is drawn with a line, Ped., or both" }
+        }
+
+        override fun lasting(length: Int): Pedal = copy(length = length)
+    }
+
+    /** A direction that lasts [length] ticks from its moment: a hairpin or a pedal mark. */
+    sealed interface Lasting : DirectionContent {
+        val length: Int
+
+        /** This, [length] ticks long. */
+        fun lasting(length: Int): Lasting
     }
 }
 

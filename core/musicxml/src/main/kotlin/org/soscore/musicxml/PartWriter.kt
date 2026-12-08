@@ -8,6 +8,7 @@ import org.soscore.model.ElementId
 import org.soscore.model.EndingBracket
 import org.soscore.model.Endings
 import org.soscore.model.Event
+import org.soscore.model.Glides
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -57,6 +58,22 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         }
     }
 
+    /**
+     * The `<glissando>` and `<slide>` marks each note carries, by event and note index: each glide's notes, paired
+     * from the lowest up, numbered from 1 within it, so a chord's glides are told apart.
+     */
+    val glideMarks: Map<Pair<ElementId, Int>, List<GlideMark>> =
+        buildMap<Pair<ElementId, Int>, MutableList<GlideMark>> {
+            for (staff in 0 until part.staves) {
+                for (glide in Glides.of(part, staff)) {
+                    glide.pairs.forEachIndexed { k, (a, b) ->
+                        getOrPut(glide.to.id to b) { mutableListOf() } += GlideMark(glide.kind, start = false, k + 1)
+                        getOrPut(glide.from.id to a) { mutableListOf() } += GlideMark(glide.kind, start = true, k + 1)
+                    }
+                }
+            }
+        }
+
     /** Where each measure starts in the part's time, for where its hairpins stop. */
     private val starts = MeasureTimes.starts(Score(ScoreMetadata(), listOf(part)))
 
@@ -69,6 +86,9 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
 
     /** Where each hairpin stops, by (measure index, staff): its offset in the measure and its number. */
     val hairpinStops: Map<Pair<Int, Int>, List<Pair<Int, Int>>>
+
+    /** Where each pedal comes up, by (measure index, staff): its offset in the measure, and the pedal. */
+    val pedalStops: Map<Pair<Int, Int>, List<Pair<Int, DirectionContent.Pedal>>>
 
     init {
         val hairpins = part.measures.flatMapIndexed { m, measure ->
@@ -90,6 +110,15 @@ internal class PartWriter(private val xml: Xml, val part: Part, private val id: 
         }
         hairpinNumbers = numbers
         hairpinStops = stops
+        val pedals = mutableMapOf<Pair<Int, Int>, MutableList<Pair<Int, DirectionContent.Pedal>>>()
+        part.measures.forEachIndexed { m, measure ->
+            for (d in measure.directions) {
+                val pedal = d.content as? DirectionContent.Pedal ?: continue
+                val end = MeasureTimes.locate(starts, starts[m] + d.offset + pedal.length, asEnd = true)
+                pedals.getOrPut(end.measure to d.staff) { mutableListOf() } += end.offset to pedal
+            }
+        }
+        pedalStops = pedals
     }
 
     /** For each staff, the pitches tied into the next event, carried across barlines. */

@@ -26,13 +26,20 @@ internal class HairpinSpan(
 internal fun LayoutPlan.hairpins(staff: Int, range: IntRange): List<HairpinSpan> =
     hairpinSpans[staff].filter { it.start.measure <= range.last && it.end.measure >= range.first }
 
-/** Staff [s]'s hairpins in [plan], each with where it starts and ends. */
-internal fun hairpinSpans(plan: LayoutPlan, s: Int): List<HairpinSpan> {
+/** The pedals on staff [staff] that a line of measures [range] shows some of. */
+internal fun LayoutPlan.pedals(staff: Int, range: IntRange): List<HairpinSpan> =
+    pedalSpans[staff].filter { it.start.measure <= range.last && it.end.measure >= range.first }
+
+/** Staff [s]'s hairpins in [plan], or its pedals if [pedals], each with where it starts and ends. */
+internal fun hairpinSpans(plan: LayoutPlan, s: Int, pedals: Boolean = false): List<HairpinSpan> {
     val staffInPart = plan.staves[s].staffInPart
     return plan.staves[s].part.measures.flatMapIndexed { m, measure ->
-        measure.directions.filter { it.staff == staffInPart && it.content is DirectionContent.Hairpin }.map { d ->
+        measure.directions.filter {
+            it.staff == staffInPart && it.content is DirectionContent.Lasting &&
+                (it.content is DirectionContent.Pedal) == pedals
+        }.map { d ->
             val from = plan.starts[m] + d.offset
-            val to = from + (d.content as DirectionContent.Hairpin).length
+            val to = from + (d.content as DirectionContent.Lasting).length
             HairpinSpan(d, from, to, Moment(m, d.offset), MeasureTimes.locate(plan.starts, to, asEnd = true))
         }
     }

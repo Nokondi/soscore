@@ -6,6 +6,7 @@ import org.soscore.layout.HairpinNames
 import org.soscore.layout.ScoreDescriber
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
+import org.soscore.model.ElementId
 import org.soscore.model.IdSource
 import org.soscore.model.MeasureTimes
 import org.soscore.model.Score
@@ -38,25 +39,35 @@ object HairpinEdits {
     fun between(crescendo: Boolean, from: InputCursor, to: InputCursor): Edit = HairpinBetween(crescendo, from, to)
 
     /** Makes the selected hairpin end where the next note or rest after its end starts, or at the end of the score. */
-    val lengthen: Edit = HairpinChange("Lengthen hairpin", "Lengthened") { score, at, hairpin ->
-        val end = at.tick + hairpin.length
-        val next = moments(score, at.part, at.staff).firstOrNull { it > end }
-            ?: return@HairpinChange EditResult.Refused("It runs to the end of the score already.")
-        hairpin.copy(length = next - at.tick)
-    }
+    val lengthen: Edit = lengthen("hairpin")
 
     /** Makes the selected hairpin end where the last note or rest before its end starts, but not at its start. */
-    val shorten: Edit = HairpinChange("Shorten hairpin", "Shortened") { score, at, hairpin ->
-        val end = at.tick + hairpin.length
+    val shorten: Edit = shorten("hairpin")
+
+    /** Lengthening the selected hairpin or pedal, called [what], a note at a time. */
+    internal fun lengthen(what: String): Edit = HairpinChange("Lengthen $what", "Lengthened") { score, at, lasting ->
+        val end = at.tick + lasting.length
+        val next = moments(score, at.part, at.staff).firstOrNull { it > end }
+            ?: return@HairpinChange EditResult.Refused("It runs to the end of the score already.")
+        // A pedal runs up to the next on its staff, not over it: one pedal is down at a time.
+        val clash = lasting is DirectionContent.Pedal &&
+            PedalEdits.overlaps(score, at.part, at.staff, at.tick until next, except = at.id)
+        if (clash) EditResult.Refused(PedalEdits.REACHES_NEXT) else lasting.lasting(next - at.tick)
+    }
+
+    /** Shortening the selected hairpin or pedal, called [what], a note at a time. */
+    internal fun shorten(what: String): Edit = HairpinChange("Shorten $what", "Shortened") { score, at, lasting ->
+        val end = at.tick + lasting.length
         val before = moments(score, at.part, at.staff).lastOrNull { it > at.tick && it < end }
             ?: return@HairpinChange EditResult.Refused(SHORTEST)
-        hairpin.copy(length = before - at.tick)
+        lasting.lasting(before - at.tick)
     }
 
     /** Changes the selected hairpin to a crescendo, or a diminuendo. */
     fun kind(crescendo: Boolean): Edit =
-        HairpinChange("Change to ${HairpinNames.of(crescendo)}", "Changed") { _, _, hairpin ->
-            if (hairpin.crescendo == crescendo) {
+        HairpinChange("Change to ${HairpinNames.of(crescendo)}", "Changed") { _, _, lasting ->
+            val hairpin = lasting as? DirectionContent.Hairpin
+            if (hairpin == null || hairpin.crescendo == crescendo) {
                 EditResult.Refused("It's a ${HairpinNames.of(crescendo)} already.")
             } else {
                 hairpin.copy(crescendo = crescendo)
@@ -78,7 +89,7 @@ object HairpinEdits {
 }
 
 /** The moments a hairpin on staff [staff] of [part] can end at: where each note or rest starts, and the score's end. */
-private fun moments(score: Score, part: Int, staff: Int): List<Int> {
+internal fun moments(score: Score, part: Int, staff: Int): List<Int> {
     val starts = MeasureTimes.starts(score)
     val events = score.parts[part].measures.flatMapIndexed { m, measure ->
         var t = starts[m]
@@ -88,7 +99,7 @@ private fun moments(score: Score, part: Int, staff: Int): List<Int> {
 }
 
 /** A hairpin's place: its part and staff, its measure, and its moment in the score's time. */
-private class HairpinAt(val part: Int, val staff: Int, val measure: Int, val tick: Int)
+private class HairpinAt(val part: Int, val staff: Int, val measure: Int, val tick: Int, val id: ElementId)
 
 /** [score] with a new hairpin [content] on [spot], selected, said as it's described: "Added. crescendo hairpin, …". */
 private fun added(score: Score, spot: Spot, content: DirectionContent.Hairpin, ids: IdSource): EditResult.Done {
@@ -151,19 +162,19 @@ private class HairpinBetween(
 private class HairpinChange(
     override val name: String,
     private val done: String,
-    private val change: (Score, HairpinAt, DirectionContent.Hairpin) -> Any,
+    private val change: (Score, HairpinAt, DirectionContent.Lasting) -> Any,
 ) : Edit {
     override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
         val id = selection.firstNotNullOfOrNull { (it as? ElementRef.DirectionRef)?.directionId }
         val found = id?.let { score.findDirection(it) }
-        val hairpin = found?.direction?.content as? DirectionContent.Hairpin
-            ?: return EditResult.Refused("Select a hairpin first.")
+        val hairpin = found?.direction?.content as? DirectionContent.Lasting
+            ?: return EditResult.Refused("Select a hairpin or pedal first.")
         val start = MeasureTimes.starts(score)[found.measure] + found.direction.offset
-        val at = HairpinAt(found.part, found.direction.staff, found.measure, start)
+        val at = HairpinAt(found.part, found.direction.staff, found.measure, start, found.direction.id)
         return when (val changed = change(score, at, hairpin)) {
             is EditResult -> changed
 
-            is DirectionContent.Hairpin -> EditResult.Done(
+            is DirectionContent.Lasting -> EditResult.Done(
                 score.withMeasure(found.part, found.measure) { m ->
                     m.copy(directions = m.directions.map { if (it.id == id) it.copy(content = changed) else it })
                 },
@@ -171,7 +182,7 @@ private class HairpinChange(
                 done,
             )
 
-            else -> error("A hairpin change gives a hairpin or a refusal")
+            else -> error("A hairpin or pedal change gives one, or a refusal")
         }
     }
 }

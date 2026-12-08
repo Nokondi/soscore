@@ -56,16 +56,21 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
+import org.soscore.editing.ArpeggioEdits
 import org.soscore.editing.ArticulationEdits
 import org.soscore.editing.Edits
+import org.soscore.editing.GlideEdits
 import org.soscore.editing.LengthEdits
 import org.soscore.editing.NoteEdits
 import org.soscore.editing.SelectionSummary
 import org.soscore.editing.SlurEdits
 import org.soscore.editing.TupletEdits
 import org.soscore.layout.Descriptions
+import org.soscore.layout.ElementRef
 import org.soscore.layout.TupletNames
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
+import org.soscore.model.Glide
 import org.soscore.model.NoteValue
 import org.soscore.model.Pitch
 
@@ -95,8 +100,14 @@ internal class PaletteState(
     val slurred: Boolean = false,
     /** The articulations the selection has (Edit mode), or the one chosen to place (Add mode). */
     val articulations: Set<Articulation> = emptySet(),
+    /** The arpeggio every selected chord has (Edit mode), or the one chosen to place (Add mode). */
+    val arpeggio: Arpeggio? = null,
+    /** The glide every selected note has (Edit mode), or the one chosen to place (Add mode). */
+    val glide: Glide? = null,
     /** The sign a tap or Enter places in Add mode, chosen in a panel, instead of a note or rest. */
     val armed: Armed? = null,
+    /** Whether the accidentals do anything: with a note selected, or, in Edit mode, a grace note. */
+    val accidentals: Boolean = noteSelected,
 ) {
     companion object {
         fun of(state: EditorUiState, selected: SelectionSummary?): PaletteState = if (state.mode == EditMode.ADD) {
@@ -114,6 +125,8 @@ internal class PaletteState(
                 playing = state.playing,
                 slurred = state.slurFrom != null,
                 articulations = setOfNotNull((state.armed as? Armed.Mark)?.mark),
+                arpeggio = (state.armed as? Armed.Roll)?.arpeggio,
+                glide = (state.armed as? Armed.Line)?.glide,
                 armed = state.armed,
             )
         } else {
@@ -131,6 +144,10 @@ internal class PaletteState(
                 tuplet = selected?.duration?.tuplet?.let(TupletNames::of),
                 slurred = selected != null && !selected.rest && SlurEdits.startsSlur(state.score, state.selection),
                 articulations = ArticulationEdits.on(state.score, state.selection),
+                arpeggio = ArpeggioEdits.on(state.score, state.selection),
+                glide = GlideEdits.on(state.score, state.selection),
+                accidentals = (selected != null && !selected.rest) ||
+                    state.selection.any { it is ElementRef.GraceRef },
             )
         }
     }
@@ -182,16 +199,18 @@ internal fun Palette(state: PaletteState, actions: PaletteActions, across: Boole
             }
             Divider(across)
             Group(across) {
-                Action("Sharp", state.noteSelected, { actions.accidental(Pitch.SHARP) }) { Glyph(SHARP) }
-                Action("Flat", state.noteSelected, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
-                Action("Natural", state.noteSelected, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
+                Action("Sharp", state.accidentals, { actions.accidental(Pitch.SHARP) }) { Glyph(SHARP) }
+                Action("Flat", state.accidentals, { actions.accidental(Pitch.FLAT) }) { Glyph(FLAT) }
+                Action("Natural", state.accidentals, { actions.accidental(Pitch.NATURAL) }) { Glyph(NATURAL) }
                 Toggle("Tie", state.tied, state.noteSelected, actions.tie, needs = A_NOTE) { TieIcon() }
                 val canSlur = state.noteSelected || (state.adding && state.slurred)
                 Toggle("Slur", state.slurred, canSlur, actions.slur, needs = A_NOTE) { SlurIcon() }
                 SignButton(SignKind.ARTICULATIONS, state, actions)
+                SignButton(SignKind.ARPEGGIOS, state, actions)
+                SignButton(SignKind.GRACES, state, actions)
             }
             Divider(across)
-            Group(across) { for (kind in SignKind.entries - SignKind.ARTICULATIONS) SignButton(kind, state, actions) }
+            Group(across) { for (kind in SignKind.entries - NOTE_MARKS) SignButton(kind, state, actions) }
         }
         if (across) {
             Across(state.adding, actions.setMode, groups, play = { PlayButton(state.playing, actions.play) })
@@ -373,11 +392,14 @@ private const val SLUR_TOP = 0.15f
 private const val SLUR_LEFT_HEAD = 0.9f
 private const val SLUR_RIGHT_HEAD = 0.65f
 
+/** The sign panels whose signs go on notes, beside Tie and Slur rather than with the other signs. */
+private val NOTE_MARKS = setOf(SignKind.ARTICULATIONS, SignKind.ARPEGGIOS, SignKind.GRACES)
+
 private val SIZE: Dp = 52.dp
 
 // A few dp spare, so rounding to pixels never pushes the second button onto a row of its own.
 private val COLUMN_WIDTH: Dp = (SIZE + 4.dp) * 2 + 12.dp
-private val ICON: Dp = 32.dp
+internal val ICON: Dp = 32.dp
 private val FOCUS_WIDTH: Dp = 3.dp
 private const val DISABLED_ALPHA = 0.38f
 private const val GLYPH_SCALE = 0.9f
@@ -393,7 +415,7 @@ private const val TIE_SIDE = 0.1f
 private const val TIE_ENDS = 0.6f
 private const val TIE_TOP = 0.2f
 private const val TIE_HEADS = 0.75f
-private val TIE_WIDTH: Dp = 3.dp
+internal val TIE_WIDTH: Dp = 3.dp
 
 private val LENGTH_NAMES = listOf("Whole", "Half", "Quarter", "Eighth", "Sixteenth", "Thirty-second")
 

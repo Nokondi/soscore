@@ -1,5 +1,6 @@
 package org.soscore.musicxml
 
+import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
 import org.soscore.model.Clef
@@ -10,6 +11,8 @@ import org.soscore.model.DynamicMark
 import org.soscore.model.ElementId
 import org.soscore.model.Ending
 import org.soscore.model.Event
+import org.soscore.model.Glide
+import org.soscore.model.Grace
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
 import org.soscore.model.Measure
@@ -31,8 +34,8 @@ import org.soscore.model.Tuplet
 /**
  * A score with every kind of content the model holds, on a grand staff and a single staff: all four clefs, a
  * pickup, key, time and mode changes, chords, dots, ties, accidentals, a measure rest, repeats, double and final
- * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, and all the metadata. Used by
- * the writer tests and the sample export.
+ * barlines, dynamics, text, a tempo mark, triplets with and without a bracket, a slur, an arpeggio, a glissando,
+ * grace notes, pedal marks, and all the metadata. Used by the writer tests and the sample export.
  */
 internal class EverythingScore {
     private var n = 0
@@ -80,11 +83,18 @@ internal class EverythingScore {
             listOf(Note(Pitch(Step.C, 4)), Note(Pitch(Step.E, 4, Pitch.FLAT)), Note(Pitch(Step.G, 4))),
             Duration.HALF,
             articulations = setOf(Articulation.TENUTO, Articulation.MARCATO, Articulation.FERMATA),
+            arpeggio = Arpeggio.UP,
         )
-        // A slur from the dotted quarter over the eighth to the chord.
-        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id)
+        // A slur from the dotted quarter over the eighth to the chord; an acciaccatura before it, and a grace chord.
+        val graces = listOf(
+            Grace(listOf(Pitch(Step.D, 5))),
+            // In the key, so they need no accidental.
+            Grace(listOf(Pitch(Step.B, 4, Pitch.FLAT), Pitch(Step.D, 5)), NoteValue.SIXTEENTH, slashed = false),
+        )
+        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id, graces = graces)
+        // It glides on to the chord.
         val staccato = note(Step.D, 5, Duration.EIGHTH)
-            .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT))
+            .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT), glide = Glide.GLISSANDO)
         val top = listOf(start, staccato, chord)
         val held = measureRest().copy(articulations = setOf(Articulation.FERMATA))
         return Measure(
@@ -97,11 +107,14 @@ internal class EverythingScore {
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
+                Direction(id(), 0, DirectionContent.Pedal(1920), staff = 1),
                 // In time order: sfz, a diminuendo above the lower staff, and a crescendo on into the next measure.
                 Direction(id(), 960, DirectionContent.Dynamic(DynamicMark.SFZ)),
                 Direction(id(), 960, DirectionContent.Hairpin(false, 960), staff = 1, placement = Placement.ABOVE),
                 Direction(id(), 1920, DirectionContent.Text("cresc."), placement = Placement.BELOW),
                 Direction(id(), 1920, DirectionContent.Hairpin(true, 2880)),
+                // Pedals on the lower staff, changed halfway: Ped. and a line, then a line alone.
+                Direction(id(), 1920, DirectionContent.Pedal(1920, line = true, sign = false), staff = 1),
             ),
         )
     }

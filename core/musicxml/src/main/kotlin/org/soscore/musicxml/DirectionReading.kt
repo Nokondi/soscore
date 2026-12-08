@@ -15,6 +15,7 @@ internal object DirectionReading {
     private class Gathered {
         val dynamics = mutableListOf<DirectionContent>()
         val wedges = mutableListOf<XmlNode>()
+        val pedals = mutableListOf<XmlNode>()
         val words = mutableListOf<String>()
         var metronome: Pair<Duration, Int>? = null
     }
@@ -44,6 +45,15 @@ internal object DirectionReading {
             m.directions += Direction(part.newId(), offset, content, staff, placement)
         }
         hairpins(m, g.wedges, offset, staff, placement)
+        pedals(m, g.pedals, offset, staff, placement)
+    }
+
+    /** A pedal's start is a direction, its length found when it comes up; a change ends one and starts another. */
+    private fun pedals(m: MeasureReader, pedals: List<XmlNode>, offset: Int, staff: Int, placement: Placement?) {
+        for (pedal in pedals) {
+            val (id, content) = m.part.hairpins.readPedal(pedal, staff, m.part.measures.size, offset) ?: continue
+            m.directions += Direction(id, offset, content, staff, placement)
+        }
     }
 
     /**
@@ -61,6 +71,8 @@ internal object DirectionReading {
             "dynamics" -> g.dynamics += dynamics(m, item)
 
             "wedge" -> g.wedges += item
+
+            "pedal" -> g.pedals += item
 
             // Whitespace kept where the file asks, as in <words xml:space="preserve">  dolce</words>.
             "words" -> item.words.takeIf { it.isNotBlank() }?.let(g.words::add)
@@ -96,7 +108,6 @@ internal object DirectionReading {
     }
 
     private val OTHER_DIRECTIONS = mapOf(
-        "pedal" to "Pedal marks were left out",
         "octave-shift" to "Octave lines, such as 8va, were left out",
         "rehearsal" to "Rehearsal marks were left out",
         "segno" to "Segno and coda signs were left out",

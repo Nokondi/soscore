@@ -17,15 +17,17 @@ SOScore is still in development. What it does now:
   palette, then tap where it goes or press Enter at the cursor. Edit mode changes the selection from the palette, the
   inspector, a symbol's menu, drags or the keyboard. Copy and paste, inserting and deleting measures, and undo and redo.
 - **Symbols:** notes, chords, rests, dots, ties, clefs, keys, time signatures, barlines and repeats, dynamics, text,
-  tempo marks, tuplets, slurs, articulations and fermatas, hairpins, and first and second endings.
+  tempo marks, tuplets, slurs, articulations and fermatas, hairpins, first and second endings, arpeggios,
+  glissandos and slides, grace notes, and pedal marks.
 - **Playback:** Android's built-in MIDI synthesizer plays from the start, the selection or the cursor, or a range
-  alone, with repeats, endings, tempo, dynamics and hairpins. The view follows the music.
+  alone, with repeats, endings, tempo, dynamics, hairpins, pedals, rolled chords, glides and grace notes. The view
+  follows the music.
 - **Accessibility:** everything works with TalkBack, the keyboard alone and Switch Access. Every symbol is spoken in
   words, and `Ctrl+/` lists the keyboard shortcuts.
 - **Tablets and phones:** laid out for tablets first, with a denser layout on narrower windows.
 
-Not yet: more than one voice per staff, lyrics, grace notes, ornaments, multi-measure rests, page layout overrides,
-part extraction, PDF export and transposition. See [docs/PLAN.md](docs/PLAN.md) for what's next.
+Not yet: lyrics, more than one voice per staff, chord symbols, D.S. and coda jumps, ornaments, multi-measure rests,
+page layout overrides, part extraction, PDF export and transposition. See [docs/PLAN.md](docs/PLAN.md) for what's next.
 
 ## Building
 

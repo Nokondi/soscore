@@ -57,6 +57,9 @@ internal class PartReader(
     /** The part's slurs, paired as its notes are read. */
     val slurs = SlurReading(this)
 
+    /** The part's glissandos and slides, paired as its notes are read. */
+    val glides = GlideReading(this)
+
     /** The ending the measure being read is in, from the measure it starts on until one it stops on. */
     var ending: Ending? = null
 
@@ -124,7 +127,9 @@ internal class PartReader(
 
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
     fun build(): Part = StemReading.kept(
-        hairpins.applied(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+        hairpins.applied(
+            glides.applied(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+        ),
     )
 
     companion object {

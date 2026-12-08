@@ -83,6 +83,7 @@ internal fun StaffDrawer.direction(direction: Direction, x: Float, space: Direct
         is DirectionContent.Text -> text(c.text, x, direction.placement == Placement.BELOW, space, owner)
         is DirectionContent.Tempo -> tempo(c, x, direction.placement == Placement.BELOW, space, owner)
         is DirectionContent.Dynamic, is DirectionContent.Hairpin -> error("Drawn in the line's row of dynamics")
+        is DirectionContent.Pedal -> error("Drawn under the staff, with the line's pedals")
     }
 }
 

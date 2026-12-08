@@ -15,6 +15,7 @@ import org.soscore.model.Glide
 import org.soscore.model.Grace
 import org.soscore.model.KeyMode
 import org.soscore.model.KeySignature
+import org.soscore.model.Lyric
 import org.soscore.model.Measure
 import org.soscore.model.Note
 import org.soscore.model.NoteEvent
@@ -27,6 +28,7 @@ import org.soscore.model.Score
 import org.soscore.model.ScoreMetadata
 import org.soscore.model.StaffMeasure
 import org.soscore.model.Step
+import org.soscore.model.Syllabic
 import org.soscore.model.TimeSignature
 import org.soscore.model.TimeSymbol
 import org.soscore.model.Tuplet
@@ -84,6 +86,7 @@ internal class EverythingScore {
             Duration.HALF,
             articulations = setOf(Articulation.TENUTO, Articulation.MARCATO, Articulation.FERMATA),
             arpeggio = Arpeggio.UP,
+            lyrics = listOf(Lyric(1, "lu", Syllabic.LAST)),
         )
         // A slur from the dotted quarter over the eighth to the chord; an acciaccatura before it, and a grace chord.
         val graces = listOf(
@@ -91,10 +94,17 @@ internal class EverythingScore {
             // In the key, so they need no accidental.
             Grace(listOf(Pitch(Step.B, 4, Pitch.FLAT), Pitch(Step.D, 5)), NoteValue.SIXTEENTH, slashed = false),
         )
-        val start = note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id, graces = graces)
+        // Words in two verses: a word of three syllables, and one held over the notes after it.
+        val words = listOf(Lyric(1, "Hal", Syllabic.FIRST), Lyric(2, "Oh", held = true, name = "refrain"))
+        val start =
+            note(Step.C, 5, Duration(NoteValue.QUARTER, 1)).copy(slurTo = chord.id, graces = graces, lyrics = words)
         // It glides on to the chord.
         val staccato = note(Step.D, 5, Duration.EIGHTH)
-            .copy(articulations = setOf(Articulation.STACCATO, Articulation.ACCENT), glide = Glide.GLISSANDO)
+            .copy(
+                articulations = setOf(Articulation.STACCATO, Articulation.ACCENT),
+                glide = Glide.GLISSANDO,
+                lyrics = listOf(Lyric(1, "le", Syllabic.MIDDLE)),
+            )
         val top = listOf(start, staccato, chord)
         val held = measureRest().copy(articulations = setOf(Articulation.FERMATA))
         return Measure(

@@ -63,6 +63,9 @@ internal class PartReader(
     /** The ending the measure being read is in, from the measure it starts on until one it stops on. */
     var ending: Ending? = null
 
+    /** The part's lyrics, its verses numbered as they're read. */
+    val lyrics = LyricReading(this)
+
     /** The part's hairpins, paired as its directions are read. */
     val hairpins = HairpinReading(this)
 

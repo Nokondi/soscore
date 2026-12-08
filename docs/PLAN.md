@@ -57,7 +57,7 @@ An Android app for creating and editing music scores, built for tablets first, t
 - Measures: insert, append, delete. Measure-duration validation, with underfull/overfull warnings
 - Basic dynamics (pp–ff) and text directions. Tempo marking
 
-**Deferred (planned, not v1):** multiple voices per staff (planned for Phase 8), tuplets (came in Phase 6), lyrics, articulations (came in Phase 6), grace notes, ornaments, multi-measure rests, page layout overrides, playback/MIDI, part extraction, PDF export, transposition.
+**Deferred (planned, not v1):** lyrics (planned for Phase 8), multiple voices per staff (Phase 9), chord symbols (Phase 10), repeats, jumps, rehearsal marks and multi-measure rests (Phase 11), ornaments and tremolos (Phase 12), octave lines and transposing instruments (Phase 13), fingering and technique marks (Phase 14), and the remaining import notices (Phase 15); tuplets and articulations (came in Phase 6); grace notes, arpeggios, glissandos and pedal marks (came in Phase 7); playback/MIDI (came in Phase 5); page layout overrides, part extraction, PDF export and transposing a score to another key.
 
 **Unsupported MusicXML content:** when a file contains elements we don't model yet, we keep the score readable, show a non-blocking notice ("Some elements in this file aren't supported yet and may be lost on save"), and log what was dropped. Later, opaque passthrough of unknown elements can improve round-trip fidelity.
 
@@ -560,7 +560,7 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
    - **Signs placed as notes are** (asked for in the hands-on, and as the Add mode design above always said): in Add mode, choosing a sign from a panel (a clef, key, time signature, barline, ending, dynamic, hairpin, text, tempo or articulation, or one made in the "Other…" dialog) or the palette's Triplet switch no longer places it at the cursor at once. It's picked (`Armed`), as a note length is, and the status line says how to place it ("Forte chosen. Tap the score to place it there, or press Enter to place it at the cursor."). A tap on a staff places it there and moves the cursor there, a see-through bar through the staff showing where while the finger or pen is down; `Enter`, or activating the input cursor with TalkBack or Switch Access ("Place forte here" among its actions too), places it at the cursor. It stays picked for the next tap; choosing a length, Rests, the same item again, or `Esc` goes back to notes ("Placing notes"). A hairpin starts at one tap and ends at the next; an articulation goes on the note or rest tapped, or at the cursor, or comes off it if it's there; a triplet, which the notes after it fill, goes back to notes once placed. The panel's button is shown filled and outlined while one of its signs is picked, and TalkBack reads it "Dynamics…, forte chosen"; no note length is shown chosen meanwhile, and the top bar, which shows the length entered ("Quarter notes", or "Quarter rests" with Rests on), shows the sign instead ("Forte"), cut short with an ellipsis past 240dp and read in full. Edit mode is as it was: select, then choose, which changes the selection. The keys (`A`–`G`, `R`, `<` and `>`, `Shift+P` and the rest, `Ctrl+3`) still act at once, as typing does. Checked by `SignsTest` and `EditorFlowTest` (a dynamic placed by two taps and a length going back to notes; a hairpin by two taps; a staccato with `Enter` and `Esc`; the Triplet switch).
 
 ### Phase 7 — More markings (≈3 weeks)
-- Markings players meet often that SOScore leaves out, before more than one voice (Phase 8): arpeggios, glissandos and slides, grace notes, then piano pedal marks. Each is read and written in MusicXML, drawn, played, spoken, and entered and edited from the keyboard, as accessibility actions and by touch, as Phase 6's symbols are. More markings may join this phase as steps.
+- Markings players meet often that SOScore leaves out, before lyrics (Phase 8) and more than one voice (Phase 9): arpeggios, glissandos and slides, grace notes, then piano pedal marks. Each is read and written in MusicXML, drawn, played, spoken, and entered and edited from the keyboard, as accessibility actions and by touch, as Phase 6's symbols are. More markings may join this phase as steps.
 - **Exit criteria:** each marking works with TalkBack, the keyboard alone and Switch Access (R4); the test suite's files with them open without the import notice listing them, and save them back.
 
 **Decisions: arpeggios**
@@ -616,7 +616,48 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
 
 **Later, not in this phase:** the bracket that says not to roll a chord, arpeggios across both staves of a grand staff, "gliss." text along the line, truly continuous slides, and keys of their own for these markings; grace notes after a note (after-graces) and before a rest, slurs from grace notes to their note, grace notes played before the beat, and keys of their own to add one; the soft (una corda) and sostenuto pedals, half-pedalling, and the sustain pedal sent to the synthesizer as MIDI's pedal message rather than as held notes.
 
-### Phase 8 — More than one voice on a staff (≈6 weeks)
+### Phase 8 — Lyrics (≈4 weeks)
+- The words sung to the notes, syllable by syllable, under the staff: songs, hymns, choral parts and lead sheets. Today the reader leaves them out ("Lyrics were left out"), the notice the test suite gives most after the voices one.
+- Each verse is read and written in MusicXML, drawn as engravers set it, spoken, and entered and edited from the keyboard, as accessibility actions and by touch. Lyrics aren't sung in playback.
+- **Exit criteria:** the test suite's files with lyrics (61a, 61b, 43f, and the others with a verse, such as 22a and 32a) open without the lyrics notice, are drawn as Gould sets them, and save back with their lyrics; a verse can be entered, read and corrected with TalkBack, the keyboard alone and Switch Access (R4). 42a, with lyrics in two voices, opens with voice 1's lyrics until Phase 9.
+
+**Decisions:**
+- **In the model:** a note or chord's lyrics (`NoteEvent.lyrics`), one per verse at most: its verse number, its text, where it falls in its word (a whole word, or its first, a middle or its last syllable), and whether it's held over the notes after it (a melisma, drawn as an extender line), up to the next note with a lyric in that verse. Lyrics belong to the note, as its articulations do, so edits that move, copy or split a note take them with it; a note split over a barline keeps them on its first part, and a tied note's lyric is on the note struck. A rest has no lyrics.
+- **Verses:** as many as a file has, numbered from 1; the editor enters up to eight. A score's verses line up: verse 2 is always the second line under the staff, whichever notes it's on.
+- **MusicXML:** `<lyric>` with its `number`, `<syllabic>`, `<text>` and `<extend>`; `<elision>` (two syllables on one note, joined by an undertie) is read as its two syllables with a space, with a notice, until it's drawn; a lyric's `placement="above"` is drawn below, with a notice. `name` (chorus, translation) is kept and written back, not shown.
+- **Drawn** (Gould): below the staff, each verse on its own line, every line of verses at one level across the line of music, clear of everything else of the staff; a syllable centred under its note, except one with an extender, which starts at the note; a hyphen between the syllables of a word, centred in the gap (two or more, evenly, in a wide one; none if they're too close, as engravers do); an extender, a thin line at the text's foot, from the end of the syllable to the end of the last note it's held over. Across a line break, a hyphen or extender is drawn again at the start of the next line. Spacing makes room for the words: a measure's columns are as wide as their notes or their syllables need, whichever is wider, so syllables never touch. The verse number is drawn before the first syllable of each verse ("1.", "2.").
+- **Selected and spoken:** each syllable is a symbol of its own (`ElementRef.LyricRef`, its note and verse), read just after its note and its marks, and reached by taps, the arrows, TalkBack and Switch Access. It's spoken as a syllable of its word, so a screen-reader user hears the word as well as the sound: "lyric, ri, in Gloria, verse 1, beat 2, measure 3"; "lyric, and, verse 2, …" for a whole word; "held over 3 notes" after a melisma. The note's own description says it has one ("C 4, quarter note, with lyrics, …"), not the text, so moving note by note isn't slowed by the words.
+- **Reading the words:** an action on a selected syllable or note, "Read the verse" (`Ctrl+Shift+L`), says the verse's words from there to the end of the line of music as words, joined, without the syllables' breaks ("Gloria in excelsis Deo"), for proof-reading a verse at speaking speed. It reads the text only, with no symbols or punctuation of the layout (hyphens and extenders aren't read).
+- **Words, not symbols:** a lyric's text is spoken as written: the shared descriptions (`Descriptions.kt`) mark it as text, so `Descriptions.spoken()` doesn't read a syllable "A" as the note name, and a hyphen or underscore typed is never read aloud.
+- **Entered** (as most editors do it, so habits carry over): `Ctrl+L` on a selected note, or the "Add lyrics" action and menu item, opens a text field under the note, labelled for screen readers with where it is ("Lyric, verse 1, under C 4, beat 1, measure 1"). In it:
+  - `Space` ends the word and moves to the next note; `-` ends the syllable, joins it to the next with a hyphen and moves on; `_` holds the syllable over the next note (a melisma); `Shift+Space`, `Shift+-` and `Shift+_` type them as text.
+  - `Shift+Tab` (or `Shift+Space` at the start of an empty field) goes back a note; `Ctrl+↓/↑` go to the verse below or above; `Enter` or `Esc` finishes.
+  - Each move announces the note it's now under ("D 4, beat 2"), and the field keeps focus, so typing goes on without leaving the keyboard; rests are skipped, and the end of the score finishes.
+  - **By touch, Switch Access and TalkBack:** the field has buttons beside it, each a standard control: "Next syllable" (joins with a hyphen), "Next word", "Hold over next note", "Previous note" and "Done". The phone's keyboard types the text; the buttons do what the keys do.
+- **Edited:** a selected syllable is changed by `Ctrl+L` or Enter, which opens the field on it; `Delete` removes it (and the hyphen before it becomes the end of the word). The inspector shows a selected syllable's text, verse, place in its word ("Whole word", "First syllable", "Middle syllable", "Last syllable") and whether it's held over the notes after it, each a standard control. Copy and paste of a range takes its lyrics.
+- **Lyricist:** the score's details already hold a lyricist; it's drawn on the first page as now.
+
+**Accessibility:**
+- Every lyric is a symbol with a spoken name, role and actions, from the layout's hit targets, as other symbols are; the reading order puts it after its note, so the order stays measure by measure.
+- **Keyboard:** entering, moving and correcting a verse need no mouse or touch; focus stays visible on the text field and moves back to the score on Done, at the last syllable entered.
+- **Announcements:** each move in the lyrics field says where it is; "Read the verse" speaks through an announcement, not a live region that would repeat.
+- **Pronunciation:** syllables alone ("glo", "ri") may be read oddly by text-to-speech, which is why each is spoken with its word. Samsung's speech engine ignores pronunciation markup (TtsSpans), so pronunciation is checked on the Tab S7 with a debug screen, and the words, not markup, carry it.
+- **Touch targets:** the lyrics field's buttons are 48dp, and the field and buttons respect the font scale; at large font sizes they wrap below the field rather than covering the score.
+- **Not by colour alone:** verses are told apart by line and number, not colour.
+
+**Steps**, in order:
+1. **Model and MusicXML:** `NoteEvent.lyrics`, `<lyric>` read and written, the lyrics notice gone; edits that move, split and copy notes keep them. The test suite round-trips with its lyrics; they're kept but not yet drawn.
+2. **Drawn:** syllables, hyphens, extenders and verse numbers, the verses' lines below the staff, spacing for the words, across line breaks; hit targets; the layout cache keyed by lyrics. Screenshot tests of 61a, 61b and 43f, looked through before recording.
+3. **Selected and spoken:** `ElementRef.LyricRef`, descriptions with the word, the reading order, "Read the verse"; description unit tests, including a syllable "A" and words with hyphens.
+4. **Entered:** the lyrics field, its keys and buttons, `Ctrl+L`, the "Add lyrics" action and menu item; the shortcuts list.
+5. **Edited:** changing and deleting syllables, the inspector, copy and paste.
+6. **Hands-on:** on the Tab S7 and a phone, with TalkBack, the keyboard alone and Switch Access: a hymn's verse entered and proof-read, and an imported song read through.
+
+**Risks:** spacing for words changes every measure with lyrics (keep to Gould's rules, checked against the test suite's screenshots); typing in a field that moves from note to note while TalkBack follows it (test on the Tab S7 early, in step 4); text-to-speech reading syllables.
+
+**Later, not in this phase:** elisions drawn with an undertie, lyrics above the staff, a chorus or translation set in italics, lyrics on rests, right-to-left and East Asian lyrics, and singing them (a vocal sound) in playback.
+
+### Phase 9 — More than one voice on a staff (≈6 weeks)
 - Two to four independent lines of rhythm on one staff, as piano, choral and guitar music writes them: a melody held over moving notes, soprano and alto on one staff, a bass note held under an accompaniment. Today the reader keeps only each staff's first voice and says so ("Second and later voices on a staff were left out, and only the first voice was kept"), the warning files most often give.
 - Each voice is read and written in MusicXML, drawn as engravers set them, played, spoken, and entered and edited from the keyboard, as accessibility actions and by touch.
 - **Exit criteria:** the test suite's files with more than one voice on a staff (03b, 21i, 42a, 42b, 46e, and the piano staves of 43a to 43j) open without the voices warning, are drawn as Gould sets them, and save back with their voices; a two-voice passage can be entered and edited with TalkBack, the keyboard alone and Switch Access (R4).
@@ -625,7 +666,7 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
 - **Up to four voices a staff**, as MusicXML files and other editors use. Where a measure has more than one voice on a staff, voices 1 and 3 have their stems up and voices 2 and 4 down, whatever their pitch; a voice alone in a measure has its stems by pitch, as now.
 - **In the model:** a `StaffMeasure` holds its voices, each an ordered list of events, voice 1 first. Each voice fills its measure, as a staff's events do now, with rests where it's silent. A voice's rests can be hidden (MusicXML's `print-object="no"`), as voices 2 to 4 usually are where they have nothing to play. So every voice keeps the rule that its events, in order, fill the measure, which rebalancing, tuplets, beaming and the measure check rely on.
 - **Voice 1 stays where it is:** a staff's `events` remain voice 1's, so code that doesn't know about voices yet keeps working while the phase goes on, and every score made so far is a score with one voice. Nothing about existing scores or files changes.
-- **What belongs to a voice:** chords, ties, slurs, beams, tuplets and articulations stay within their voice. A slur from one voice to another is left out on import, with the slur warning. Dynamics, hairpins, text, tempo marks and clefs stay on the staff, as now.
+- **What belongs to a voice:** chords, ties, slurs, beams, tuplets, articulations and lyrics (Phase 8) stay within their voice; each voice's verses are drawn on their own lines, voice 1's nearest the staff. A slur from one voice to another is left out on import, with the slur warning. Dynamics, hairpins, text, tempo marks and clefs stay on the staff, as now.
 - **Drawn as engravers set them** (Gould):
   - **Rests** move out of the other voice's way: voice 1's up, voice 2's down. A whole-measure rest in one voice, while the other has notes, sits above or below the staff's middle.
   - **Noteheads:** a unison of the same length and notehead is shared; otherwise, and for notes a second apart, the voices' notes are set side by side, voice 2 to the right. Dots line up, and accidentals stack to the left of both voices' notes.
@@ -654,7 +695,86 @@ Steps, in order. Each step works with TalkBack, the keyboard alone and Switch Ac
 
 **Later, not in this phase:** notes crossing to another staff, more than four voices, a voice's own dynamics, moving a selection to another voice ("Move to voice 2"), and colouring voices as an option.
 
-**Total: ~20 weeks for one experienced Android developer.** Phases 1 and 2 can overlap if two people are working.
+### Phase 10 — Chord symbols (≈3 weeks)
+- The chord names above the staff that guitarists, pianists and bands play from: C, Am7, B♭m7♭5, G/B. With lyrics (Phase 8), they make lead sheets and songbooks. Today they're left out ("Chord symbols were left out").
+- **Exit criteria:** the test suite's chord-symbol files (71a, 71b, 71f, 71g, and 45k and 46g apart from their figured bass) open without the notice, are drawn and save back; chord symbols can be entered, read and corrected with TalkBack, the keyboard alone and Switch Access (R4).
+
+**Decisions:**
+- **In the model:** a chord symbol is a mark at a moment on a staff, as a dynamic is (`DirectionContent.ChordSymbol`): its root (a letter and an alteration), its kind (major, minor, seventh, major seventh, diminished, half-diminished, augmented, suspended, sixth, ninth and the rest of MusicXML's kinds), added and altered notes (♭5, ♯9, add 9), and a bass note for a slash chord. A chord symbol is a name, not notes: it doesn't change the staff's notes.
+- **MusicXML:** `<harmony>` with `<root>`, `<kind>` (and its `text`, which says how the file writes the kind, kept and used when drawn), `<degree>` and `<bass>`. `<frame>` (fretboard diagrams) is left out with a notice. Figured bass stays left out with its notice.
+- **Drawn:** above the staff, all of a line's at one level, clear of everything else; the root and bass as letters, sharps and flats as Bravura's symbols, the kind and alterations after the root, smaller and raised as most lead sheets set them ("Cmaj7", "F♯m7♭5", "G/B"). A chord symbol at a moment with no note is placed where that moment falls.
+- **Entered:** `Ctrl+K` (as in MuseScore), or the "Add chord symbol" action and menu item, opens a text field above the selected note, or the cursor's moment in Add mode, labelled with where it is. It's typed as chords are written: `b` and `#` for flat and sharp, `m`, `maj7`, `dim`, `sus4`, `/` for the bass ("Bbm7b5/F"). `Space` moves to the next beat, `Shift+Space` to the previous, `Enter` or `Esc` finishes. A name that can't be read is refused, saying what was understood ("I can read B flat minor seven, but not "x". Try Bbm7."). By touch, Switch Access and TalkBack: "Next beat", "Previous beat" and "Done" buttons beside the field.
+- **Spoken:** in words, never symbols: "chord symbol, B flat minor seven flat five, over F, beat 1, measure 3"; "C major", "G seven". The words come from `Descriptions.kt` and are unit-tested for every kind.
+- **Edited:** `Ctrl+K` or Enter on a selected chord symbol opens the field on it; `Delete` removes it; `Alt+←/→` moves it a beat, as a dynamic. The inspector shows its name in a text field. Copy and paste of a range takes its chord symbols.
+- **Played:** not in this phase; their names are read, not sounded.
+
+**Steps:** 1. Model, MusicXML and the names they're spoken by. 2. Drawn, with spacing and hit targets; screenshot tests of 71a, 71b and 71f. 3. Selected and spoken, in the reading order after the staff's notes at their moment. 4. Entered and edited: the field, its parsing and refusals, the inspector, the actions. 5. Hands-on, as each phase.
+
+**Later, not in this phase:** fretboard diagrams, playing chord symbols as an accompaniment, Roman numerals and Nashville numbers, transposing them with the music (comes with transposition), and figured bass.
+
+### Phase 11 — Repeats, jumps and rehearsal marks (≈4 weeks)
+- The marks that say where to go: segno and coda signs, D.C., D.S., Fine and To Coda, "play 3 times", endings without numbers, and rehearsal marks; and multi-measure rests, which shorten the measures players count. After lyrics and chord symbols, these complete lead sheets, which nearly always use D.S. al Coda. Today they're left out with notices ("Segno and coda signs were left out", "Repeat counts, such as play 3 times, were left out", "Endings without numbers were left out", "Rehearsal marks were left out").
+- **Exit criteria:** 31a, 31d and 02c to 02d open without those notices, are drawn and save back; playback follows the jumps; a rehearsal mark or a jump can be reached by keyboard and screen reader in one step.
+
+**Decisions:**
+- **In the model:** segno, coda, Fine and the jumps (D.C., D.S., al Fine, al Coda, To Coda) as marks on a measure, at its start or end, each with what it means for playing; a repeat's count (`Barline.REPEAT_END` played *n* times); an ending's text when it has no number; rehearsal marks as text marks of their own, boxed; multi-measure rests as how empty measures are shown, not a change to the measures.
+- **Played:** `PlayOrder` follows the jumps as players do: D.S. back to the segno, repeats not taken again after a jump (unless the score says so), To Coda to the coda, Fine to stop. Each rule is unit-tested against written-out orders.
+- **Drawn:** Bravura's segno and coda; jump text in italics above the staff, at the barline; rehearsal marks boxed, in bold, above the top staff; a multi-measure rest as the thick bar with its count, where every staff of every part rests for two or more whole measures with nothing else in them.
+- **Accessibility:** jumps and signs are spoken in words ("D.S. al Coda: back to the sign, then to the coda at To Coda"), never as symbols; a new "Go to…" dialog (`Ctrl+G`) lists measures, rehearsal marks, segno and coda, each a standard list item, so a screen-reader user jumps to "Rehearsal mark B" or "Coda" at once; the multi-measure rest is one symbol, read "rest, 8 measures, measures 9 to 16", and the arrows step over it as one.
+- **Entered:** a "Repeats and jumps…" panel (`Ctrl+Shift+R`) with the signs, the jumps and "Play … times"; rehearsal marks by `Ctrl+M` (lettered in order, A, B, C, by default), with the inspector to change their text.
+
+**Steps:** 1. Model and MusicXML (`<segno>`, `<coda>`, `<sound>`'s `dalsegno`, `tocoda` and `fine`, `<words>` for the jump's text, `times`, `<rehearsal>`, `<multiple-rest>`). 2. Playback order, with tests. 3. Drawn, multi-measure rests included. 4. Spoken, selected and "Go to…". 5. Entered and edited. 6. Hands-on.
+
+**Later, not in this phase:** measure repeat signs (%), a jump's own wording edited freely, and multi-measure rests in extracted parts (comes with part extraction).
+
+### Phase 12 — Ornaments and tremolos (≈3 weeks)
+- Trills (with or without a wavy line, and an accidental for the note trilled to), mordents and inverted mordents, turns and inverted turns, and tremolos: strokes through one note's stem, and between two notes. Common in classical piano, flute and string music. Today left out ("Ornaments, such as trills, were left out").
+- **Exit criteria:** 32a, 33a, 21g, 23e and 33j open without the ornaments notice, are drawn and save back, and the ornaments are played; each can be added and removed with TalkBack, the keyboard alone and Switch Access (R4).
+
+**Decisions:**
+- **In the model:** ornaments on a note, as articulations are, a trill's line lasting to a later note, and a tremolo's strokes on a note or joining two.
+- **Played** as players realise them, with the key's notes: a trill alternates with the note above at thirty-second notes; a mordent and turn are played in the note's first beat or less; a tremolo repeats the note (or alternates the two) at its strokes' value.
+- **Spoken** in words: "trill to B flat", "inverted mordent", "tremolo, 3 strokes".
+- **Entered:** an "Ornaments…" panel (`Ctrl+Shift+O`: `Ctrl+O` opens a file, and the sign panels' keys are checked before it, with Shift), checkboxes as the articulations panel's; a trill's line lengthened and shortened as a hairpin is (`Alt+Shift+←/→`).
+
+**Steps:** 1. Model and MusicXML (`<ornaments>`: `trill-mark`, `wavy-line`, `mordent`, `inverted-mordent`, `turn`, `inverted-turn`, `tremolo`, `accidental-mark`). 2. Drawn. 3. Played. 4. Spoken and entered. 5. Hands-on.
+
+**Later, not in this phase:** shakes, schleifers, a turn between notes (delayed turn), and ornaments' own accidentals below.
+
+### Phase 13 — Octave lines and transposing instruments (≈3 weeks)
+- Where what's written isn't what sounds: 8va, 8vb, 15ma and 15mb lines; octave clefs (the treble clef with an 8 below, for guitar and tenor voice); and transposing instruments (clarinet and trumpet in B♭, horn in F, alto saxophone in E♭), written at their own pitch. Today octave lines are left out, and transposition with a notice ("notes are shown at written pitch"), so these instruments play back at the wrong pitch.
+- **Exit criteria:** 33d to 33e and 72a to 72d open without those notices, are drawn and save back, and play at sounding pitch; a "Concert pitch" switch shows a transposing score as it sounds, and is reachable from the keyboard, a screen reader and Switch Access.
+
+**Decisions:**
+- **In the model:** octave lines as lasting directions (`DirectionContent.Lasting`, as hairpins and pedals); octave clefs as more `Clef`s; a part's transposition (its interval and its key's), from its instrument.
+- **Played** at sounding pitch: notes under an octave line moved an octave, a transposing part by its interval.
+- **Spoken:** a note says its pitch as written, which is what the player reads, and the octave line ("8va, measures 3 to 5"); with Concert pitch on, notes are spoken and shown as they sound, and the status line says which is on.
+- **Entered:** octave lines from a panel and lengthened as a hairpin is; octave clefs in the clefs panel; New Score's instruments gain their transpositions, and the score's details can change a part's.
+
+**Steps:** 1. Octave lines: model, MusicXML (`<octave-shift>`), drawing, playing, speech, entry. 2. Octave clefs. 3. Transposing instruments: model, MusicXML (`<transpose>`), playing, New Score's instruments. 4. Concert pitch. 5. Hands-on.
+
+**Later, not in this phase:** transposing a whole score or selection to another key, and percussion clefs and notation (a phase of its own, if wanted).
+
+### Phase 14 — Fingering and technique marks (≈3 weeks)
+- The marks that say how to play: fingering (1 to 5 for keyboard, 0 to 4 for strings), string numbers, up-bow and down-bow, harmonics, open and stopped, breath marks and caesuras, the less common accents (stress, unstress, soft accent), and the dynamics still left out (sfp, sffz, fz, pf and others). Today left out ("Fingerings and other technical marks were left out", "Dynamics other than … were left out").
+- **Exit criteria:** 32a and 32b open without those notices (71c's fingering too), are drawn and save back; each mark can be added and removed with TalkBack, the keyboard alone and Switch Access (R4).
+
+**Decisions:**
+- **In the model:** technical marks on a note, as articulations are; fingering as numbers on a note of a chord, which need their own place above or below each note.
+- **Spoken** in words: "finger 3", "down-bow", "natural harmonic", "breath mark".
+- **Played:** breath marks and caesuras as a short break; harmonics an octave or more up as the mark says; the dynamics as the others.
+- **Entered:** a "Technique…" panel (`Ctrl+Shift+F`) for the marks, and fingering typed: a key on a selected note (checked free on the Tab S7's keyboard first) opens a small field, `Space` to the next note, as lyrics are entered.
+
+**Steps:** 1. Model and MusicXML (`<technical>`, `<breath-mark>`, `<caesura>`, more of `<articulations>` and `<dynamics>`). 2. Drawn, fingering's placement included. 3. Spoken and played. 4. Entered. 5. Hands-on.
+
+**Later, not in this phase:** guitar tablature (71e), bends and other guitar techniques, and harp pedal diagrams.
+
+### Phase 15 — Finishing the import notices (≈3 weeks)
+- What's left of the notices a file can give, one by one, so the test suite's files open with as few as possible: cue notes; courtesy accidentals (kept and drawn as the file has them, in parentheses where it says); quarter-tone accidentals; unusual key signatures (keys with other accidentals) and time signatures (3+2/8, none); metronome marks other than a note = a number (a note = a note, ranges); credits other than composer and lyricist (arranger and others); articulations on rests; and a third staff on a part (organ).
+- **Exit criteria:** each of these is read, drawn, spoken, saved and edited, or decided against and listed in "Later" with its notice kept; a run of the whole test suite lists what notices remain, and the plan says why each one stays.
+- **Decisions** are made a step at a time, as Phase 6's were, each with its accessibility (in words when spoken, reachable without gestures) before it's built.
+
+**Total: ~57 weeks for one experienced Android developer:** Phases 0 to 7, ≈28 weeks, and Phases 8 to 15, ≈29 more. Phases 1 and 2 can overlap if two people are working; from Phase 11 on, the phases don't depend on each other, so they can be reordered or shared.
 
 ## 6. Testing strategy
 - **Unit (JVM):** model invariants (measure durations, pitch math), edit commands, undo/redo, and MusicXML parsing of each supported element.

@@ -60,6 +60,9 @@ internal class LayoutPlan(score: Score, private val options: LayoutOptions, plan
     /** Each staff's glissandos and slides, with the measures they start and end in. */
     val glideSpans: List<List<GlideLayout>> by lazy { staves.indices.map { glideLayouts(this, it) } }
 
+    /** Each staff's lyrics: its verses, syllables, hyphens and extenders. */
+    val lyrics: List<StaffLyrics> by lazy { staves.indices.map { staffLyrics(this, it) } }
+
     /** Each staff's slurs, as they're drawn: worked out once, as they can run across many measures. */
     val slurSpans: List<List<SlurSpan>> by lazy { staves.indices.map { slurSpans(this, it) } }
 

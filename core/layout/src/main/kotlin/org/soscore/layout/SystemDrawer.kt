@@ -70,6 +70,8 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             plan.ctx(s, first)?.let { d.attributes(start, it, atStart = true) }
             measures.forEachIndexed { k, g -> staffMeasure(d, s, g, measures.getOrNull(k + 1), pending) }
             d.lines(plan, s, sys.measureIndices, measures.first().contentLeft, right)
+            // Lyrics under the notes, ties and slurs; dynamics, hairpins and pedals under them.
+            d.lyrics(plan, s, measures, options.pageWidth)
             val hairpins = plan.hairpins(s, sys.measureIndices)
             val hairpinHits = d.lineDirections(plan, s, pending, hairpins, measures, options.pageWidth)
             // Pedals under everything else of the staff.

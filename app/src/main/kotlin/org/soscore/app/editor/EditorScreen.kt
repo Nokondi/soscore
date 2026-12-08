@@ -168,8 +168,8 @@ private fun defaultStatus(mode: EditMode): String = when (mode) {
 
 /**
  * Screen-wide shortcuts, wherever focus is: Control E switches mode, Control Z and Y undo and redo, Control O
- * opens a file, Control slash lists the shortcuts, and Control Shift V switches between the page and continuous
- * views.
+ * opens a file, Control slash lists the shortcuts, Control Shift V switches between the page and continuous
+ * views, and Control Shift L reads the selection's verse.
  */
 private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
@@ -183,6 +183,8 @@ private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: Ed
         event.key == Key.Slash -> viewModel.notices.showShortcuts()
 
         event.key == Key.V && event.isShiftPressed -> viewModel.views.toggle()
+
+        event.key == Key.L && event.isShiftPressed -> viewModel.selector.readVerse()
 
         else -> return false
     }

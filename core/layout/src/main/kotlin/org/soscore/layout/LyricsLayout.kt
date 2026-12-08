@@ -55,7 +55,9 @@ internal object LyricMetrics {
 internal class NoteAt(val measure: Int, val offset: Int, val event: NoteEvent)
 
 /** [lyric], sung to [note]. */
-internal class Syllable(val note: NoteAt, val lyric: Lyric)
+internal class Syllable(val note: NoteAt, val lyric: Lyric) {
+    val ref: ElementRef.LyricRef get() = ElementRef.LyricRef(note.event.id, lyric.verse)
+}
 
 /**
  * A line from syllable [from]: a hyphen to [next], the next syllable of its word, sung to [to]; or, without [next], an

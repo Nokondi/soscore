@@ -47,6 +47,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+Shift+G", "Control Shift G", "Add or remove an arpeggio, glissando or slide, from a list"),
             Shortcut("Ctrl+Shift+N", "Control Shift N", "Add a grace note before the note, from a list"),
             Shortcut("Ctrl+Shift+P", "Control Shift P", "Add a pedal mark under the note or measures, from a list"),
+            Shortcut("Ctrl+Shift+L", "Control Shift L", "Read the verse, as words, to the end of the line of music"),
             Shortcut("Insert", "Insert", "Insert measures before the selection, or the cursor's measure"),
             Shortcut("Ctrl+B", "Control B", "Add a measure at the end"),
             Shortcut(

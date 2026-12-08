@@ -32,7 +32,8 @@ data class PlayStart(val measure: Int, val offset: Int = 0, val until: Int? = nu
         fun at(score: Score, ref: ElementRef): PlayStart? = when (ref) {
             is ElementRef.RangeRef -> Ranges.span(score, ref)?.let { PlayStart(it.first, until = it.last) }
 
-            is ElementRef.NoteRef, is ElementRef.EventRef -> Cursors.at(score, ref)?.let {
+            // A syllable from the note it's sung to.
+            is ElementRef.NoteRef, is ElementRef.EventRef, is ElementRef.LyricRef -> Cursors.at(score, ref)?.let {
                 PlayStart(it.measure, it.tick)
             }
 

@@ -72,6 +72,9 @@ sealed interface ElementRef {
      */
     data class BarlineRef(val measureId: ElementId, val start: Boolean, val staff: Int = 0) : ElementRef
 
+    /** The syllable of verse [verse] sung to the note or chord [eventId]. */
+    data class LyricRef(val eventId: ElementId, val verse: Int) : ElementRef
+
     /** A dynamic, text or tempo mark. */
     data class DirectionRef(val directionId: ElementId) : ElementRef
 

@@ -248,6 +248,7 @@ class EditorViewModel : ViewModel() {
         playback::play,
         signs = { signs.open(it) },
         change = { kind, values -> signs.change(kind, values) },
+        readVerse = { selector.readVerse() },
     )
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
@@ -295,7 +296,12 @@ class EditorViewModel : ViewModel() {
                     playback.play(start)
                 }
             }
-            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels + listOfNotNull(play)
+            val read = ScoreAction("Read the verse") {
+                update { it.copy(selection = selection) }
+                selector.readVerse()
+            }.takeIf { VerseReading.canRead(score, ref) }
+            val all = (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels
+            return all + listOfNotNull(read, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -1326,6 +1332,9 @@ class EditorViewModel : ViewModel() {
         }
 
         fun clear() = update { it.copy(selection = emptySet(), status = "Nothing selected") }
+
+        /** Says the selection's verse as words, to the end of its line of music ([VerseReading]). */
+        fun readVerse() = update { it.copy(status = VerseReading.of(it.score, it.layout, it.selection, describer)) }
     }
 
     /** Shown when a key only works in Edit mode, saying [what] ("Moving between symbols") needs it. */

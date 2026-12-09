@@ -38,6 +38,30 @@ object LyricEdits {
     fun set(eventId: ElementId, verse: Int, text: String, end: LyricEnd, then: ElementId?): Edit =
         SetLyric(eventId, verse, text.trim(), end, then)
 
+    /**
+     * Takes away the selected syllable. The syllable before it in its word ends the word there, and the one after
+     * starts one, so no hyphen is left joining them across the gap.
+     */
+    val remove: Edit = RemoveLyric
+
+    /**
+     * Makes the selected syllable [lyric]: its text, its place in its word, whether it's held, or its verse, which it
+     * moves to, if that verse has no syllable on the note already.
+     */
+    fun change(lyric: Lyric): Edit = ChangeLyric(lyric)
+
+    /** The edits offered for [selection] as actions: removing a selected syllable. */
+    fun available(score: Score, selection: Set<ElementRef>): List<Edit> =
+        if (selected(score, selection) != null) listOf(remove) else emptyList()
+
+    /** The selected syllable, with its note, or null if a single syllable isn't selected. */
+    internal fun selected(score: Score, selection: Set<ElementRef>): Pair<EventAt, Lyric>? {
+        val ref = selection.singleOrNull() as? ElementRef.LyricRef ?: return null
+        val at = score.staffLines().event(ref.eventId) ?: return null
+        val lyric = (at.event as? NoteEvent)?.lyric(ref.verse) ?: return null
+        return at to lyric
+    }
+
     /** Whether setting [eventId]'s verse [verse] to [text], ending as [end], would change anything. */
     fun changes(score: Score, eventId: ElementId, verse: Int, text: String, end: LyricEnd): Boolean =
         SetLyric(eventId, verse, text.trim(), end, null).changed(score) != null
@@ -121,6 +145,58 @@ private class SetLyric(
         return changes.takeIf { it.isNotEmpty() }
     }
 }
+
+private object RemoveLyric : Edit {
+    override val name = "Remove lyric"
+
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+        val (at, lyric) = LyricEdits.selected(score, selection) ?: return EditResult.Refused(SELECT_A_SYLLABLE)
+        val verse = lyric.verse
+        val event = at.event as NoteEvent
+        val changes = HashMap<ElementId, NoteEvent>()
+        changes[event.id] = event.withLyric(verse, null)
+        // The word is broken where the syllable was: the one before ends it, the one after starts another.
+        val events = at.line.events.map { it.second }
+        val before = events.subList(0, at.position).lastOrNull { (it as? NoteEvent)?.lyric(verse) != null }
+        val after = events.drop(at.position + 1).firstOrNull { (it as? NoteEvent)?.lyric(verse) != null }
+        (before as? NoteEvent)?.let { b ->
+            val l = checkNotNull(b.lyric(verse))
+            if (lyric.syllabic.joinsPrevious && l.syllabic.joinsNext) {
+                changes[b.id] = b.withLyric(verse, l.copy(syllabic = Syllabic.of(l.syllabic.joinsPrevious, false)))
+            }
+        }
+        (after as? NoteEvent)?.let { a ->
+            val l = checkNotNull(a.lyric(verse))
+            if (lyric.syllabic.joinsNext && l.syllabic.joinsPrevious) {
+                changes[a.id] = a.withLyric(verse, l.copy(syllabic = Syllabic.of(false, l.syllabic.joinsNext)))
+            }
+        }
+        val done = "Removed the lyric ${Descriptions.text(lyric.text)}"
+        return EditResult.Done(score.replacingEvents(changes), setOf(ElementRef.NoteRef(event.id, 0)), done)
+    }
+}
+
+private class ChangeLyric(private val lyric: Lyric) : Edit {
+    override val name = "Change lyric"
+
+    override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
+        val (at, old) = LyricEdits.selected(score, selection) ?: return EditResult.Refused(SELECT_A_SYLLABLE)
+        val event = at.event as NoteEvent
+        if (lyric.verse != old.verse && event.lyric(lyric.verse) != null) {
+            return EditResult.Refused("The note has a syllable in verse ${lyric.verse} already.")
+        }
+        if (lyric == old) return EditResult.Refused("No change to the lyric.")
+        val changed = event.withLyric(old.verse, null).withLyric(lyric.verse, lyric)
+        val done = if (lyric.verse != old.verse) "Moved to verse ${lyric.verse}" else "Changed the lyric"
+        return EditResult.Done(
+            score.replacingEvents(mapOf(event.id to changed)),
+            setOf(ElementRef.LyricRef(event.id, lyric.verse)),
+            done,
+        )
+    }
+}
+
+private const val SELECT_A_SYLLABLE = "Select a syllable of the lyrics first."
 
 /** This note or chord with [lyric] as its verse [verse], or without one if it's null. */
 internal fun NoteEvent.withLyric(verse: Int, lyric: Lyric?): NoteEvent =

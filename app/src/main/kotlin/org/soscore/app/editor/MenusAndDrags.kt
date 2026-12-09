@@ -9,6 +9,7 @@ import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
+import org.soscore.editing.LyricEdits
 import org.soscore.editing.MarkEdits
 import org.soscore.editing.MeasureEdits
 import org.soscore.editing.MoveEdits
@@ -158,7 +159,11 @@ class Menus internal constructor(
         }.takeIf { VerseReading.canRead(state.value.score, ref) }
         // A syllable's menu: changing it, reading its verse, and playing from its note.
         if (ref is ElementRef.LyricRef) {
-            return listOf(MenuItem("Change lyric", true) { enterLyrics(ref) }) + listOfNotNull(read) +
+            val remove = MenuItem(LyricEdits.remove.name, true) {
+                select(ref)
+                editing.edit(LyricEdits.remove)
+            }
+            return listOf(MenuItem("Change lyric", true) { enterLyrics(ref) }, remove) + listOfNotNull(read) +
                 MenuItem("Play from here", start != null) { start?.let(play) }
         }
         if (ref !is ElementRef.RangeRef) {

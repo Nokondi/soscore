@@ -103,4 +103,56 @@ class LyricEditsTest {
         val two = done(LyricEdits.set(c, 2, "two", LyricEnd.WORD, d), one.score).score
         assertEquals(listOf(Lyric(1, "one"), Lyric(2, "two")), two.notes()[0].lyrics)
     }
+
+    private fun lyricOf(score: Score, i: Int, verse: Int = 1) = ElementRef.LyricRef(score.notes()[i].id, verse)
+
+    @Test
+    fun `Delete takes away a selected syllable, and the word is broken there, with no hyphen left`() {
+        val s = typed(
+            n.score("C5q D5q E5q F5q"),
+            "Glo" to LyricEnd.SYLLABLE,
+            "ri" to LyricEnd.SYLLABLE,
+            "a" to LyricEnd.WORD,
+        )
+        val selection = setOf<ElementRef>(lyricOf(s, 1))
+        assertEquals(LyricEdits.remove, LengthEdits.deletion(s, selection))
+        assertEquals(listOf("Remove lyric"), LyricEdits.available(s, selection).map { it.name })
+        val removed = assertIs<EditResult.Done>(LyricEdits.remove.apply(s, selection, IdSource.counting()))
+        assertEquals("Removed the lyric ri", removed.done)
+        assertEquals(setOf<ElementRef>(ElementRef.NoteRef(s.notes()[1].id, 0)), removed.selection)
+        assertEquals(
+            listOf(listOf(Lyric(1, "Glo")), emptyList(), listOf(Lyric(1, "a"))),
+            removed.score.notes().take(3).map { it.lyrics },
+        )
+    }
+
+    @Test
+    fun `the inspector shows a syllable and changes its text, place in its word, hold and verse`() {
+        val s = typed(n.score("C5q D5q E5h"), "Glo" to LyricEnd.SYLLABLE, "ri" to LyricEnd.WORD)
+        val ri = setOf<ElementRef>(lyricOf(s, 1))
+        val lyric = Lyric(1, "ri", Syllabic.LAST)
+        assertEquals(Inspection.OfLyric(lyric), Inspector.of(s, ri))
+        fun change(to: Lyric, from: Score = s, selection: Set<ElementRef> = ri) =
+            assertIs<EditResult.Done>(LyricEdits.change(to).apply(from, selection, IdSource.counting()))
+        assertEquals("ra", change(lyric.copy(text = "ra")).score.notes()[1].lyrics.single().text)
+        assertEquals(
+            Syllabic.MIDDLE,
+            change(lyric.copy(syllabic = Syllabic.MIDDLE)).score.notes()[1].lyrics.single().syllabic,
+        )
+        assertTrue(change(lyric.copy(held = true)).score.notes()[1].lyrics.single().held)
+        val moved = change(lyric.copy(verse = 2))
+        assertEquals(listOf(lyric.copy(verse = 2)), moved.score.notes()[1].lyrics)
+        assertEquals(setOf<ElementRef>(lyricOf(s, 1, 2)), moved.selection)
+        // A verse the note has a syllable in already is refused.
+        val both = done(LyricEdits.set(s.notes()[1].id, 3, "and", LyricEnd.WORD, null), s).score
+        assertIs<EditResult.Refused>(LyricEdits.change(lyric.copy(verse = 3)).apply(both, ri))
+    }
+
+    @Test
+    fun `a note copied and pasted takes its words with it`() {
+        val s = typed(n.score("C5q D5q E5h"), "Sing" to LyricEnd.WORD)
+        val onto = setOf<ElementRef>(ElementRef.NoteRef(s.notes()[1].id, 0))
+        val pasted = assertIs<EditResult.Done>(MoveEdits.paste(s.notes()[0]).apply(s, onto, IdSource.counting()))
+        assertEquals(listOf(Lyric(1, "Sing")), pasted.score.notes()[1].lyrics)
+    }
 }

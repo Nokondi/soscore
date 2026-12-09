@@ -3,7 +3,10 @@ package org.soscore.app.editor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +25,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.soscore.app.files.PickedFile
 import org.soscore.layout.ElementRef
+import org.soscore.model.NoteEvent
+import org.soscore.model.Syllabic
 
 /**
  * A song's lyrics, as a person reads them: reached with the arrows after their notes, each syllable heard with its
@@ -104,6 +109,40 @@ class LyricsFlowTest {
             false,
             "Read the verse" in viewModel.editing.actionsFor(ElementRef.EventRef(rest)).map { it.label },
         )
+    }
+
+    /** Waits for [condition], asking for the screen's nodes each time, which lets the edits' results come in. */
+    private fun waitFor(condition: () -> Boolean) = compose.waitUntil(TIMEOUT) {
+        compose.onAllNodes(hasText("")).fetchSemanticsNodes()
+        condition()
+    }
+
+    private fun firstEvents() = viewModel.state.value.score.parts[0].measures[0].staves[0].events.map {
+        it as NoteEvent
+    }
+
+    @Test
+    fun `Delete takes a syllable away, the inspector changes one, and Enter opens the lyrics field on one`() {
+        val events = firstEvents()
+        select(ElementRef.LyricRef(events[1].id, 1))
+        keys { pressKey(Key.Delete) }
+        status("Removed the lyric ri")
+        waitFor { firstEvents()[1].lyrics.isEmpty() }
+        assertEquals(Syllabic.WHOLE, firstEvents()[0].lyrics.single().syllabic, "Glo is a word of its own now")
+        // The inspector: "a" is now a word of its own too; made the first syllable of one, then held.
+        select(ElementRef.LyricRef(events[2].id, 1))
+        compose.onNodeWithContentDescription("Place in word, Whole word").performClick()
+        compose.onNodeWithContentDescription("First syllable").performClick()
+        status("Changed the lyric")
+        waitFor { firstEvents()[2].lyrics.single().syllabic == Syllabic.FIRST }
+        compose.onNode(hasText("Held over the notes after it") and isToggleable()).performClick()
+        waitFor { firstEvents()[2].lyrics.single().held }
+        // Enter on it opens the field, with its text to change.
+        keys { pressKey(Key.Enter) }
+        status("Lyric, verse 1, under E 5")
+        compose.onNode(hasSetTextAction()).assertTextContains("a")
+        compose.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Escape) }
+        waitFor { viewModel.state.value.lyricEntry == null }
     }
 
     /** A song: "Gloria in excelsis Deo" over two measures, then a rest. */

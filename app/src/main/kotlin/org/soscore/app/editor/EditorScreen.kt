@@ -62,6 +62,7 @@ import org.soscore.editing.LengthEdits
 import org.soscore.editing.MeasureCheck
 import org.soscore.editing.NoteEdits
 import org.soscore.layout.Descriptions
+import org.soscore.layout.ElementRef
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreView
 import org.soscore.render.ScoreViewState
@@ -268,10 +269,18 @@ private fun handleSelectionKey(event: KeyEvent, state: EditorUiState, viewModel:
     }
     when {
         event.key == Key.DirectionRight -> viewModel.selector.move(1)
+
         event.key == Key.DirectionLeft -> viewModel.selector.move(-1)
+
         event.key == Key.MoveHome -> viewModel.selector.first()
+
         event.key == Key.MoveEnd -> viewModel.selector.last()
+
         event.key == Key.Escape && state.selection.isNotEmpty() -> viewModel.selector.clear()
+
+        // Enter on a syllable opens the lyrics field on it, to change it.
+        event.key == Key.Enter && state.selection.firstOrNull() is ElementRef.LyricRef -> viewModel.lyrics.open()
+
         else -> return false
     }
     return true

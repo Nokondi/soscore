@@ -58,6 +58,8 @@ class Menus internal constructor(
     private val change: (SignKind, List<String>) -> Unit = { _, _ -> },
     /** Reads the selection's verse ([VerseReading]). */
     private val readVerse: () -> Unit = {},
+    /** Opens the lyrics field under a note or syllable ([LyricsEntering]). */
+    private val enterLyrics: (ElementRef) -> Unit = {},
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -154,9 +156,9 @@ class Menus internal constructor(
             select(ref)
             readVerse()
         }.takeIf { VerseReading.canRead(state.value.score, ref) }
-        // A syllable's menu: reading its verse, and playing from its note.
+        // A syllable's menu: changing it, reading its verse, and playing from its note.
         if (ref is ElementRef.LyricRef) {
-            return listOfNotNull(read) +
+            return listOf(MenuItem("Change lyric", true) { enterLyrics(ref) }) + listOfNotNull(read) +
                 MenuItem("Play from here", start != null) { start?.let(play) }
         }
         if (ref !is ElementRef.RangeRef) {
@@ -208,7 +210,8 @@ class Menus internal constructor(
         ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) } +
             MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) } +
             MenuItem(ARPEGGIOS, event != null) { signs(SignKind.ARPEGGIOS) } +
-            MenuItem(GRACES, event != null) { signs(SignKind.GRACES) }
+            MenuItem(GRACES, event != null) { signs(SignKind.GRACES) } +
+            MenuItem("Add lyrics", note) { enterLyrics(ref) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

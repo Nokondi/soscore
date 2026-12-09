@@ -85,8 +85,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
     // Start with keyboard focus on the score, so arrow keys work straight away.
     LaunchedEffect(Unit) { scoreFocus.requestFocus() }
     StopPlayingWhenLeft(viewModel.playback)
-    FocusScoreAfterSigns(state.signPanel != null || state.signDialog != null, scoreFocus)
-    val focusScore = rememberFocusScore(scoreFocus)
+    val focusScore = rememberFocusScore(scoreFocus, away = state.awayFromScore)
     FitTheView(compact, state, viewState, viewModel.views::follow)
 
     Scaffold(
@@ -130,6 +129,7 @@ fun EditorScreen(modifier: Modifier = Modifier, viewModel: EditorViewModel = vie
                         .onKeyEvent { event -> scoreKey(event, state, viewModel, viewState) },
                 )
                 state.menu?.let { ContextMenuView(it, viewModel.menus.items(it.ref), viewModel.menus::close) }
+                state.lyricEntry?.let { LyricField(it, viewModel.lyrics, viewState, state.layout) }
             }
         }
     }
@@ -169,7 +169,7 @@ private fun defaultStatus(mode: EditMode): String = when (mode) {
 /**
  * Screen-wide shortcuts, wherever focus is: Control E switches mode, Control Z and Y undo and redo, Control O
  * opens a file, Control slash lists the shortcuts, Control Shift V switches between the page and continuous
- * views, and Control Shift L reads the selection's verse.
+ * views, Control L opens the lyrics field under the selected note, and Control Shift L reads the selection's verse.
  */
 private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: EditorViewModel): Boolean {
     if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return false
@@ -185,6 +185,8 @@ private fun handleScreenKey(event: KeyEvent, state: EditorUiState, viewModel: Ed
         event.key == Key.V && event.isShiftPressed -> viewModel.views.toggle()
 
         event.key == Key.L && event.isShiftPressed -> viewModel.selector.readVerse()
+
+        event.key == Key.L -> viewModel.lyrics.open()
 
         else -> return false
     }

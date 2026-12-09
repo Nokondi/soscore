@@ -237,11 +237,14 @@ internal fun FocusScoreAfterSigns(open: Boolean, scoreFocus: FocusRequester) {
 }
 
 /**
- * Gives [scoreFocus] keyboard focus once the screen has settled, when what had focus has gone: a request, not done
- * at once, as it's made while the control is being taken away, and not at all once the score itself has gone.
+ * Gives [scoreFocus] keyboard focus once the screen has settled, when what had focus has gone, or when the panel,
+ * dialog or field that's [away] from the score closes: a request, not done at once, as it's made while the control is
+ * being taken away, and not at all once the score itself has gone.
  */
 @Composable
-internal fun rememberFocusScore(scoreFocus: FocusRequester): () -> Unit {
+internal fun rememberFocusScore(scoreFocus: FocusRequester, away: Boolean): () -> Unit {
+    // And when what took the keys away from the score goes, the keys come back to it.
+    FocusScoreAfterSigns(away, scoreFocus)
     var asked by remember { mutableIntStateOf(0) }
     LaunchedEffect(asked) { if (asked > 0) scoreFocus.requestFocus() }
     return remember { { asked++ } }

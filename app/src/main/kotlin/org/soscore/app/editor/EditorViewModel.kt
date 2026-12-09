@@ -144,7 +144,12 @@ data class EditorUiState(
     val confirmOverwrite: Boolean = false,
     /** The name to suggest for a MIDI file, while the system's picker is waiting to ask where to export one. */
     val exportMidi: String? = null,
+    /** The lyrics field, while it's open. */
+    val lyricEntry: LyricEntry? = null,
 ) {
+    /** Whether a sign panel, its dialog or the lyrics field has the keys, which go back to the score when it closes. */
+    val awayFromScore: Boolean get() = signPanel != null || signDialog != null || lyricEntry != null
+
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
 }
@@ -249,7 +254,14 @@ class EditorViewModel : ViewModel() {
         signs = { signs.open(it) },
         change = { kind, values -> signs.change(kind, values) },
         readVerse = { selector.readVerse() },
+        enterLyrics = { ref ->
+            selectOnly(ref)
+            lyrics.open()
+        },
     )
+
+    /** The lyrics field: entering a verse syllable by syllable. */
+    val lyrics = LyricsEntering(state, ::update, { editing.edit(it) }, ::describe)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -296,12 +308,16 @@ class EditorViewModel : ViewModel() {
                     playback.play(start)
                 }
             }
+            val enter = ScoreAction(if (ref is ElementRef.LyricRef) "Change lyric" else "Add lyrics") {
+                update { it.copy(selection = selection) }
+                lyrics.open()
+            }.takeIf { ref is ElementRef.LyricRef || Edits.selectedEvent(score, selection) is NoteEvent }
             val read = ScoreAction("Read the verse") {
                 update { it.copy(selection = selection) }
                 selector.readVerse()
             }.takeIf { VerseReading.canRead(score, ref) }
             val all = (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels
-            return all + listOfNotNull(read, play)
+            return all + listOfNotNull(enter, read, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */

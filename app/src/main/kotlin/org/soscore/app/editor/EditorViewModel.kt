@@ -261,7 +261,8 @@ class EditorViewModel : ViewModel() {
     )
 
     /** The lyrics field: entering a verse syllable by syllable. */
-    val lyrics = LyricsEntering(state, ::update, { editing.edit(it) }, ::describe)
+    val lyrics =
+        LyricsEntering(state, ::update, { e, changes, otherwise -> editing.editIf(e, changes, otherwise) }, ::describe)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -275,6 +276,13 @@ class EditorViewModel : ViewModel() {
          * still being made: tie or untie, for one.
          */
         fun chosen(choice: (Score, Set<ElementRef>) -> Edit) = runEdit { it.perform(choice(it.score, it.selection)) }
+
+        /**
+         * Makes [edit] if, once any edits still being made are made, [changes] says it changes the score; else says
+         * [otherwise], and changes nothing, so nothing is added to undo.
+         */
+        fun editIf(edit: Edit, changes: (Score) -> Boolean, otherwise: String) =
+            runEdit { if (changes(it.score)) it.perform(edit) else otherwise }
 
         fun undo() = runEdit { it.undo() }
 
@@ -903,6 +911,15 @@ class EditorViewModel : ViewModel() {
                 undoName = null,
                 redoName = null,
                 cursor = InputCursor.START,
+                // What was under way on the score this replaces, which names its notes and symbols: the lyrics
+                // field's note, a slur or hairpin being entered, a symbol's menu, a sign panel or its dialog.
+                lyricEntry = null,
+                slurFrom = null,
+                hairpinFrom = null,
+                menu = null,
+                signPanel = null,
+                signDialog = null,
+                signDialogValues = emptyList(),
             )
         }
     }

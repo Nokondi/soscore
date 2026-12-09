@@ -63,8 +63,10 @@ internal object NoteReading {
         }
         warnAboutMarkings(m, n)
         val pitch = n.child("pitch")?.let { pitch(m, it) }
-        val marks = ArticulationReading.of(m, n, rest = rest != null || pitch == null)
-        val lyrics = m.part.lyrics.of(n, rest = rest != null || pitch == null)
+        val silent = rest != null || pitch == null
+        val marks = ArticulationReading.of(m, n, rest = silent)
+        val lyrics = m.part.lyrics.of(n, rest = silent)
+        val extenderEnds = m.part.lyrics.extenderEnds(n, rest = silent)
         return when {
             rest != null -> RestEvent(m.part.newId(), duration, fullMeasure, marks)
 
@@ -76,6 +78,7 @@ internal object NoteReading {
                 articulations = marks,
                 arpeggio = arpeggio(n),
                 lyrics = lyrics,
+                extenderEnds = extenderEnds,
             )
 
             else -> null
@@ -95,6 +98,7 @@ internal object NoteReading {
                 articulations = chord.articulations + event.articulations,
                 arpeggio = chord.arpeggio ?: event.arpeggio,
                 lyrics = (chord.lyrics + event.lyrics).distinctBy { it.verse }.sortedBy { it.verse },
+                extenderEnds = chord.extenderEnds + event.extenderEnds,
             )
 
             isChord && event is RestEvent -> Unit

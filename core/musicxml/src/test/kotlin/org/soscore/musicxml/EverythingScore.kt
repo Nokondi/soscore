@@ -104,6 +104,8 @@ internal class EverythingScore {
                 articulations = setOf(Articulation.STACCATO, Articulation.ACCENT),
                 glide = Glide.GLISSANDO,
                 lyrics = listOf(Lyric(1, "le", Syllabic.MIDDLE)),
+                // Verse 2's held word, on the note before, is held over this one only.
+                extenderEnds = setOf(2),
             )
         val top = listOf(start, staccato, chord)
         val held = measureRest().copy(articulations = setOf(Articulation.FERMATA))

@@ -85,10 +85,13 @@ internal class StaffLyrics(
     fun spans(range: IntRange): List<LyricSpan> =
         spans.filter { it.from.note.measure <= range.last && it.to.measure >= range.first }
 
-    /** What the drawing of the line of measures [range] depends on, beyond its own measures. */
+    /**
+     * What the drawing of the line of measures [range] depends on, beyond its own measures: the hyphens and extenders
+     * running into or out of it, not those elsewhere, so an edit redraws only the lines it reaches.
+     */
     fun key(range: IntRange): List<Any> = listOf(
         verses,
-        spans.filter { it.from.note.measure < range.first || it.to.measure > range.last }.map { it.key },
+        spans(range).filter { it.from.note.measure < range.first || it.to.measure > range.last }.map { it.key },
         firsts.filter { it.note.measure in range }.map { it.note.event.id to it.lyric.verse },
     )
 
@@ -99,7 +102,8 @@ internal class StaffLyrics(
 
 /**
  * Staff [s]'s lyrics in [plan]. A syllable joined to the next of its word has a hyphen to it; one held over the notes
- * after it has an extender to the last of them before the next note with a syllable in its verse, or a rest.
+ * after it has an extender to the last of them before the next note with a syllable in its verse, or a rest, or to a
+ * note its extender stops on ([NoteEvent.extenderEnds]).
  */
 internal fun staffLyrics(plan: LayoutPlan, s: Int): StaffLyrics {
     val staffInPart = plan.staves[s].staffInPart
@@ -148,7 +152,13 @@ private class VerseScan(private val verse: Int) {
         val lyric = note?.event?.lyric(verse)
         when {
             note != null && lyric != null -> sung(Syllable(note, lyric))
-            note != null -> if (holding) heldTo = note
+
+            note != null -> if (holding) {
+                heldTo = note
+                // The file says the extender stops here.
+                if (verse in note.event.extenderEnds) endExtender()
+            }
+
             e is RestEvent -> endExtender()
         }
     }

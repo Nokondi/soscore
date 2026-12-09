@@ -188,8 +188,53 @@ class LyricsLayoutTest {
         assertEquals(hyphens(first).size + 2, hyphens(after).size)
     }
 
+    @Test
+    fun `a hyphen added within one line redraws only that line`() {
+        val measures = List(MANY) { listOf<Event>(note(d = Duration.WHOLE, lyrics = arrayOf(Lyric(1, "la")))) }
+        val layouter = ScoreLayouter()
+        val before = score(*measures.toTypedArray())
+        val lines = layouter.layout(before).pages.flatMap { it.systems }
+        assertTrue(lines.size > 2)
+        // Two words in the middle of the second line made one, joined by a hyphen: clear of the measures either side
+        // of the line, which its neighbours' drawing depends on too.
+        assertTrue(lines[1].measures.size >= 4)
+        val first = before.parts[0].measures.indexOfFirst { it.id == lines[1].measures[1].measureId }
+        val joined = before.copy(
+            parts = before.parts.map { part ->
+                part.copy(
+                    measures = part.measures.mapIndexed { i, m ->
+                        val syllabic = when (i) {
+                            first -> Syllabic.FIRST
+                            first + 1 -> Syllabic.LAST
+                            else -> return@mapIndexed m
+                        }
+                        m.copy(
+                            staves = m.staves.map { s ->
+                                s.copy(
+                                    events = s.events.map {
+                                        (it as NoteEvent).copy(lyrics = listOf(Lyric(1, "la", syllabic)))
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+        )
+        layouter.layout(joined)
+        assertEquals(1, layouter.lastWork.second, "lines drawn afresh")
+    }
+
     private companion object {
         const val MEASURES = 24
+        const val MANY = 80
         const val EPSILON = 0.001f
+    }
+
+    @Test
+    fun `an extender stops on the note a file says it does, though the notes after have no words`() {
+        val stop = note().copy(extenderEnds = setOf(1))
+        val page = pages(score(listOf(sung(Lyric(1, "Ah", held = true)), stop, note(), note()))).first()
+        assertEquals(noteX(page, 0, 1) + Engraving.headWidth, extenders(page).single().x2, 0.01f)
     }
 }

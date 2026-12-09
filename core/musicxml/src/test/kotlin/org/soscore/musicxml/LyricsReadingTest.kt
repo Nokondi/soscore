@@ -82,6 +82,21 @@ class LyricsReadingTest {
     }
 
     @Test
+    fun `a verse named before one numbered doesn't take its number, and is numbered after it`() {
+        val result = read(
+            doc(
+                note("C", lyric("Ref", number = "chorus")) + note("D", lyric("one", number = "1")) + note("E") +
+                    note("F"),
+            ),
+        )
+        assertEquals(emptyList(), result.warnings)
+        assertEquals(
+            listOf(listOf(Lyric(2, "Ref")), listOf(Lyric(1, "one")), emptyList(), emptyList()),
+            result.score.lyrics,
+        )
+    }
+
+    @Test
     fun `an elision is kept as its words with a space, and lyrics above the staff, on rests and grace notes noted`() {
         val elision = lyric("ma", "begin", inner = "<elision/><syllabic>end</syllabic><text>a</text>")
         val above = """<lyric number="1" placement="above"><text>up</text></lyric>"""
@@ -114,5 +129,21 @@ class LyricsReadingTest {
         assertEquals(first.lyrics, again.score.lyrics)
         assertEquals("chorus", (again.score.events[0] as NoteEvent).lyrics.single().name)
         assert("<extend/>" in xml || "<extend />" in xml) { xml }
+    }
+
+    @Test
+    fun `an extender's stop is kept on the note it stops on, and written back`() {
+        val stop = """<lyric number="1"><extend type="stop"/></lyric>"""
+        val first = read(
+            doc(note("C", lyric("Ah", inner = "<extend/>")) + note("D", stop) + note("E") + note("F")),
+        )
+        assertEquals(emptyList(), first.warnings)
+        val ends = first.score.events.map { (it as NoteEvent).extenderEnds }
+        assertEquals(listOf(emptySet(), setOf(1), emptySet(), emptySet()), ends)
+        val xml = first.score.toMusicXml()
+        val again = readMusicXml(xml)
+        assertEquals(emptyList(), again.warnings)
+        assertEquals(ends, again.score.events.map { (it as NoteEvent).extenderEnds })
+        assert("""<extend type="stop" />""" in xml || """<extend type="stop"/>""" in xml) { xml }
     }
 }

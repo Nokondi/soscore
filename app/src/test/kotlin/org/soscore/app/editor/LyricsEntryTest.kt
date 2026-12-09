@@ -158,6 +158,47 @@ class LyricsEntryTest {
         assertEquals(listOf(Lyric(1, "ma a-b")), lyrics()[0])
     }
 
+    @Test
+    fun `a button that moves the field gives the keys back to it, so the next syllable goes in`() {
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
+        status("Lyric, verse 1")
+        type("Glo")
+        // Tabbed to, as a keyboard user reaches it, then pressed.
+        val next = compose.onNodeWithText("Next syllable")
+        next.requestFocus()
+        next.assertIsFocused()
+        next.performKeyInput { pressKey(Key.Enter) }
+        status("Entered Glo. D 5")
+        waitFor { viewModel.state.value.lyricEntry?.eventId != firstNote }
+        field.assertIsFocused()
+        compose.onNodeWithText("Verse below").apply {
+            requestFocus()
+            performKeyInput { pressKey(Key.Enter) }
+        }
+        status("Verse 2, D 5")
+        field.assertIsFocused()
+    }
+
+    private val firstNote get() = viewModel.state.value.score.parts[0].measures[0].staves[0].events[0].id
+
+    @Test
+    fun `opening another score closes the lyrics field, which was under a note of the score before`() {
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.L) } }
+        status("Lyric, verse 1")
+        type("Ah")
+        compose.onNodeWithText("File").performClick()
+        compose.onNodeWithText("New score").performClick()
+        status("Create score")
+        compose.onNodeWithText("Create score").performClick()
+        // The notes entered are unsaved: they're let go, as "Don't save" does.
+        waitFor { viewModel.state.value.askSave != null }
+        compose.runOnUiThread { viewModel.documents.leaveWithoutSaving() }
+        status("New piano score")
+        // Closed with the old score, not left under a note that's gone.
+        assertEquals(null, viewModel.state.value.lyricEntry)
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size, "no field is left")
+    }
+
     private companion object {
         const val TIMEOUT = 10_000L
         const val STEPS = 10

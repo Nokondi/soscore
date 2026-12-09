@@ -7,6 +7,7 @@ import org.soscore.editing.LyricEnd
 import org.soscore.layout.ElementRef
 import org.soscore.model.ElementId
 import org.soscore.model.NoteEvent
+import org.soscore.model.Score
 
 /**
  * The lyrics field, while it's open: typing verse [verse] under the note or chord [eventId], with [text] typed so far.
@@ -24,7 +25,11 @@ data class LyricEntry(val eventId: ElementId, val verse: Int, val text: String, 
 class LyricsEntering internal constructor(
     private val state: StateFlow<EditorUiState>,
     private val update: ((EditorUiState) -> EditorUiState) -> Unit,
-    private val edit: (Edit) -> Unit,
+    /**
+     * Makes an edit if, once the edits still being made are made, the check given says it changes the score; else
+     * says the status given ([EditorViewModel.Editing.editIf]).
+     */
+    private val edit: (Edit, (Score) -> Boolean, String) -> Unit,
     private val describe: (ElementRef) -> String,
 ) {
     /**
@@ -50,24 +55,23 @@ class LyricsEntering internal constructor(
     }
 
     /**
-     * The field's text is now [text]. A space, hyphen or underscore typed at its end ends the syllable, as the keys
-     * do; returns false then, as the field moves on, and true where [text] is simply typed.
+     * The field's text is now [text]. A change ending in a space, hyphen or underscore ends the syllable, as the keys
+     * do: a key typed, or a soft keyboard committing or correcting a word with the space after it ("hel" to "hello ").
+     * The syllable is what comes before it. Returns false then, as the field moves on, and true where [text] is simply
+     * typed. Deleting back to a hyphen or space typed as text, or moving the caret, doesn't end it.
      */
     fun type(text: String): Boolean {
         val entry = state.value.lyricEntry ?: return false
-        val typed = text.takeIf { it.length == entry.text.length + 1 && it.startsWith(entry.text) }?.last()
-        val end = when (typed) {
+        val changed = text != entry.text && !entry.text.startsWith(text)
+        val end = when (text.lastOrNull()?.takeIf { changed }) {
             ' ' -> LyricEnd.WORD
             '-' -> LyricEnd.SYLLABLE
             '_' -> LyricEnd.HELD
             else -> null
         }
-        if (end != null) {
-            next(end)
-            return false
-        }
-        update { it.copy(lyricEntry = entry.copy(text = text)) }
-        return true
+        update { it.copy(lyricEntry = entry.copy(text = if (end != null) text.dropLast(1) else text)) }
+        if (end != null) next(end)
+        return end == null
     }
 
     /** The field's text is now [text], typed as it's written, with any space, hyphen or underscore in it. */
@@ -80,8 +84,9 @@ class LyricsEntering internal constructor(
     fun next(end: LyricEnd) {
         val entry = state.value.lyricEntry ?: return
         val to = LyricEdits.next(state.value.score, entry.eventId)
-        commit(entry, end, to)
-        if (to == null) close(entry, "End of the staff. Lyrics done.") else show(to, entry.verse, entry)
+        commit(entry, end, to) {
+            if (to == null) close(entry, "End of the staff. Lyrics done.") else show(to, entry.verse, entry)
+        }
     }
 
     /** Keeps the syllable as typed, and moves back a note. */
@@ -91,8 +96,7 @@ class LyricsEntering internal constructor(
             update { it.copy(status = "This is the first note on the staff.") }
             return
         }
-        commit(entry, LyricEnd.KEEP, to)
-        show(to, entry.verse, entry)
+        commit(entry, LyricEnd.KEEP, to) { show(to, entry.verse, entry) }
     }
 
     /** Keeps the syllable as typed, and moves to the verse [by] lines below (above, if negative), under this note. */
@@ -103,44 +107,52 @@ class LyricsEntering internal constructor(
             update { it.copy(status = "Verses go from 1 to ${LyricEdits.MAX_VERSES}.") }
             return
         }
-        commit(entry, LyricEnd.KEEP, entry.eventId)
-        show(entry.eventId, verse, entry)
+        commit(entry, LyricEnd.KEEP, entry.eventId) { show(entry.eventId, verse, entry) }
     }
 
     /** Keeps the syllable as typed, closes the field, and selects the syllable, or its note if it has none. */
     fun done() {
         val entry = state.value.lyricEntry ?: return
-        commit(entry, LyricEnd.KEEP, null)
-        close(entry, "Lyrics done.")
+        commit(entry, LyricEnd.KEEP, null) { close(entry, "Lyrics done.") }
     }
 
-    private fun close(entry: LyricEntry, status: String) {
+    /** Closes the field, selecting the syllable or its note. Returns what it says. */
+    private fun close(entry: LyricEntry, status: String): String {
         val sung = entry.text.isNotBlank()
         val ref = if (sung) ElementRef.LyricRef(entry.eventId, entry.verse) else ElementRef.NoteRef(entry.eventId, 0)
         typed.clear()
         update { it.copy(lyricEntry = null, selection = setOf(ref), status = status) }
+        return status
     }
 
-    /** Sets the syllable typed in [entry], ending as [end], if that changes it; [then] is the note to go to. */
-    private fun commit(entry: LyricEntry, end: LyricEnd, then: ElementId?) {
-        val score = state.value.score
-        typed[entry.eventId to entry.verse] = entry.text.trim()
-        if (LyricEdits.changes(score, entry.eventId, entry.verse, entry.text, end)) {
-            edit(LyricEdits.set(entry.eventId, entry.verse, entry.text, end, then))
-        }
+    /**
+     * Sets the syllable typed in [entry], ending as [end], if that changes it, and makes the [move] it ends with
+     * ([then] is the note the field goes to). Whether it changes anything is decided once the edits still being made
+     * are made: the score shown may not have them yet, and a syllable changed, then changed back before it does, must
+     * still be changed back. A move that changes nothing says what [move] says.
+     */
+    private fun commit(entry: LyricEntry, end: LyricEnd, then: ElementId?, move: () -> String) {
+        val (id, verse) = entry.eventId to entry.verse
+        val text = entry.text.trim()
+        typed[id to verse] = text
+        val said = move()
+        edit(LyricEdits.set(id, verse, text, end, then), { score ->
+            LyricEdits.changes(score, id, verse, text, end)
+        }, said)
     }
 
     /**
      * Opens the field under [eventId] in [verse], with its syllable there to change, selecting the note so the view
      * follows it. Says where it is, after a move from [from]; an edit made by the move says so itself.
      */
-    private fun show(eventId: ElementId, verse: Int, from: LyricEntry?) {
+    private fun show(eventId: ElementId, verse: Int, from: LyricEntry?): String {
         val note = ElementRef.NoteRef(eventId, 0)
         val where = describe(note)
         val text = typed[eventId to verse] ?: LyricEdits.lyric(state.value.score, eventId, verse)?.text.orEmpty()
         val entry = LyricEntry(eventId, verse, text, "Lyric, verse $verse, under $where")
         val said = if (from == null) "${entry.label}. $HOW" else "Verse $verse, $where"
         update { it.copy(lyricEntry = entry, selection = setOf(note), status = said) }
+        return said
     }
 
     private fun isNote(id: ElementId): Boolean =

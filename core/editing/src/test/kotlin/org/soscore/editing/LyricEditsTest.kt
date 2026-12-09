@@ -127,6 +127,26 @@ class LyricEditsTest {
     }
 
     @Test
+    fun `clearing a syllable in the lyrics field breaks its word there, as Delete does`() {
+        val s = typed(
+            n.score("C5q D5q E5q F5q"),
+            "Glo" to LyricEnd.SYLLABLE,
+            "ri" to LyricEnd.SYLLABLE,
+            "a" to LyricEnd.WORD,
+        )
+        val ri = s.notes()[1].id
+        val cleared = done(LyricEdits.set(ri, 1, "", LyricEnd.KEEP, null), s).score
+        assertEquals(
+            listOf(listOf(Lyric(1, "Glo")), emptyList(), listOf(Lyric(1, "a"))),
+            cleared.notes().take(3).map { it.lyrics },
+        )
+        // Cleared and held: the word's broken, and the syllable before is held over the note.
+        val held = done(LyricEdits.set(ri, 1, "", LyricEnd.HELD, null), s).score
+        assertEquals(listOf(Lyric(1, "Glo", held = true)), held.notes()[0].lyrics)
+        assertEquals(listOf(Lyric(1, "a")), held.notes()[2].lyrics)
+    }
+
+    @Test
     fun `the inspector shows a syllable and changes its text, place in its word, hold and verse`() {
         val s = typed(n.score("C5q D5q E5h"), "Glo" to LyricEnd.SYLLABLE, "ri" to LyricEnd.WORD)
         val ri = setOf<ElementRef>(lyricOf(s, 1))
@@ -154,5 +174,37 @@ class LyricEditsTest {
         val onto = setOf<ElementRef>(ElementRef.NoteRef(s.notes()[1].id, 0))
         val pasted = assertIs<EditResult.Done>(MoveEdits.paste(s.notes()[0]).apply(s, onto, IdSource.counting()))
         assertEquals(listOf(Lyric(1, "Sing")), pasted.score.notes()[1].lyrics)
+    }
+
+    @Test
+    fun `an extender's stop stays on the last part of a split note, and holding on past it takes it away`() {
+        val s = typed(n.score("C5h D5h", "E5w"), "Ah" to LyricEnd.HELD)
+        val d = s.notes()[1]
+        val stopped = s.copy(
+            parts = s.parts.map { p ->
+                p.copy(
+                    measures = p.measures.map { m ->
+                        m.copy(
+                            staves = m.staves.map { st ->
+                                st.copy(
+                                    events = st.events.map {
+                                        if (it.id == d.id) (it as NoteEvent).copy(extenderEnds = setOf(1)) else it
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            },
+        )
+        val longer = assertIs<EditResult.Done>(
+            LengthEdits.longer.apply(stopped, setOf(ElementRef.NoteRef(d.id, 0)), IdSource.counting()),
+        )
+        val parts = longer.score.notes().filter { it.notes.single().pitch == d.notes.single().pitch }
+        assertEquals(listOf(emptySet(), setOf(1)), parts.map { it.extenderEnds })
+        // "_" with nothing typed on the note after the stop: held on over it, and the stop's gone.
+        val e = stopped.notes()[2]
+        val held = done(LyricEdits.set(e.id, 1, "", LyricEnd.HELD, null), stopped).score
+        assertEquals(emptySet(), held.notes()[1].extenderEnds)
     }
 }

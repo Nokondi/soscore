@@ -131,7 +131,9 @@ internal class PartReader(
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
     fun build(): Part = StemReading.kept(
         hairpins.applied(
-            glides.applied(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+            glides.applied(
+                slurs.applied(lyrics.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+            ),
         ),
     )
 

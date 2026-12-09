@@ -148,7 +148,7 @@ internal object StaffWriting {
             val glides = p.glideMarks[event.id to event.notes.indexOf(note)].orEmpty()
             notations(tieStop, note.tiedToNext, slurs, tuplet, NoteMarks(articulations, event.arpeggio, glides))
             // A chord's lyrics go on its first note.
-            if (!chord) event.lyrics.forEach { lyric(it) }
+            if (!chord) lyrics(event)
         }
 
     /** [grace] as `<note>`s with `<grace>`, before the note it goes before: a grace chord's further notes `<chord>`. */

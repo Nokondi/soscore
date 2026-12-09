@@ -88,7 +88,8 @@ data class Grace(val pitches: List<Pitch>, val value: NoteValue = NoteValue.EIGH
  * it's null, the way engraving rules give for its notes. [slurTo] is the note or chord a slur from this one ends on,
  * later on its staff; whether it's drawn and played is up to [Slurs]. Its [articulations] are the whole chord's, as is
  * its [arpeggio]. Its [glide] goes to the next note or chord on its staff ([Glides]). Its [graces] come before it, in
- * order. Its [lyrics] are sung to it, one in a verse at most, in the order of their verses.
+ * order. Its [lyrics] are sung to it, one in a verse at most, in the order of their verses. In each of the verses
+ * [extenderEnds] has, the extender of a held syllable before it stops on it, the last note held, where a file says so.
  */
 data class NoteEvent(
     override val id: ElementId,
@@ -101,6 +102,7 @@ data class NoteEvent(
     val glide: Glide? = null,
     val graces: List<Grace> = emptyList(),
     val lyrics: List<Lyric> = emptyList(),
+    val extenderEnds: Set<Int> = emptySet(),
 ) : Event {
     init {
         require(notes.isNotEmpty()) { "a NoteEvent needs at least one note" }

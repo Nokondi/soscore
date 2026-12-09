@@ -118,31 +118,44 @@ private class SetLyric(
         val before = (at.position - 1 downTo 0).asSequence()
             .mapNotNull { at.line.events[it].second as? NoteEvent }
             .firstOrNull { it.lyric(verse) != null }
-        val existing = event.lyric(verse)
-        val changes = HashMap<ElementId, NoteEvent>()
-        if (text.isEmpty()) {
-            if (existing != null) changes[event.id] = event.withLyric(verse, null)
-            // Held with nothing typed: the syllable before holds over this note too.
-            val held = before?.lyric(verse)
-            if (end == LyricEnd.HELD && held != null && !held.held) {
-                changes[before.id] = before.withLyric(verse, held.copy(held = true))
-            }
-        } else {
-            val joinsPrevious = before?.lyric(verse)?.syllabic?.joinsNext == true
-            val lyric = when (end) {
-                LyricEnd.KEEP -> existing?.copy(text = text) ?: Lyric(verse, text, Syllabic.of(joinsPrevious, false))
-
-                else -> Lyric(
-                    verse,
-                    text,
-                    Syllabic.of(joinsPrevious, joinsNext = end == LyricEnd.SYLLABLE),
-                    held = end == LyricEnd.HELD,
-                    name = existing?.name,
-                )
-            }
-            if (lyric != existing) changes[event.id] = event.withLyric(verse, lyric)
-        }
+        val changes = if (text.isEmpty()) cleared(at, before) else typed(event, before)
         return changes.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Nothing typed under the note at [at]: its syllable, if any, taken away, as `Delete` does, breaking its word
+     * there; and held, the syllable [before] it held over this note too, past any stop a file gave its extender.
+     */
+    private fun cleared(at: EventAt, before: NoteEvent?): Map<ElementId, NoteEvent> {
+        val changes = HashMap<ElementId, NoteEvent>()
+        if ((at.event as NoteEvent).lyric(verse) != null) changes += removal(at, verse)
+        val now = before?.let { changes[it.id] ?: it }
+        val held = now?.lyric(verse)
+        if (end != LyricEnd.HELD || held == null) return changes
+        if (!held.held) changes[now.id] = now.withLyric(verse, held.copy(held = true))
+        for (k in at.line.indexOf(now.id) + 1..at.position) {
+            val e = (changes[at.line.events[k].second.id] ?: at.line.events[k].second) as? NoteEvent ?: continue
+            if (verse in e.extenderEnds) changes[e.id] = e.copy(extenderEnds = e.extenderEnds - verse)
+        }
+        return changes
+    }
+
+    /** The syllable typed, under [event], carrying on the word of the syllable [before] it if that goes on. */
+    private fun typed(event: NoteEvent, before: NoteEvent?): Map<ElementId, NoteEvent> {
+        val existing = event.lyric(verse)
+        val joinsPrevious = before?.lyric(verse)?.syllabic?.joinsNext == true
+        val lyric = when (end) {
+            LyricEnd.KEEP -> existing?.copy(text = text) ?: Lyric(verse, text, Syllabic.of(joinsPrevious, false))
+
+            else -> Lyric(
+                verse,
+                text,
+                Syllabic.of(joinsPrevious, joinsNext = end == LyricEnd.SYLLABLE),
+                held = end == LyricEnd.HELD,
+                name = existing?.name,
+            )
+        }
+        return if (lyric != existing) mapOf(event.id to event.withLyric(verse, lyric)) else emptyMap()
     }
 }
 
@@ -151,29 +164,38 @@ private object RemoveLyric : Edit {
 
     override fun apply(score: Score, selection: Set<ElementRef>, ids: IdSource): EditResult {
         val (at, lyric) = LyricEdits.selected(score, selection) ?: return EditResult.Refused(SELECT_A_SYLLABLE)
-        val verse = lyric.verse
-        val event = at.event as NoteEvent
-        val changes = HashMap<ElementId, NoteEvent>()
-        changes[event.id] = event.withLyric(verse, null)
-        // The word is broken where the syllable was: the one before ends it, the one after starts another.
-        val events = at.line.events.map { it.second }
-        val before = events.subList(0, at.position).lastOrNull { (it as? NoteEvent)?.lyric(verse) != null }
-        val after = events.drop(at.position + 1).firstOrNull { (it as? NoteEvent)?.lyric(verse) != null }
-        (before as? NoteEvent)?.let { b ->
-            val l = checkNotNull(b.lyric(verse))
-            if (lyric.syllabic.joinsPrevious && l.syllabic.joinsNext) {
-                changes[b.id] = b.withLyric(verse, l.copy(syllabic = Syllabic.of(l.syllabic.joinsPrevious, false)))
-            }
-        }
-        (after as? NoteEvent)?.let { a ->
-            val l = checkNotNull(a.lyric(verse))
-            if (lyric.syllabic.joinsNext && l.syllabic.joinsPrevious) {
-                changes[a.id] = a.withLyric(verse, l.copy(syllabic = Syllabic.of(false, l.syllabic.joinsNext)))
-            }
-        }
         val done = "Removed the lyric ${Descriptions.text(lyric.text)}"
-        return EditResult.Done(score.replacingEvents(changes), setOf(ElementRef.NoteRef(event.id, 0)), done)
+        val after = score.replacingEvents(removal(at, lyric.verse))
+        return EditResult.Done(after, setOf(ElementRef.NoteRef(at.event.id, 0)), done)
     }
+}
+
+/**
+ * The notes changed by taking away verse [verse]'s syllable from the note or chord at [at], as `Delete` and clearing
+ * it in the lyrics field both do: the word is broken where it was, so the syllable before ends its word and the one
+ * after starts one, and no hyphen joins them across the gap.
+ */
+private fun removal(at: EventAt, verse: Int): Map<ElementId, NoteEvent> {
+    val event = at.event as NoteEvent
+    val lyric = event.lyric(verse) ?: return emptyMap()
+    val changes = HashMap<ElementId, NoteEvent>()
+    changes[event.id] = event.withLyric(verse, null)
+    val events = at.line.events.map { it.second as? NoteEvent }
+    val before = events.subList(0, at.position).lastOrNull { it?.lyric(verse) != null }
+    val after = events.drop(at.position + 1).firstOrNull { it?.lyric(verse) != null }
+    before?.let { b ->
+        val l = checkNotNull(b.lyric(verse))
+        if (lyric.syllabic.joinsPrevious && l.syllabic.joinsNext) {
+            changes[b.id] = b.withLyric(verse, l.copy(syllabic = Syllabic.of(l.syllabic.joinsPrevious, false)))
+        }
+    }
+    after?.let { a ->
+        val l = checkNotNull(a.lyric(verse))
+        if (lyric.syllabic.joinsNext && l.syllabic.joinsPrevious) {
+            changes[a.id] = a.withLyric(verse, l.copy(syllabic = Syllabic.of(false, l.syllabic.joinsNext)))
+        }
+    }
+    return changes
 }
 
 private class ChangeLyric(private val lyric: Lyric) : Edit {

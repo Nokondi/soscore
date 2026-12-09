@@ -134,4 +134,28 @@ class LyricsSpokenTest {
         assertEquals("excelsis Deo", verses.read(words[5].id, 1) { 2 })
         assertEquals(null, verses.read(words[1].id, 2) { 2 })
     }
+
+    @Test
+    fun `a verse is read as the words its syllables say they are, where those either side of a break disagree`() {
+        // "Glo" made a word of its own, as the inspector can, while "ri" still says it's the end of one.
+        val glo = note(Lyric(1, "Glo"))
+        val ri = note(Lyric(1, "ri", Syllabic.LAST))
+        val s =
+            score(listOf(glo, ri, note(Lyric(1, "a")), note()), listOf(note(Lyric(1, "past")), note(), note(), note()))
+        val d = ScoreDescriber(s)
+        assertEquals("lyric, ri, verse 1, beat 2, measure 1", d.describe(lyric(ri)))
+        assertEquals("Glo ri a", d.verses.read(glo.id, 1) { 0 })
+        // Nor does reading run on past the line's end for a syllable there that says it carries a word on, after one
+        // that ends its word.
+        val end = note(Lyric(1, "Glo"))
+        val t = score(listOf(note(Lyric(1, "Sing")), end), listOf(note(Lyric(1, "ri", Syllabic.LAST)), note()))
+        assertEquals("Glo", ScoreDescriber(t).verses.read(end.id, 1) { 0 })
+    }
+
+    @Test
+    fun `a held syllable is held over the notes up to where its extender stops`() {
+        val ah = note(Lyric(1, "Ah", held = true))
+        val s = score(listOf(ah, note().copy(extenderEnds = setOf(1)), note(), note()))
+        assertEquals("lyric, Ah, verse 1, held over 1 note, beat 1, measure 1", ScoreDescriber(s).describe(lyric(ah)))
+    }
 }

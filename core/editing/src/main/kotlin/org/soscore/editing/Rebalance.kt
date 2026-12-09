@@ -322,6 +322,7 @@ internal class Pour(private val ids: IdSource) {
                 glide = event.glide.takeIf { last },
                 graces = if (i == 0) event.graces else emptyList(),
                 lyrics = if (i == 0) event.lyrics else emptyList(),
+                extenderEnds = if (last) event.extenderEnds else emptySet(),
             )
         }
     }
@@ -338,6 +339,7 @@ internal class Pour(private val ids: IdSource) {
             notes = event.notes.map { it.copy(tiedToNext = true) },
             articulations = marksOf(event, first = true, last = false),
             glide = null,
+            extenderEnds = emptySet(),
         )
         val tail = event.copy(
             id = ids.next(),

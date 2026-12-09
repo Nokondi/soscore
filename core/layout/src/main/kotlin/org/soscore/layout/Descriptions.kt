@@ -166,9 +166,18 @@ object Descriptions {
      */
     fun spoken(text: String): String = NOTE_A.replace(text, "A$ZERO_WIDTH_SPACE")
 
+    internal const val WORD_JOINER = "⁠"
+
     private const val ZERO_WIDTH_SPACE = "​"
-    private val NOTE_A = Regex("""\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
+    internal val NOTE_A = Regex("""(?<!$WORD_JOINER)\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
 }
+
+/**
+ * [words] someone wrote, such as a lyric, marked to be read as written: an "A" in them that [Descriptions.spoken] would
+ * take for the note A ("A flat tyre") gets an invisible word joiner before it, which [Descriptions.spoken] leaves
+ * alone, and which isn't seen or heard.
+ */
+fun Descriptions.text(words: String): String = NOTE_A.replace(words, "${WORD_JOINER}A")
 
 /** Tuplets by name, as musicians name them. */
 object TupletNames {
@@ -369,31 +378,27 @@ class ScoreDescriber(score: Score) {
         (0 until part.staves).map { s -> if (part.staves > 1) "$name, ${Descriptions.staff(s, part.staves)}" else name }
     }
 
+    /** The words sung on each staff, for speaking syllables with their words and reading a verse back. */
+    val verses = VerseWords(score)
+
+    /** Where the event [id] is: "beat 2, measure 3". */
+    private val where: (ElementId) -> String? = { id -> events[id]?.let { (located, _) -> measure(located, id) } }
+
     private val parts: Map<ElementId, Pair<Int, Part>> = score.parts.withIndex().associate { (i, p) ->
         p.id to (i to p)
     }
 
     fun describe(ref: ElementRef): String = when (ref) {
         is ElementRef.NoteRef -> note(ref)
-
-        is ElementRef.GraceRef -> events[ref.eventId]?.let { (located, event) ->
-            graceWords(ref, event)?.let { "$it, ${measure(located, ref.eventId)}" }
-        }.orEmpty()
-
+        is ElementRef.GraceRef -> events[ref.eventId]?.second?.let { graceWords(ref, it, where) }.orEmpty()
         is ElementRef.EventRef -> event(ref)
-
         is ElementRef.AttributeRef -> attribute(ref)
-
         is ElementRef.StaffRef -> staff(ref)
-
         is ElementRef.TextRef -> text(ref)
-
         is ElementRef.BarlineRef -> barline(ref)
-
         is ElementRef.DirectionRef -> direction(ref)
-
+        is ElementRef.LyricRef -> verses.describe(ref, where).orEmpty()
         is ElementRef.EndingRef -> measures[ref.measureId]?.let { endingWords(it.part, it.index) }.orEmpty()
-
         is ElementRef.RangeRef -> range(ref)
     }
 
@@ -429,7 +434,9 @@ class ScoreDescriber(score: Score) {
         val marks = ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations)
         val slurs = slurWords(slurEnds[ref.eventId] ?: 0, ref.eventId in slurStarts)
         val glide = GlideNames.words(glides[ref.eventId])
-        return "$pitch, $value note$chord$marks$tie$slurs$glide, ${measure(located, ref.eventId)}"
+        // That it has words, not what they are, so moving note by note isn't slowed by them.
+        val sung = if (event.lyrics.isEmpty()) "" else ", with lyrics"
+        return "$pitch, $value note$chord$sung$marks$tie$slurs$glide, ${measure(located, ref.eventId)}"
     }
 
     private fun event(ref: ElementRef.EventRef): String {
@@ -445,7 +452,8 @@ class ScoreDescriber(score: Score) {
                 "${Descriptions.pitch(event.notes[0].pitch)}, $value note"
             } else {
                 "chord of ${event.notes.joinToString { Descriptions.pitch(it.pitch) }}, $value notes"
-            } + ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations) +
+            } + (if (event.lyrics.isEmpty()) "" else ", with lyrics") +
+                ArpeggioNames.words(event.arpeggio) + ArticulationNames.words(event.articulations) +
                 slurWords(slurEnds[event.id] ?: 0, event.id in slurStarts) + GlideNames.words(glides[event.id])
         }
         return "$what, ${measure(located, ref.eventId, (event as? RestEvent)?.fullMeasure == true)}"
@@ -562,8 +570,11 @@ private fun hairpinEnd(end: Moment, starts: List<Int>, number: Int, time: TimeSi
         "${Descriptions.beat(end.offset, time)}, measure $number"
     }
 
-/** A grace note before [event], as it's spoken before where it is: "acciaccatura, D 5, before C 5". */
-private fun graceWords(ref: ElementRef.GraceRef, event: Event): String? {
+/**
+ * A grace note before [event], as it's spoken, then [where] its note is: "acciaccatura, D 5, before C 5, beat 1,
+ * measure 1".
+ */
+private fun graceWords(ref: ElementRef.GraceRef, event: Event, where: (ElementId) -> String?): String? {
     val note = event as? NoteEvent ?: return null
     val grace = note.graces.getOrNull(ref.grace) ?: return null
     val pitch = grace.pitches.getOrNull(ref.noteIndex)?.let(Descriptions::pitch) ?: return null
@@ -574,5 +585,5 @@ private fun graceWords(ref: ElementRef.GraceRef, event: Event): String? {
     } else {
         "the chord on ${Descriptions.pitch(note.notes.minBy { it.pitch.midi }.pitch)}"
     }
-    return "${GraceNames.of(grace)}, $pitch$chord, before $before"
+    return "${GraceNames.of(grace)}, $pitch$chord, before $before, ${where(ref.eventId) ?: return null}"
 }

@@ -63,7 +63,10 @@ internal object NoteReading {
         }
         warnAboutMarkings(m, n)
         val pitch = n.child("pitch")?.let { pitch(m, it) }
-        val marks = ArticulationReading.of(m, n, rest = rest != null || pitch == null)
+        val silent = rest != null || pitch == null
+        val marks = ArticulationReading.of(m, n, rest = silent)
+        val lyrics = m.part.lyrics.of(n, rest = silent)
+        val extenderEnds = m.part.lyrics.extenderEnds(n, rest = silent)
         return when {
             rest != null -> RestEvent(m.part.newId(), duration, fullMeasure, marks)
 
@@ -74,6 +77,8 @@ internal object NoteReading {
                 StemReading.direction(n.childText("stem")),
                 articulations = marks,
                 arpeggio = arpeggio(n),
+                lyrics = lyrics,
+                extenderEnds = extenderEnds,
             )
 
             else -> null
@@ -86,11 +91,14 @@ internal object NoteReading {
         val chord = previous?.takeIf { isChord && it.start == p.start }?.event as? NoteEvent
         val event = p.event
         when {
-            // A chord's articulations and arpeggio are those of any of its notes.
+            // A chord's articulations and arpeggio are those of any of its notes, and its lyrics, in each verse,
+            // the first of its notes'.
             chord != null && event is NoteEvent -> previous.event = chord.copy(
                 notes = chord.notes + event.notes,
                 articulations = chord.articulations + event.articulations,
                 arpeggio = chord.arpeggio ?: event.arpeggio,
+                lyrics = (chord.lyrics + event.lyrics).distinctBy { it.verse }.sortedBy { it.verse },
+                extenderEnds = chord.extenderEnds + event.extenderEnds,
             )
 
             isChord && event is RestEvent -> Unit
@@ -170,6 +178,7 @@ internal object NoteReading {
     private fun grace(m: MeasureReader, n: XmlNode) {
         val staff = (n.childText("staff")?.toIntOrNull() ?: 1) - 1
         if (!keep(m, n, staff, n.childText("voice") ?: "1")) return
+        m.part.lyrics.leaveOut(n)
         val pitch = n.child("pitch")?.let { pitch(m, it) } ?: return m.part.warn(GRACES_LEFT_OUT)
         val pending = m.pendingGraces[staff]
         if (n.has("chord") && pending.isNotEmpty()) {
@@ -194,7 +203,6 @@ internal object NoteReading {
     }
 
     private fun warnAboutMarkings(m: MeasureReader, n: XmlNode) {
-        if (n.has("lyric")) m.part.warn("Lyrics were left out")
         n.child("accidental")?.let { warnAboutAccidental(m, it) }
         val notehead = n.childText("notehead")
         if (notehead != null && notehead != "normal") m.part.warn("Special noteheads were shown as normal noteheads")

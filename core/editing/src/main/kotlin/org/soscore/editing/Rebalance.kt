@@ -314,12 +314,15 @@ internal class Pour(private val ids: IdSource) {
                 notes = if (last) event.notes else event.notes.map { it.copy(tiedToNext = true) },
                 duration = d,
                 // Its slur starts on the first; an accent marks the first, a staccato or fermata the last; it's
-                // rolled where it's struck, on the first, and glides on from the last.
+                // rolled where it's struck, on the first, and glides on from the last. Its graces and words go
+                // before and under the first.
                 slurTo = event.slurTo.takeIf { i == 0 },
                 articulations = marksOf(event, first = i == 0, last = last),
                 arpeggio = event.arpeggio.takeIf { i == 0 },
                 glide = event.glide.takeIf { last },
                 graces = if (i == 0) event.graces else emptyList(),
+                lyrics = if (i == 0) event.lyrics else emptyList(),
+                extenderEnds = if (last) event.extenderEnds else emptySet(),
             )
         }
     }
@@ -336,6 +339,7 @@ internal class Pour(private val ids: IdSource) {
             notes = event.notes.map { it.copy(tiedToNext = true) },
             articulations = marksOf(event, first = true, last = false),
             glide = null,
+            extenderEnds = emptySet(),
         )
         val tail = event.copy(
             id = ids.next(),
@@ -343,6 +347,7 @@ internal class Pour(private val ids: IdSource) {
             articulations = marksOf(event, first = false, last = true),
             arpeggio = null,
             graces = emptyList(),
+            lyrics = emptyList(),
         )
         return Fixed(head, at) to Fixed(tail, piece.ticks - at)
     }

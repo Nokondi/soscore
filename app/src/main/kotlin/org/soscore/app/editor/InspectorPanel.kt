@@ -122,6 +122,8 @@ private fun Properties(inspection: Inspection, actions: InspectorActions) = when
 
     is Inspection.OfGrace -> GraceProperties(inspection, actions)
 
+    is Inspection.OfLyric -> LyricProperties(inspection, actions)
+
     is Inspection.OfChord -> ChordProperties(inspection, actions)
 
     is Inspection.OfRest -> RestProperties(inspection, actions)

@@ -144,7 +144,12 @@ data class EditorUiState(
     val confirmOverwrite: Boolean = false,
     /** The name to suggest for a MIDI file, while the system's picker is waiting to ask where to export one. */
     val exportMidi: String? = null,
+    /** The lyrics field, while it's open. */
+    val lyricEntry: LyricEntry? = null,
 ) {
+    /** Whether a sign panel, its dialog or the lyrics field has the keys, which go back to the score when it closes. */
+    val awayFromScore: Boolean get() = signPanel != null || signDialog != null || lyricEntry != null
+
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
 }
@@ -248,7 +253,16 @@ class EditorViewModel : ViewModel() {
         playback::play,
         signs = { signs.open(it) },
         change = { kind, values -> signs.change(kind, values) },
+        readVerse = { selector.readVerse() },
+        enterLyrics = { ref ->
+            selectOnly(ref)
+            lyrics.open()
+        },
     )
+
+    /** The lyrics field: entering a verse syllable by syllable. */
+    val lyrics =
+        LyricsEntering(state, ::update, { e, changes, otherwise -> editing.editIf(e, changes, otherwise) }, ::describe)
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -262,6 +276,13 @@ class EditorViewModel : ViewModel() {
          * still being made: tie or untie, for one.
          */
         fun chosen(choice: (Score, Set<ElementRef>) -> Edit) = runEdit { it.perform(choice(it.score, it.selection)) }
+
+        /**
+         * Makes [edit] if, once any edits still being made are made, [changes] says it changes the score; else says
+         * [otherwise], and changes nothing, so nothing is added to undo.
+         */
+        fun editIf(edit: Edit, changes: (Score) -> Boolean, otherwise: String) =
+            runEdit { if (changes(it.score)) it.perform(edit) else otherwise }
 
         fun undo() = runEdit { it.undo() }
 
@@ -295,7 +316,16 @@ class EditorViewModel : ViewModel() {
                     playback.play(start)
                 }
             }
-            return (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels + listOfNotNull(play)
+            val enter = ScoreAction(if (ref is ElementRef.LyricRef) "Change lyric" else "Add lyrics") {
+                update { it.copy(selection = selection) }
+                lyrics.open()
+            }.takeIf { ref is ElementRef.LyricRef || Edits.selectedEvent(score, selection) is NoteEvent }
+            val read = ScoreAction("Read the verse") {
+                update { it.copy(selection = selection) }
+                selector.readVerse()
+            }.takeIf { VerseReading.canRead(score, ref) }
+            val all = (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels
+            return all + listOfNotNull(enter, read, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -881,6 +911,15 @@ class EditorViewModel : ViewModel() {
                 undoName = null,
                 redoName = null,
                 cursor = InputCursor.START,
+                // What was under way on the score this replaces, which names its notes and symbols: the lyrics
+                // field's note, a slur or hairpin being entered, a symbol's menu, a sign panel or its dialog.
+                lyricEntry = null,
+                slurFrom = null,
+                hairpinFrom = null,
+                menu = null,
+                signPanel = null,
+                signDialog = null,
+                signDialogValues = emptyList(),
             )
         }
     }
@@ -1326,6 +1365,9 @@ class EditorViewModel : ViewModel() {
         }
 
         fun clear() = update { it.copy(selection = emptySet(), status = "Nothing selected") }
+
+        /** Says the selection's verse as words, to the end of its line of music ([VerseReading]). */
+        fun readVerse() = update { it.copy(status = VerseReading.of(it.score, it.layout, it.selection, describer)) }
     }
 
     /** Shown when a key only works in Edit mode, saying [what] ("Moving between symbols") needs it. */

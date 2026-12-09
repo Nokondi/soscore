@@ -63,6 +63,9 @@ internal class PartReader(
     /** The ending the measure being read is in, from the measure it starts on until one it stops on. */
     var ending: Ending? = null
 
+    /** The part's lyrics, its verses numbered as they're read. */
+    val lyrics = LyricReading(this)
+
     /** The part's hairpins, paired as its directions are read. */
     val hairpins = HairpinReading(this)
 
@@ -128,7 +131,9 @@ internal class PartReader(
     /** The part read, with only the stems that point another way than soscore would draw them kept. */
     fun build(): Part = StemReading.kept(
         hairpins.applied(
-            glides.applied(slurs.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+            glides.applied(
+                slurs.applied(lyrics.applied(Part(id, name, measures.toList(), abbreviation, staves, midiProgram))),
+            ),
         ),
     )
 

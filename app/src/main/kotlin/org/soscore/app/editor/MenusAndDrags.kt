@@ -9,6 +9,7 @@ import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.Edits
 import org.soscore.editing.LengthEdits
+import org.soscore.editing.LyricEdits
 import org.soscore.editing.MarkEdits
 import org.soscore.editing.MeasureEdits
 import org.soscore.editing.MoveEdits
@@ -30,9 +31,9 @@ internal const val ARTICULATIONS = "Articulations…"
 internal const val ARPEGGIOS = "Arpeggios and glissandos…"
 internal const val GRACES = "Grace notes…"
 
-/** Whether [ref], not a range, has a context menu: a note, a rest, or a mark ([markMenu]). */
+/** Whether [ref], not a range, has a context menu: a note, a rest, a syllable, or a mark ([markMenu]). */
 private fun hasMenu(score: Score, ref: ElementRef): Boolean =
-    Edits.selectedEvent(score, setOf(ref)) != null || markMenu(score, ref) != null
+    Edits.selectedEvent(score, setOf(ref)) != null || ref is ElementRef.LyricRef || markMenu(score, ref) != null
 
 /** The context menu of [ref], open at ([x], [y]) on the score view, in pixels. */
 data class ContextMenu(val ref: ElementRef, val x: Float, val y: Float)
@@ -56,6 +57,10 @@ class Menus internal constructor(
     private val signs: (SignKind) -> Unit = {},
     /** Opens a sign's dialog filled with the selected mark's values, to change it. */
     private val change: (SignKind, List<String>) -> Unit = { _, _ -> },
+    /** Reads the selection's verse ([VerseReading]). */
+    private val readVerse: () -> Unit = {},
+    /** Opens the lyrics field under a note or syllable ([LyricsEntering]). */
+    private val enterLyrics: (ElementRef) -> Unit = {},
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -148,8 +153,22 @@ class Menus internal constructor(
                 MenuItem(MarkEdits.remove.name, mark.removable) { editing.edit(MarkEdits.remove) } +
                 MenuItem("Play from here", start != null) { start?.let(play) }
         }
+        val read = MenuItem("Read the verse", true) {
+            select(ref)
+            readVerse()
+        }.takeIf { VerseReading.canRead(state.value.score, ref) }
+        // A syllable's menu: changing it, reading its verse, and playing from its note.
+        if (ref is ElementRef.LyricRef) {
+            val remove = MenuItem(LyricEdits.remove.name, true) {
+                select(ref)
+                editing.edit(LyricEdits.remove)
+            }
+            return listOf(MenuItem("Change lyric", true) { enterLyrics(ref) }, remove) + listOfNotNull(read) +
+                MenuItem("Play from here", start != null) { start?.let(play) }
+        }
         if (ref !is ElementRef.RangeRef) {
-            return symbolItems(ref) + measureItems(ref) + MenuItem("Play from here", start != null) { start?.let(play) }
+            return symbolItems(ref) + measureItems(ref) + listOfNotNull(read) +
+                MenuItem("Play from here", start != null) { start?.let(play) }
         }
         // A range's menu: the clipboard, changes to its measures, and playing them.
         return listOf(
@@ -196,7 +215,8 @@ class Menus internal constructor(
         ) + (TupletEdits.available(score, selection) + SlurEdits.available(score, selection)).map { item(it) } +
             MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) } +
             MenuItem(ARPEGGIOS, event != null) { signs(SignKind.ARPEGGIOS) } +
-            MenuItem(GRACES, event != null) { signs(SignKind.GRACES) }
+            MenuItem(GRACES, event != null) { signs(SignKind.GRACES) } +
+            MenuItem("Add lyrics", note) { enterLyrics(ref) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

@@ -57,6 +57,10 @@ internal sealed interface EventPlan {
 
     /** Minimum space needed right of the note column (heads, dots, flags). */
     val rightWidth: Float
+
+    /** Space it needs left and right of the note column, with anything under the staff, such as its words. */
+    val roomLeft: Float get() = leftWidth
+    val roomRight: Float get() = rightWidth
 }
 
 /** An event in a [Column]: the staff it's on, counted down the whole score from 0, and its plan. */
@@ -68,10 +72,10 @@ internal class ColumnEntry(val staff: Int, val plan: EventPlan)
  */
 internal class Column(val start: Int, val entries: List<ColumnEntry>, val spring: Float, minRight: Float = 0f) {
     /** Space needed left of the note column, by the widest of its events. */
-    val leftWidth: Float = entries.maxOfOrNull { it.plan.leftWidth } ?: 0f
+    val leftWidth: Float = entries.maxOfOrNull { it.plan.roomLeft } ?: 0f
 
     /** Space needed right of the note column, by the widest of its events. */
-    val rightWidth: Float = maxOf(minRight, entries.maxOfOrNull { it.plan.rightWidth } ?: 0f)
+    val rightWidth: Float = maxOf(minRight, entries.maxOfOrNull { it.plan.roomRight } ?: 0f)
 
     val naturalWidth: Float get() = leftWidth + maxOf(spring, rightWidth)
 
@@ -101,6 +105,10 @@ internal class NoteEventPlan(
 
     /** Displaced heads go left of the stem on down-stems, right of it otherwise. */
     val displacedLeft: Boolean get() = notes.any { it.displaced } && hasStem && !stemUp
+
+    // Its words, below the staff, need room beside the notes' room rather than added to it.
+    override val roomLeft: Float = maxOf(leftWidth, LyricMetrics.leftOf(event.lyrics))
+    override val roomRight: Float = maxOf(rightWidth, LyricMetrics.rightOf(event.lyrics))
     val displacedRight: Boolean get() = notes.any { it.displaced } && !displacedLeft
 }
 

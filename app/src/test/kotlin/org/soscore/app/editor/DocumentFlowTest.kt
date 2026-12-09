@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.withKeyDown
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -99,6 +100,25 @@ class DocumentFlowTest {
         compose.onNodeWithText("Don't save").performClick()
         status("New piano score")
         assertEquals(false, viewModel.state.value.unsaved)
+    }
+
+    @Test
+    fun `a new score forgets a slur and hairpin being entered on the score before`() {
+        start()
+        newScoreWithANote()
+        keys { pressKey(Key.S) }
+        status("Slur started")
+        keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.Comma) } }
+        status("Crescendo hairpin started")
+        assertNotNull(viewModel.state.value.slurFrom)
+        assertNotNull(viewModel.state.value.hairpinFrom)
+        compose.onNodeWithText("File").performClick()
+        compose.onNodeWithText("New score").performClick()
+        compose.onNodeWithText("Create score").performClick()
+        compose.onNodeWithText("Don't save").performClick()
+        status("New piano score")
+        assertEquals(null, viewModel.state.value.slurFrom)
+        assertEquals(null, viewModel.state.value.hairpinFrom)
     }
 
     @Test

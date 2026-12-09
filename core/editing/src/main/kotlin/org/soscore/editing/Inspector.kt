@@ -11,6 +11,7 @@ import org.soscore.model.ElementId
 import org.soscore.model.Event
 import org.soscore.model.IdSource
 import org.soscore.model.KeySignature
+import org.soscore.model.Lyric
 import org.soscore.model.Measure
 import org.soscore.model.NoteEvent
 import org.soscore.model.Pitch
@@ -31,6 +32,9 @@ sealed interface Inspection {
         /** The key signature in force at the note, which gives a letter its sharp or flat. */
         val key: KeySignature = KeySignature.C_MAJOR,
     ) : Inspection
+
+    /** A syllable of the lyrics: [lyric], with its text, verse, place in its word, and whether it's held. */
+    data class OfLyric(val lyric: Lyric) : Inspection
 
     /** One note of a grace note or grace chord of [chord] notes, before its main note, in [key]. */
     data class OfGrace(val pitch: Pitch, val slashed: Boolean, val chord: Int, val key: KeySignature) : Inspection
@@ -73,6 +77,9 @@ object Inspector {
         val events = selectedEvents(lines, selection).map { it.event }
         return when {
             first is ElementRef.GraceRef -> grace(score, lines, first)
+
+            first is ElementRef.LyricRef -> LyricEdits.selected(score, selection)?.let { Inspection.OfLyric(it.second) }
+                ?: Inspection.Other
 
             first is ElementRef.RangeRef || events.size > 1 -> range(events)
 

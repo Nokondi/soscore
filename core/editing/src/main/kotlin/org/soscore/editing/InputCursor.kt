@@ -35,7 +35,9 @@ internal class Placed(val event: Event, val start: Int, val end: Int)
 object Cursors {
     /** The cursor at [ref]'s event, on its note (or its chord's first), or on the middle line for a rest; or null. */
     fun at(score: Score, ref: ElementRef): InputCursor? {
-        val id = (ref as? ElementRef.NoteRef)?.eventId ?: (ref as? ElementRef.EventRef)?.eventId ?: return null
+        // A syllable's cursor is at the note it's sung to.
+        val id = (ref as? ElementRef.NoteRef)?.eventId ?: (ref as? ElementRef.EventRef)?.eventId
+            ?: (ref as? ElementRef.LyricRef)?.eventId ?: return null
         val at = score.staffLines().event(id) ?: return null
         val place = at.place
         val start = score.placedIn(place.part, place.staff, place.measure).first { it.event.id == id }.start

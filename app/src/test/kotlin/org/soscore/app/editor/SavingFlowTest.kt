@@ -133,7 +133,7 @@ class SavingFlowTest {
     @Test
     fun `saving over a file with content soscore can't show asks first, and can save a copy instead`() {
         val original = FakeFile("Song.musicxml")
-        compose.runOnUiThread { viewModel.open(Picked("Song.musicxml", WITH_LYRICS, original)) }
+        compose.runOnUiThread { viewModel.open(Picked("Song.musicxml", WITH_TRILL, original)) }
         status("Opened")
         keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.S) } }
         compose.onNodeWithText("Save over Song.musicxml?").assertExists()
@@ -188,8 +188,8 @@ class SavingFlowTest {
     private companion object {
         const val TIMEOUT = 10_000L
 
-        /** A one-note song with lyrics, which soscore can't show yet. */
-        val WITH_LYRICS = """
+        /** A one-note song with a trill, which soscore can't show yet. */
+        val WITH_TRILL = """
             <?xml version="1.0" encoding="UTF-8"?>
             <score-partwise version="4.0">
               <part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>
@@ -198,7 +198,7 @@ class SavingFlowTest {
                   <attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
                     <clef><sign>G</sign><line>2</line></clef></attributes>
                   <note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type>
-                    <lyric><text>la</text></lyric></note>
+                    <notations><ornaments><trill-mark/></ornaments></notations></note>
                 </measure>
               </part>
             </score-partwise>

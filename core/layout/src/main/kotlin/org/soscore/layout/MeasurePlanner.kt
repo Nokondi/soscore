@@ -257,13 +257,16 @@ internal object MeasurePlanner {
             tuplets += Tuplets.groups(events).map { range -> tupletPlan(staff, range, events, plans, groups) }
         }
         val times = starts.keys.toList()
+        // Room after each column for the chord symbols above it, so the next doesn't meet it.
+        val chords = chordRoom(staves, times.ifEmpty { listOf(0) })
         val columns = times.mapIndexed { i, start ->
             val next = times.getOrNull(i + 1) ?: maxOf(end, start)
-            Column(start, starts.getValue(start), NotationRules.spacingFor(next - start))
+            Column(start, starts.getValue(start), NotationRules.spacingFor(next - start), minRight = chords[i] ?: 0f)
         }.ifEmpty {
             // Only measure rests (or nothing): the measure is as wide as a whole note's spacing.
             val rest = measureRests.values.maxOfOrNull { it.rightWidth } ?: 0f
-            listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = rest))
+            val room = maxOf(rest, chords[0] ?: 0f)
+            listOf(Column(0, emptyList(), NotationRules.spacingFor(Duration.WHOLE.ticks), minRight = room))
         }
         return MeasurePlan(columns, measureRests, end, beams, tuplets)
     }

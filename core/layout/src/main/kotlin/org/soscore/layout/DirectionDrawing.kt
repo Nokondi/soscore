@@ -84,7 +84,7 @@ internal fun StaffDrawer.direction(direction: Direction, x: Float, space: Direct
         is DirectionContent.Tempo -> tempo(c, x, direction.placement == Placement.BELOW, space, owner)
         is DirectionContent.Dynamic, is DirectionContent.Hairpin -> error("Drawn in the line's row of dynamics")
         is DirectionContent.Pedal -> error("Drawn under the staff, with the line's pedals")
-        is DirectionContent.ChordSymbol -> error("Not drawn yet")
+        is DirectionContent.ChordSymbol -> error("Drawn above the staff, with the line's chord symbols")
     }
 }
 

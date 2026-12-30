@@ -158,7 +158,11 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         }
         val columnHits = events(d, s, g)
         // Each direction's tap target goes just before the events at or after its beat.
-        measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Lasting }
+        // Chord symbols aren't drawn yet (Phase 9, step 2).
+        measure.directions.filter {
+            it.staff == staffInPart && it.content !is DirectionContent.Lasting &&
+                it.content !is DirectionContent.ChordSymbol
+        }
             .forEach { pending += PendingDirection(it, g.xAt(it.offset), columnHits[g.columnAtOrAfter(it.offset)]) }
         plan.ctx(s, g.index + 1)?.takeIf { it.clefChanged }?.let { d.clefChange(g.contentRight, it) }
         shownEndBarline(plan.staves[s].part, g, next)?.takeIf { it != Barline.REGULAR }?.let { type ->

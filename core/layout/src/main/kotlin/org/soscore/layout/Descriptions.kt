@@ -4,7 +4,11 @@ import kotlin.math.abs
 import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
+import org.soscore.model.ChordDegree
+import org.soscore.model.ChordKind
+import org.soscore.model.ChordNote
 import org.soscore.model.Clef
+import org.soscore.model.DegreeChange
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
@@ -129,6 +133,8 @@ object Descriptions {
             val metronome = content.beat?.let { "${durationValue(it)} note equals ${content.perMinute}" }
             listOfNotNull("tempo", content.text.takeIf { it.isNotBlank() }, metronome).joinToString()
         }
+
+        is DirectionContent.ChordSymbol -> "chord symbol, ${ChordNames.of(content)}"
     }
 
     /**
@@ -169,7 +175,14 @@ object Descriptions {
     internal const val WORD_JOINER = "⁠"
 
     private const val ZERO_WIDTH_SPACE = "​"
-    internal val NOTE_A = Regex("""(?<!$WORD_JOINER)\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b))""")
+    internal val NOTE_A = Regex(
+        """(?<!$WORD_JOINER)(?:\bA(?= (?:-?\d|sharp\b|flat\b|double\b|major\b|minor\b|$CHORD_WORDS))""" +
+            """|(?<=\bover )A\b)""",
+    )
+
+    /** Words a chord symbol's kind is spoken with after its root ("A seven"), so the note A before them is marked. */
+    private const val CHORD_WORDS =
+        """(?:seven|six|nine|eleven|thirteen|five|diminished|augmented|half-diminished|suspended)\b"""
 }
 
 /**
@@ -178,6 +191,86 @@ object Descriptions {
  * alone, and which isn't seen or heard.
  */
 fun Descriptions.text(words: String): String = NOTE_A.replace(words, "${WORD_JOINER}A")
+
+/**
+ * Chord symbols in words, never symbols, as a musician reads them aloud: "C major", "G seven", "B flat minor seven,
+ * flat five, over F", "no chord". The kind is said as lead sheets abbreviate it, the added, altered and left-out notes
+ * after it, and a slash chord's bass last.
+ */
+object ChordNames {
+    fun of(c: DirectionContent.ChordSymbol): String {
+        val root = c.root ?: return "no chord"
+        val kind = when (c.kind) {
+            ChordKind.OTHER -> c.text?.takeIf { it.isNotBlank() }?.let { Descriptions.text(it) } ?: "chord"
+            else -> KINDS.getValue(c.kind)
+        }
+        val degrees = c.degrees.joinToString("") { ", ${degree(it)}" }
+        val bass = c.bass?.let { ", over ${note(it)}" }.orEmpty()
+        val inversion = INVERSIONS.getOrElse(c.inversion) {
+            "inversion ${c.inversion}"
+        }.let { if (it.isEmpty()) "" else ", $it" }
+        return "${note(root)} $kind$degrees$inversion$bass"
+    }
+
+    /** A root or bass: "B flat", "F sharp", "C". */
+    fun note(n: ChordNote): String = n.step.name + ACCIDENTALS.getValue(n.alter)
+
+    /** "flat five", "sharp nine", "add nine", "add flat nine", "no three". */
+    fun degree(d: ChordDegree): String {
+        val alter = ALTERS.getValue(d.alter)
+        val number = NUMBERS.getOrElse(d.value) { "${d.value}" }
+        return when (d.change) {
+            DegreeChange.ALTER -> "${alter.ifEmpty { "natural " }}$number"
+            DegreeChange.ADD -> "add $alter$number"
+            DegreeChange.SUBTRACT -> "no $number"
+        }
+    }
+
+    private val INVERSIONS = mapOf(0 to "", 1 to "first inversion", 2 to "second inversion", 3 to "third inversion")
+
+    private val ACCIDENTALS = mapOf(-2 to " double flat", -1 to " flat", 0 to "", 1 to " sharp", 2 to " double sharp")
+    private val ALTERS = mapOf(-2 to "double flat ", -1 to "flat ", 0 to "", 1 to "sharp ", 2 to "double sharp ")
+
+    private val NUMBERS = mapOf(
+        1 to "one", 2 to "two", 3 to "three", 4 to "four", 5 to "five", 6 to "six", 7 to "seven", 8 to "eight",
+        9 to "nine", 10 to "ten", 11 to "eleven", 12 to "twelve", 13 to "thirteen",
+    )
+
+    /** Each kind as it's said after the root. */
+    private val KINDS = mapOf(
+        ChordKind.MAJOR to "major",
+        ChordKind.MINOR to "minor",
+        ChordKind.AUGMENTED to "augmented",
+        ChordKind.DIMINISHED to "diminished",
+        ChordKind.DOMINANT to "seven",
+        ChordKind.MAJOR_SEVENTH to "major seven",
+        ChordKind.MINOR_SEVENTH to "minor seven",
+        ChordKind.DIMINISHED_SEVENTH to "diminished seven",
+        ChordKind.AUGMENTED_SEVENTH to "augmented seven",
+        ChordKind.HALF_DIMINISHED to "half-diminished",
+        ChordKind.MAJOR_MINOR to "minor major seven",
+        ChordKind.MAJOR_SIXTH to "six",
+        ChordKind.MINOR_SIXTH to "minor six",
+        ChordKind.DOMINANT_NINTH to "nine",
+        ChordKind.MAJOR_NINTH to "major nine",
+        ChordKind.MINOR_NINTH to "minor nine",
+        ChordKind.DOMINANT_11TH to "eleven",
+        ChordKind.MAJOR_11TH to "major eleven",
+        ChordKind.MINOR_11TH to "minor eleven",
+        ChordKind.DOMINANT_13TH to "thirteen",
+        ChordKind.MAJOR_13TH to "major thirteen",
+        ChordKind.MINOR_13TH to "minor thirteen",
+        ChordKind.SUSPENDED_SECOND to "suspended two",
+        ChordKind.SUSPENDED_FOURTH to "suspended four",
+        ChordKind.NEAPOLITAN to "Neapolitan sixth",
+        ChordKind.ITALIAN to "Italian sixth",
+        ChordKind.FRENCH to "French sixth",
+        ChordKind.GERMAN to "German sixth",
+        ChordKind.PEDAL to "pedal",
+        ChordKind.POWER to "five",
+        ChordKind.TRISTAN to "Tristan chord",
+    )
+}
 
 /** Tuplets by name, as musicians name them. */
 object TupletNames {

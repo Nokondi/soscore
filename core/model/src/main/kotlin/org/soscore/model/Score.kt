@@ -271,6 +271,27 @@ sealed interface DirectionContent {
         override fun lasting(length: Int): Pedal = copy(length = length)
     }
 
+    /**
+     * A chord symbol, the name of the chord played from its moment, as lead sheets write them: its [root], its [kind],
+     * any [degrees] added, altered or left out ("flat five", "add nine"), a [bass] for a slash chord ("G/B"), and its
+     * [inversion] (0 in root position, 1 for the first inversion, with its third in the bass).
+     * [text] is how the file writes the kind ("m7", "maj7"), if it says, to draw it that way. It names a chord; it
+     * doesn't change the staff's notes. "No chord" (N.C.) is [ChordKind.NONE], with no root.
+     */
+    data class ChordSymbol(
+        val root: ChordNote?,
+        val kind: ChordKind,
+        val text: String? = null,
+        val degrees: List<ChordDegree> = emptyList(),
+        val bass: ChordNote? = null,
+        val inversion: Int = 0,
+    ) : DirectionContent {
+        init {
+            require((root == null) == (kind == ChordKind.NONE)) { "a chord symbol has a root, unless it's no chord" }
+            require(inversion >= 0) { "an inversion is counted from 0, root position" }
+        }
+    }
+
     /** A direction that lasts [length] ticks from its moment: a hairpin or a pedal mark. */
     sealed interface Lasting : DirectionContent {
         val length: Int

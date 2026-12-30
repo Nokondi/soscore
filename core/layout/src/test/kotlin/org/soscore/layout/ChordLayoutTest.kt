@@ -151,4 +151,14 @@ class ChordLayoutTest {
         assertEquals(ElementRef.NoteRef(first.id, 0), order[i - 1])
         assertEquals(ElementRef.NoteRef(second.id, 0), order[i + 1])
     }
+
+    @Test
+    fun `a chord symbol on the last note of a measure is read before its barline`() {
+        val last = note(d = Duration.HALF)
+        val g = chord(2 * q, ChordSymbol(ChordNote(Step.G), ChordKind.DOMINANT))
+        val order = ScoreLayouter().layout(score(listOf(note(d = Duration.HALF), last), g)).navigationOrder
+        val i = order.indexOf(ElementRef.DirectionRef(g.id))
+        assertEquals(ElementRef.NoteRef(last.id, 0), order[i - 1])
+        assertEquals(ElementRef.BarlineRef(ElementId("m"), start = false), order[i + 1])
+    }
 }

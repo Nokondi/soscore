@@ -55,30 +55,47 @@ internal fun StaffDrawer.chordSymbols(
 
 /**
  * Puts each of [chords] in [hits], staff [s]'s tap targets, in reading order: after the notes at its moment (and
- * their marks and words), before the first note or rest after it.
+ * their marks and words), before the first thing after it: a note or rest, a mark, its measure's barline, or the next
+ * measure's clef, key or time change.
  */
 internal fun placeChords(hits: MutableList<HitTarget>, chords: List<ChordHit>, plan: LayoutPlan, s: Int) {
     if (chords.isEmpty()) return
-    val staffInPart = plan.staves[s].staffInPart
-    val at = HashMap<ElementId, Int>()
-    plan.staves[s].part.measures.forEachIndexed { m, measure ->
-        var t = plan.starts[m]
-        for (e in measure.staves[staffInPart].events) {
-            at[e.id] = t
-            t += e.duration.ticks
+    val moments = Moments(plan, s)
+    for (chord in chords.sortedByDescending { it.tick }) {
+        val after = hits.indexOfFirst { (moments.of(it.ref) ?: -1) > chord.tick }
+        if (after < 0) hits += chord.hit else hits.add(after, chord.hit)
+    }
+}
+
+/** When each of staff [s]'s tap targets comes, in ticks from the start of the score, or null if it has no moment. */
+private class Moments(plan: LayoutPlan, s: Int) {
+    private val events = HashMap<ElementId, Int>()
+    private val directions = HashMap<ElementId, Int>()
+    private val measures = HashMap<ElementId, IntRange>()
+
+    init {
+        val staffInPart = plan.staves[s].staffInPart
+        plan.staves[s].part.measures.forEachIndexed { m, measure ->
+            val start = plan.starts[m]
+            var t = start
+            for (e in measure.staves[staffInPart].events) {
+                events[e.id] = t
+                t += e.duration.ticks
+            }
+            measure.directions.forEach { directions[it.id] = start + it.offset }
+            measures[measure.id] = start..t
         }
     }
-    for (chord in chords.sortedByDescending { it.tick }) {
-        val after = hits.indexOfFirst { h ->
-            val id = when (val r = h.ref) {
-                is ElementRef.NoteRef -> r.eventId
-                is ElementRef.EventRef -> r.eventId
-                is ElementRef.GraceRef -> r.eventId
-                is ElementRef.LyricRef -> r.eventId
-                else -> null
-            }
-            id != null && (at[id] ?: -1) > chord.tick
-        }
-        if (after < 0) hits += chord.hit else hits.add(after, chord.hit)
+
+    fun of(ref: ElementRef): Int? = when (ref) {
+        is ElementRef.NoteRef -> events[ref.eventId]
+        is ElementRef.EventRef -> events[ref.eventId]
+        is ElementRef.GraceRef -> events[ref.eventId]
+        is ElementRef.LyricRef -> events[ref.eventId]
+        is ElementRef.DirectionRef -> directions[ref.directionId]
+        is ElementRef.BarlineRef -> measures[ref.measureId]?.let { if (ref.start) it.first else it.last }
+        is ElementRef.AttributeRef -> measures[ref.measureId]?.first
+        is ElementRef.EndingRef -> measures[ref.measureId]?.first
+        else -> null
     }
 }

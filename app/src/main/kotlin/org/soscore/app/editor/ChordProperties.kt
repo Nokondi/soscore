@@ -13,6 +13,16 @@ import org.soscore.layout.ChordTyping
 import org.soscore.model.DirectionContent
 
 /**
+ * The selected note's or rest's buttons that open the lyrics field (for a note, if [lyrics]) and the chord symbols
+ * field at it, as its menu's items and `Ctrl+L` and `Ctrl+K` do: there to see, and a tap away, by touch.
+ */
+@Composable
+internal fun EntryButtons(actions: InspectorActions, lyrics: Boolean = true) {
+    if (lyrics) InspectorButton(ADD_LYRICS, actions.lyrics, actions.focusScore)
+    InspectorButton(ADD_CHORD, actions.chords, actions.focusScore)
+}
+
+/**
  * A chord symbol's name in the inspector, typed as it's written ("Bbm7b5/F") and changed by its button; one that
  * can't be read is refused, saying what was understood. Nothing typed takes it away.
  */

@@ -2,8 +2,10 @@ package org.soscore.app.editor
 
 import kotlinx.coroutines.flow.StateFlow
 import org.soscore.editing.ChordEdits
+import org.soscore.editing.ChordGuess
 import org.soscore.editing.ChordPlace
 import org.soscore.editing.Edit
+import org.soscore.layout.ChordNames
 import org.soscore.layout.ChordTyping
 import org.soscore.layout.ElementRef
 import org.soscore.model.DirectionContent.ChordSymbol
@@ -13,6 +15,7 @@ import org.soscore.model.Score
  * The chord symbols field, while it's open: typing the chord symbol at [place], with [text] typed so far, and
  * [original] what it was when the field came to it. [anchor] is what it's shown by: the chord symbol there, or the note
  * or rest sounding then. [label] says where it is, for screen readers: "Chord symbol, beat 2, measure 1".
+ * [suggestion] is the chord the notes written there spell ([ChordGuess]), where there's no chord symbol yet.
  */
 data class ChordEntry(
     val place: ChordPlace,
@@ -20,6 +23,7 @@ data class ChordEntry(
     val original: String,
     val anchor: ElementRef?,
     val label: String,
+    val suggestion: ChordSymbol? = null,
 )
 
 /**
@@ -29,7 +33,8 @@ data class ChordEntry(
  * `Shift+Space` to the one before, and `Enter` finishes, each keeping what's typed. Nothing typed takes a chord
  * symbol away. A name that can't be read is refused, saying what was understood, and the field stays. Each move says
  * where the field is now, and the field keeps focus, so typing goes on. Its buttons do the same by touch, Switch Access
- * and screen readers.
+ * and screen readers. Where notes are already written at a beat with no chord symbol, the chord they spell is
+ * suggested, and `↓` or its button puts it in the field, to keep or change.
  */
 class ChordsEntering internal constructor(
     private val state: StateFlow<EditorUiState>,
@@ -43,10 +48,13 @@ class ChordsEntering internal constructor(
     /** What's been typed at each place since the field opened, as its edits may still be being made. */
     private val typed = HashMap<ChordPlace, String>()
 
-    /** Opens the field: at the input cursor in Add mode, else at the selected note, rest or chord symbol. */
-    fun open() {
+    /**
+     * Opens the field: at the input cursor in Add mode, unless [atSelection] (as the inspector's button, for what it
+     * shows), else at the selected note, rest or chord symbol.
+     */
+    fun open(atSelection: Boolean = false) {
         val s = state.value
-        val place = if (s.mode == EditMode.ADD) {
+        val place = if (s.mode == EditMode.ADD && !atSelection) {
             ChordEdits.place(s.score, s.cursor)
         } else {
             s.selection.singleOrNull()?.let { ChordEdits.place(s.score, it) }
@@ -68,6 +76,19 @@ class ChordsEntering internal constructor(
         update { it.copy(chordEntry = entry.copy(text = text.filterNot { c -> c == ' ' })) }
         if (spaced) next()
         return !spaced
+    }
+
+    /** Puts the chord symbol suggested for the notes here in the field, to keep or change, saying it. */
+    fun suggest(): String? {
+        val entry = state.value.chordEntry ?: return null
+        val chord = entry.suggestion ?: run {
+            update { it.copy(status = "No chord to suggest here: there aren't three notes or more that make one.") }
+            return null
+        }
+        val text = ChordTyping.typed(chord)
+        val said = "${ChordNames.of(chord)}. Enter or Space to keep it."
+        update { it.copy(chordEntry = entry.copy(text = text), status = said) }
+        return text
     }
 
     /** Keeps the chord symbol typed, and goes to the next beat, or finishes at the end of the staff. */
@@ -137,8 +158,9 @@ class ChordsEntering internal constructor(
             is ChordTyping.Read.Chord -> read.chord
         }
         typed[entry.place] = entry.text
+        // Where the field goes, and what's suggested there, is said after what was done.
         val said = move()
-        val where = then?.let { where(state.value.score, it) }
+        val where = said.takeIf { then != null }
         val place = entry.place
         edit(ChordEdits.set(place, chord, then, where), { score -> ChordEdits.changes(score, place, chord) }, said)
     }
@@ -152,8 +174,14 @@ class ChordsEntering internal constructor(
         val where = where(score, place)
         val text = typed[place] ?: ChordEdits.chord(score, place)?.let(ChordTyping::typed).orEmpty()
         val anchor = ChordEdits.anchor(score, place)
-        val entry = ChordEntry(place, text, text, anchor, "Chord symbol, ${ChordEdits.where(score, place)}")
-        val said = if (first) "${entry.label}. $HOW" else where
+        val suggestion = ChordGuess.at(score, place).takeIf { ChordEdits.chord(score, place) == null }
+        val entry = ChordEntry(place, text, text, anchor, "Chord symbol, ${ChordEdits.where(score, place)}", suggestion)
+        val suggested = suggestion?.let { "Suggested from the notes: ${ChordNames.of(it)}. Down arrow to use it" }
+        val said = if (first) {
+            "${entry.label}. $HOW" + suggested?.let { " $it." }.orEmpty()
+        } else {
+            where + suggested?.let { ". $it" }.orEmpty()
+        }
         update { it.copy(chordEntry = entry, selection = setOfNotNull(anchor), status = said) }
         return said
     }

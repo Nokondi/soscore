@@ -34,6 +34,9 @@ internal const val GRACES = "Grace notes…"
 
 /** The menu items and actions that open the chord symbols field. */
 internal const val ADD_CHORD = "Add chord symbol"
+
+/** The menu item and inspector button that open the lyrics field. */
+internal const val ADD_LYRICS = "Add lyrics"
 internal const val CHANGE_CHORD = "Change chord symbol"
 
 /** Whether [ref], not a range, has a context menu: a note, a rest, a syllable, or a mark ([markMenu]). */
@@ -225,7 +228,7 @@ class Menus internal constructor(
             MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) } +
             MenuItem(ARPEGGIOS, event != null) { signs(SignKind.ARPEGGIOS) } +
             MenuItem(GRACES, event != null) { signs(SignKind.GRACES) } +
-            MenuItem("Add lyrics", note) { enterLyrics(ref) } +
+            MenuItem(ADD_LYRICS, note) { enterLyrics(ref) } +
             MenuItem(ADD_CHORD, event != null) { enterChords(ref) }
     }
 

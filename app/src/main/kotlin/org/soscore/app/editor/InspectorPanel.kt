@@ -68,6 +68,10 @@ internal class InspectorActions(
     val sign: (SignKind, SignChoice) -> Unit,
     val hide: () -> Unit,
     val focusScore: () -> Unit = {},
+    /** Opens the lyrics field at the selected note. */
+    val lyrics: () -> Unit = {},
+    /** Opens the chord symbols field at the selected note or rest. */
+    val chords: () -> Unit = {},
 )
 
 /**
@@ -154,6 +158,9 @@ internal fun inspectorActions(viewModel: EditorViewModel, focusScore: () -> Unit
     sign = viewModel.signs::chooseForSelection,
     hide = { viewModel.notices.toggleInspector(shown = true) },
     focusScore = focusScore,
+    lyrics = viewModel.lyrics::open,
+    // At the selection the inspector shows, in Add mode too, rather than at the input cursor.
+    chords = { viewModel.chords.open(atSelection = true) },
 )
 
 /** What the inspector shows of [state]'s selection. */

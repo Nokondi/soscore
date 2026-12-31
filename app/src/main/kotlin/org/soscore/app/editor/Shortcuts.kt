@@ -59,6 +59,7 @@ internal val SHORTCUTS = listOf(
             Shortcut("Ctrl+K", "Control K", "Add or change a chord symbol, in a field that moves beat by beat"),
             Shortcut("Space", "Space", "In the chord symbols field: go to the next beat"),
             Shortcut("Shift+Space", "Shift Space", "In the chord symbols field: go back a beat"),
+            Shortcut("↓", "Down arrow", "In the chord symbols field: use the chord suggested from the notes"),
             Shortcut("Enter", "Enter", "On a selected chord symbol: change it in the chord symbols field"),
             Shortcut("Enter, Esc", "Enter, Escape", "In the chord symbols field: finish"),
             Shortcut("Ctrl+Shift+L", "Control Shift L", "Read the verse, as words, to the end of the line of music"),

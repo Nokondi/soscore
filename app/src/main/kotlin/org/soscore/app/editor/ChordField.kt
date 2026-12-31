@@ -46,6 +46,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import org.soscore.layout.ChordNames
+import org.soscore.layout.ChordTyping
 import org.soscore.layout.Descriptions
 import org.soscore.layout.ScoreLayout
 import org.soscore.render.ScoreViewState
@@ -55,7 +57,9 @@ import org.soscore.render.screenBounds
  * The chord symbols field, above the moment it's typing for, where [view] shows it in [layout], and its buttons, which
  * do what its keys do, for touch, Switch Access and screen readers: each a standard button, at least 48dp, wrapping
  * onto more rows at large font sizes. Screen readers hear the field as "Chord symbol, beat 2, measure 1", and each
- * move on the status line. The field keeps focus as it moves, so typing goes on.
+ * move on the status line. The field keeps focus as it moves, so typing goes on. Where the notes there spell a chord
+ * with no chord symbol yet, a button ("Use C7", heard as "Use the suggested chord, C seven") and `↓` put it in the
+ * field.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -67,6 +71,14 @@ internal fun ChordField(entry: ChordEntry, chords: ChordsEntering, view: ScoreVi
     // The keys go to the field when it opens, and again each time it moves to another beat: after a button that moved
     // it, too, so the next chord symbol is typed straight away.
     LaunchedEffect(entry.place) { focus.requestFocus() }
+    // The suggested chord symbol, in the field, with the caret at its end and the keys back in the field.
+    val suggest = {
+        chords.suggest()?.let {
+            value = TextFieldValue(it, TextRange(it.length))
+            focus.requestFocus()
+        }
+        Unit
+    }
     val density = LocalDensity.current
     val inset = with(density) { INSET.dp.roundToPx() }
     val gap = with(density) { GAP.dp.roundToPx() }
@@ -93,11 +105,17 @@ internal fun ChordField(entry: ChordEntry, chords: ChordsEntering, view: ScoreVi
                             .focusRequester(focus)
                             // A hardware keyboard's keys reach the soft keyboard first, which would type Shift+Space as
                             // a space; they're taken before it, and where there's none, as in tests, before the field.
-                            .onInterceptKeyBeforeSoftKeyboard { chordKey(it, chords) }
-                            .onPreviewKeyEvent { chordKey(it, chords) }
+                            .onInterceptKeyBeforeSoftKeyboard { chordKey(it, chords, suggest) }
+                            .onPreviewKeyEvent { chordKey(it, chords, suggest) }
                             .semantics { contentDescription = Descriptions.spoken(entry.label) },
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        entry.suggestion?.let { chord ->
+                            val spoken = Descriptions.spoken("Use the suggested chord, ${ChordNames.of(chord)}")
+                            OutlinedButton(suggest, Modifier.semantics { contentDescription = spoken }) {
+                                Text("Use ${ChordTyping.typed(chord)}")
+                            }
+                        }
                         OutlinedButton(chords::previous) { Text("Previous beat") }
                         OutlinedButton(chords::next) { Text("Next beat") }
                         OutlinedButton(chords::done) { Text("Done") }
@@ -117,10 +135,11 @@ internal fun ChordField(entry: ChordEntry, chords: ChordsEntering, view: ScoreVi
 
 /**
  * The chord symbols field's own keys: `Shift+Space` goes back a beat; `Enter` finishes, and `Esc` too, leaving the
- * chord symbol as it was if what's typed can't be read. `Space` itself is typed, and [ChordsEntering.type] acts on it,
- * so a phone's keyboard works as a hardware one does. Returns whether the key was used.
+ * chord symbol as it was if what's typed can't be read; `↓` puts the suggested chord symbol in the field ([suggest]).
+ * `Space` itself is typed, and [ChordsEntering.type] acts on it, so a phone's keyboard works as a hardware one does.
+ * Returns whether the key was used.
  */
-private fun chordKey(event: KeyEvent, chords: ChordsEntering): Boolean {
+private fun chordKey(event: KeyEvent, chords: ChordsEntering, suggest: () -> Unit): Boolean {
     if (event.type != KeyEventType.KeyDown) {
         // The key up of Enter or Escape is used too, so nothing else acts on it.
         return event.key in FINISH
@@ -129,6 +148,7 @@ private fun chordKey(event: KeyEvent, chords: ChordsEntering): Boolean {
     when {
         event.isShiftPressed && event.key == Key.Spacebar -> chords.previous()
         event.key == Key.Escape -> chords.escape()
+        event.key == Key.DirectionDown && !event.isShiftPressed -> suggest()
         event.key in FINISH -> chords.done()
         else -> return false
     }

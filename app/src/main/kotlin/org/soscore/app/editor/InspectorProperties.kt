@@ -59,6 +59,7 @@ internal fun NoteProperties(note: Inspection.OfNote, actions: InspectorActions) 
     LengthProperties(note.duration, actions)
     SwitchField("Tied to the next note", note.tied, { actions.chosen(NoteEdits::tieOrUntie) })
     StemField(note.stem, actions)
+    EntryButtons(actions)
 }
 
 @Composable
@@ -69,6 +70,7 @@ internal fun ChordProperties(chord: Inspection.OfChord, actions: InspectorAction
     LengthProperties(chord.duration, actions)
     SwitchField("Tied to the next chord", chord.tied, { actions.chosen(NoteEdits::tieOrUntie) })
     StemField(chord.stem, actions)
+    EntryButtons(actions)
 }
 
 @Composable
@@ -81,6 +83,7 @@ internal fun RestProperties(rest: Inspection.OfRest, actions: InspectorActions) 
         LengthProperties(rest.duration, actions)
     }
     InspectorButton("Turn into a note", { actions.edit(LengthEdits.toNote()) }, actions.focusScore)
+    EntryButtons(actions, lyrics = false)
 }
 
 @Composable

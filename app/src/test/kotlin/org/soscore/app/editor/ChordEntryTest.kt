@@ -1,6 +1,7 @@
 package org.soscore.app.editor
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.assertIsFocused
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -54,8 +56,12 @@ class ChordEntryTest {
         status("Opened")
     }
 
-    private fun status(text: String) = compose.waitUntil(TIMEOUT) {
-        compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun status(text: String) = try {
+        compose.waitUntil(TIMEOUT) {
+            compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+    } catch (e: ComposeTimeoutException) {
+        throw AssertionError("Waited for: $text. The status is: ${viewModel.state.value.status}", e)
     }
 
     /** Waits for [condition], asking for the screen's nodes each time, which lets the edits' results come in. */
@@ -184,6 +190,53 @@ class ChordEntryTest {
         waitFor { viewModel.state.value.chordEntry == null }
     }
 
+    @Test
+    fun `the inspector's buttons open the chord symbols and lyrics fields at the selected note`() {
+        selectFirstNote()
+        compose.onNodeWithText(ADD_CHORD).performScrollTo().performClick()
+        status("Chord symbol, beat 1, measure 1. Type a chord")
+        field.assertIsFocused()
+        field.performKeyInput { pressKey(Key.Escape) }
+        waitFor { viewModel.state.value.chordEntry == null }
+        selectFirstNote()
+        compose.onNodeWithText(ADD_LYRICS).performScrollTo().performClick()
+        waitFor { viewModel.state.value.lyricEntry != null }
+    }
+
+    @Test
+    fun `a chord written in the notes is suggested, and the Down arrow or its button puts it in the field`() {
+        selectFirstNote()
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        status("Chord symbol, beat 1, measure 1")
+        // Eight beats on, to measure 3's chord of G, B, D and F; single notes suggest nothing on the way.
+        repeat(EIGHT) { type(" ") }
+        status("Beat 1, measure 3. Suggested from the notes: G seven. Down arrow to use it")
+        field.performKeyInput { pressKey(Key.DirectionDown) }
+        status("G seven. Enter or Space to keep it.")
+        field.assertTextContains("G7")
+        type("/B")
+        field.performKeyInput { pressKey(Key.Enter) }
+        status("Added chord symbol, G seven, over B")
+        waitFor { viewModel.state.value.chordEntry == null && chords(2) == listOf(0 to "G7/B") }
+        // By touch, the suggestion's button, named in words for screen readers.
+        keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        status("Chord symbol, beat 1, measure 3")
+        field.performTextClearance()
+        compose.onNodeWithText("Previous beat").performClick()
+        status("Removed chord symbol, G seven, over B. Beat 4, measure 2")
+        // The chord held through beat 2 isn't suggested again; at beat 1, with no chord symbol now, it is.
+        compose.onNodeWithText("Next beat").performClick()
+        status("Beat 1, measure 3. Suggested from the notes: G seven")
+        compose.onNodeWithContentDescription("Use the suggested chord, G seven").assertTextContains("Use G7")
+            .performClick()
+        field.assertTextContains("G7")
+        compose.onNodeWithText("Next beat").performClick()
+        status("Added chord symbol, G seven. Beat 2, measure 3")
+        assertEquals(null, viewModel.state.value.chordEntry?.suggestion)
+        compose.onNodeWithText("Done").performClick()
+        waitFor { viewModel.state.value.chordEntry == null && chords(2) == listOf(0 to "G7") }
+    }
+
     private object Sheet : PickedFile {
         override fun name() = "Sheet.musicxml"
 
@@ -193,8 +246,9 @@ class ChordEntryTest {
     private companion object {
         const val TIMEOUT = 10_000L
         const val STEPS = 20
+        const val EIGHT = 8
 
-        /** C, D and E, with a C chord symbol at the start. */
+        /** C, D and E, with a C chord symbol at the start, then a chord of G, B, D and F. */
         val XML = """
             <?xml version="1.0" encoding="UTF-8"?>
             <score-partwise version="4.0">
@@ -209,6 +263,12 @@ class ChordEntryTest {
                 </measure>
                 <measure number="2">
                   <note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+                </measure>
+                <measure number="3">
+                  <note><pitch><step>G</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                  <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>
+                  <note><chord/><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
+                  <note><chord/><pitch><step>F</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>
                 </measure>
               </part>
             </score-partwise>

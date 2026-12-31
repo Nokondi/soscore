@@ -72,12 +72,15 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
             d.lines(plan, s, sys.measureIndices, measures.first().contentLeft, right)
             // Lyrics under the notes, ties and slurs; dynamics, hairpins and pedals under them.
             val lyricHits = d.lyrics(plan, s, measures, options.pageWidth)
+            // Chord symbols above the notes; tempo and text marks above them.
+            val chordHits = d.chordSymbols(plan, s, measures, options.pageWidth)
             val hairpins = plan.hairpins(s, sys.measureIndices)
             val hairpinHits = d.lineDirections(plan, s, pending, hairpins, measures, options.pageWidth)
             // Pedals under everything else of the staff.
             val pedalHits = d.pedals(plan, s, plan.pedals(s, sys.measureIndices), measures, options.pageWidth)
             if (hairpinHits.isNotEmpty() || pedalHits.isNotEmpty()) inReadingOrder(d, s, hairpinHits + pedalHits)
             placeLyrics(d.hits, lyricHits)
+            placeChords(d.hits, chordHits, plan, s)
             if (s == 0) d.endings(plan, measures, options.pageWidth)
             if (warning > 0f) plan.ctx(s, last + 1)?.let { d.changesAhead(ahead, it) }
             d.staffLines(left, right + warning)
@@ -158,7 +161,11 @@ internal class SystemDrawer(private val plan: LayoutPlan, private val options: L
         }
         val columnHits = events(d, s, g)
         // Each direction's tap target goes just before the events at or after its beat.
-        measure.directions.filter { it.staff == staffInPart && it.content !is DirectionContent.Lasting }
+        // Chord symbols are drawn with the line's ([chordSymbols]), all at one level.
+        measure.directions.filter {
+            it.staff == staffInPart && it.content !is DirectionContent.Lasting &&
+                it.content !is DirectionContent.ChordSymbol
+        }
             .forEach { pending += PendingDirection(it, g.xAt(it.offset), columnHits[g.columnAtOrAfter(it.offset)]) }
         plan.ctx(s, g.index + 1)?.takeIf { it.clefChanged }?.let { d.clefChange(g.contentRight, it) }
         shownEndBarline(plan.staves[s].part, g, next)?.takeIf { it != Barline.REGULAR }?.let { type ->

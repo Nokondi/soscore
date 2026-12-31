@@ -36,7 +36,10 @@ internal fun markMenu(score: Score, ref: ElementRef): MarkMenu? {
     if (!MarkEdits.isMark(ref)) return null
     val lengths = HairpinEdits.available(score, setOf(ref)) + PedalEdits.available(score, setOf(ref))
     val change = changeOf(score, ref)
-    if (change == null && lengths.isEmpty() && ref !is ElementRef.EndingRef) return null
+    // An ending has nothing to change from here, nor a chord symbol from a panel (its menu opens its field instead),
+    // but its menu still removes it and plays from it.
+    val plain = ref is ElementRef.EndingRef || ref is ElementRef.DirectionRef
+    if (change == null && lengths.isEmpty() && !plain) return null
     return MarkMenu(change, lengths, MarkEdits.available(score, setOf(ref)).isNotEmpty())
 }
 
@@ -53,7 +56,7 @@ private fun changeOf(score: Score, ref: ElementRef): MarkChange? = when (ref) {
         is DirectionContent.Dynamic -> MarkChange(CHANGE_DYNAMIC, SignKind.DYNAMICS)
         is DirectionContent.Text -> MarkChange(CHANGE_TEXT, SignKind.TEXT, listOf(content.text))
         is DirectionContent.Tempo -> MarkChange("Change tempo…", SignKind.TEMPO)
-        is DirectionContent.Hairpin, is DirectionContent.Pedal, null -> null
+        is DirectionContent.Hairpin, is DirectionContent.Pedal, is DirectionContent.ChordSymbol, null -> null
     }
 
     else -> null

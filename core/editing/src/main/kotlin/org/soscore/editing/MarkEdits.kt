@@ -91,6 +91,7 @@ object MarkEdits {
         is DirectionContent.Tempo -> "Add tempo mark"
         is DirectionContent.Hairpin -> "Add ${HairpinNames.of(content.crescendo)}"
         is DirectionContent.Pedal -> "Add pedal"
+        is DirectionContent.ChordSymbol -> "Add chord symbol"
     }
 }
 

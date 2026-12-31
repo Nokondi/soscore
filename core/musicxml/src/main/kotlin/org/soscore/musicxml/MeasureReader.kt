@@ -75,7 +75,7 @@ internal class MeasureReader(val part: PartReader, private val node: XmlNode) {
                 "forward" -> advance(part.ticks(child.childText("duration")))
                 "direction" -> DirectionReading.read(this, child)
                 "barline" -> BarlineReading.read(this, child)
-                "harmony" -> part.warn("Chord symbols were left out")
+                "harmony" -> HarmonyReading.read(this, child)
                 "figured-bass" -> part.warn("Figured bass was left out")
                 in IGNORED -> Unit
                 else -> part.warn("Other markings were left out")

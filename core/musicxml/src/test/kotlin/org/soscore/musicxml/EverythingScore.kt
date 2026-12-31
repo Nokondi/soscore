@@ -3,7 +3,11 @@ package org.soscore.musicxml
 import org.soscore.model.Arpeggio
 import org.soscore.model.Articulation
 import org.soscore.model.Barline
+import org.soscore.model.ChordDegree
+import org.soscore.model.ChordKind
+import org.soscore.model.ChordNote
 import org.soscore.model.Clef
+import org.soscore.model.DegreeChange
 import org.soscore.model.Direction
 import org.soscore.model.DirectionContent
 import org.soscore.model.Duration
@@ -118,6 +122,7 @@ internal class EverythingScore {
             ending = Ending(listOf(1, 2)),
             directions = listOf(
                 Direction(id(), 0, DirectionContent.Tempo("Adagio", Duration.QUARTER, 60), placement = Placement.ABOVE),
+                slashChord(),
                 Direction(id(), 0, DirectionContent.Dynamic(DynamicMark.PP), staff = 1),
                 Direction(id(), 0, DirectionContent.Pedal(1920), staff = 1),
                 // In time order: sfz, a diminuendo above the lower staff, and a crescendo on into the next measure.
@@ -127,9 +132,25 @@ internal class EverythingScore {
                 Direction(id(), 1920, DirectionContent.Hairpin(true, 2880)),
                 // Pedals on the lower staff, changed halfway: Ped. and a line, then a line alone.
                 Direction(id(), 1920, DirectionContent.Pedal(1920, line = true, sign = false), staff = 1),
+                // No chord, from beat 4.
+                Direction(id(), 2880, DirectionContent.ChordSymbol(null, ChordKind.NONE), placement = Placement.ABOVE),
             ),
         )
     }
+
+    /** A chord symbol on beat 1: a slash chord with an altered fifth, its kind written as the file wrote it. */
+    private fun slashChord() = Direction(
+        id(),
+        0,
+        DirectionContent.ChordSymbol(
+            ChordNote(Step.B, Pitch.FLAT),
+            ChordKind.MINOR_SEVENTH,
+            "m7",
+            listOf(ChordDegree(5, -1, DegreeChange.ALTER)),
+            ChordNote(Step.F),
+        ),
+        placement = Placement.ABOVE,
+    )
 
     private fun pianoAltoAndTenor(): Measure {
         // E major has G sharp, so G natural needs a sign, once: it carries through the measure.

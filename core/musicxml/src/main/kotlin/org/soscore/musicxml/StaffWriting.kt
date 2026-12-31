@@ -176,6 +176,11 @@ internal object StaffWriting {
     }
 
     private fun Xml.direction(p: PartWriter, d: Direction, offset: Int) {
+        val chord = d.content as? DirectionContent.ChordSymbol
+        if (chord != null) {
+            val staff = (d.staff + 1).takeIf { p.part.staves > 1 }
+            return harmony(chord, placementOf(d.placement), p.units(offset), staff)
+        }
         tag("direction", "placement" to placementOf(d.placement)) {
             when (val c = d.content) {
                 is DirectionContent.Dynamic -> tag("direction-type") {
@@ -192,6 +197,8 @@ internal object StaffWriting {
                 }
 
                 is DirectionContent.Pedal -> pedalType(c, "start")
+
+                is DirectionContent.ChordSymbol -> error("Written as <harmony>, above")
             }
             if (offset != 0) text("offset", p.units(offset))
             if (p.part.staves > 1) text("staff", d.staff + 1)

@@ -3,6 +3,7 @@ package org.soscore.app.editor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
+import org.soscore.editing.ChordEdits
 import org.soscore.editing.Clip
 import org.soscore.editing.Clipboard
 import org.soscore.editing.Cursors
@@ -30,6 +31,13 @@ import org.soscore.render.SymbolDragging
 internal const val ARTICULATIONS = "Articulations…"
 internal const val ARPEGGIOS = "Arpeggios and glissandos…"
 internal const val GRACES = "Grace notes…"
+
+/** The menu items and actions that open the chord symbols field. */
+internal const val ADD_CHORD = "Add chord symbol"
+
+/** The menu item and inspector button that open the lyrics field. */
+internal const val ADD_LYRICS = "Add lyrics"
+internal const val CHANGE_CHORD = "Change chord symbol"
 
 /** Whether [ref], not a range, has a context menu: a note, a rest, a syllable, or a mark ([markMenu]). */
 private fun hasMenu(score: Score, ref: ElementRef): Boolean =
@@ -61,6 +69,8 @@ class Menus internal constructor(
     private val readVerse: () -> Unit = {},
     /** Opens the lyrics field under a note or syllable ([LyricsEntering]). */
     private val enterLyrics: (ElementRef) -> Unit = {},
+    /** Opens the chord symbols field at a note, rest or chord symbol ([ChordsEntering]). */
+    private val enterChords: (ElementRef) -> Unit = {},
 ) {
     private var copied: Event? = null
     private var copiedMeasures: Clip? = null
@@ -148,7 +158,9 @@ class Menus internal constructor(
             val changeItem = mark.change?.let { c ->
                 MenuItem(c.label, true) { c.values?.let { change(c.kind, it) } ?: signs(c.kind) }
             }
-            return listOfNotNull(changeItem) +
+            val chordItem = MenuItem(CHANGE_CHORD, true) { enterChords(ref) }
+                .takeIf { ChordEdits.chordOf(state.value.score, ref) != null }
+            return listOfNotNull(changeItem, chordItem) +
                 mark.edits.map { edit -> MenuItem(edit.name, true) { editing.edit(edit) } } +
                 MenuItem(MarkEdits.remove.name, mark.removable) { editing.edit(MarkEdits.remove) } +
                 MenuItem("Play from here", start != null) { start?.let(play) }
@@ -216,7 +228,8 @@ class Menus internal constructor(
             MenuItem(ARTICULATIONS, event != null) { signs(SignKind.ARTICULATIONS) } +
             MenuItem(ARPEGGIOS, event != null) { signs(SignKind.ARPEGGIOS) } +
             MenuItem(GRACES, event != null) { signs(SignKind.GRACES) } +
-            MenuItem("Add lyrics", note) { enterLyrics(ref) }
+            MenuItem(ADD_LYRICS, note) { enterLyrics(ref) } +
+            MenuItem(ADD_CHORD, event != null) { enterChords(ref) }
     }
 
     private fun kindOf(event: Event): String = if (event is RestEvent) "the rest" else "the note"

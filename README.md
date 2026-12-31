@@ -19,6 +19,8 @@ SOScore is still in development. What it does now:
 - **Symbols:** notes, chords, rests, dots, ties, clefs, keys, time signatures, barlines and repeats, dynamics, text,
   tempo marks, tuplets, slurs, articulations and fermatas, hairpins, first and second endings, arpeggios,
   glissandos and slides, grace notes, and pedal marks.
+- **Lyrics:** verses under the staff, with hyphens, extenders and verse numbers, read from and saved to MusicXML.
+  `Ctrl+L` types a verse a syllable at a time under its notes, and `Ctrl+Shift+L` reads a verse back as words.
 - **Playback:** Android's built-in MIDI synthesizer plays from the start, the selection or the cursor, or a range
   alone, with repeats, endings, tempo, dynamics, hairpins, pedals, rolled chords, glides and grace notes. The view
   follows the music.
@@ -26,7 +28,7 @@ SOScore is still in development. What it does now:
   words, and `Ctrl+/` lists the keyboard shortcuts.
 - **Tablets and phones:** laid out for tablets first, with a denser layout on narrower windows.
 
-Not yet: lyrics, more than one voice per staff, chord symbols, D.S. and coda jumps, ornaments, multi-measure rests,
+Not yet: chord symbols, more than one voice per staff, D.S. and coda jumps, ornaments, multi-measure rests,
 page layout overrides, part extraction, PDF export and transposition. See [docs/PLAN.md](docs/PLAN.md) for what's next.
 
 ## Building

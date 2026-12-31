@@ -127,20 +127,24 @@ internal fun LyricField(entry: LyricEntry, lyrics: LyricsEntering, view: ScoreVi
 /**
  * Where the lyrics panel, [panel] big, goes in an [area] of the score view, for a note at [note] (on the view, in
  * pixels; null if it isn't shown): starting [inset] left of the note, within the area, and [gap] below the note where
- * it fits there, else [gap] above it where it fits there, else as low as it fits. It's never placed outside the area,
- * so all of it, its Done button too, can be reached.
+ * it fits there, else [gap] above it where it fits there, else as low as it fits. [aboveFirst] tries above before
+ * below, as the chord symbols field does. It's never placed outside the area, so all of it, its Done button too, can
+ * be reached.
  */
-internal fun lyricPanelPlace(note: Rect?, panel: IntSize, area: IntSize, inset: Int, gap: Int): IntOffset {
+internal fun lyricPanelPlace(
+    note: Rect?,
+    panel: IntSize,
+    area: IntSize,
+    inset: Int,
+    gap: Int,
+    aboveFirst: Boolean = false,
+): IntOffset {
     val x = ((note?.left?.roundToInt() ?: 0) - inset).coerceIn(0, maxOf(0, area.width - panel.width))
     val lowest = maxOf(0, area.height - panel.height)
     if (note == null) return IntOffset(x, 0)
-    val below = note.bottom.roundToInt() + gap
-    val above = note.top.roundToInt() - gap - panel.height
-    val y = when {
-        below + panel.height <= area.height -> maxOf(0, below)
-        above >= 0 -> above
-        else -> lowest
-    }
+    val below = (note.bottom.roundToInt() + gap).takeIf { it + panel.height <= area.height }?.coerceAtLeast(0)
+    val above = (note.top.roundToInt() - gap - panel.height).takeIf { it >= 0 }
+    val y = (if (aboveFirst) above ?: below else below ?: above) ?: lowest
     return IntOffset(x, y)
 }
 

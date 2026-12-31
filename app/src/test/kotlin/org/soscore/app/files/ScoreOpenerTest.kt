@@ -33,11 +33,11 @@ class ScoreOpenerTest {
 
     @Test
     fun `what was left out comes back in plain words`() {
-        val harmony = "<harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>"
+        val figures = "<figured-bass><figure><figure-number>6</figure-number></figure></figured-bass>"
         val opened =
-            assertIs<OpenResult.Opened>(opener.open("Etude.musicxml") { score(harmony + wholeNote).byteInputStream() })
+            assertIs<OpenResult.Opened>(opener.open("Etude.musicxml") { score(figures + wholeNote).byteInputStream() })
         assertEquals(1, opened.warnings.size)
-        assertTrue(opened.warnings.single().startsWith("Chord symbols were left out"), opened.warnings.single())
+        assertTrue(opened.warnings.single().startsWith("Figured bass was left out"), opened.warnings.single())
     }
 
     @Test

@@ -37,6 +37,15 @@ class LyricPanelPlaceTest {
         assertEquals(IntOffset(0, 0), place(null))
     }
 
+    @Test
+    fun `the chord symbols field goes above its moment where it fits, else below`() {
+        fun above(note: Rect) = lyricPanelPlace(note, panel, area, INSET, GAP, aboveFirst = true)
+        // 500 - 10 - 300: above, ending 10 above the note.
+        assertEquals(IntOffset(90, 190), above(Rect(100f, 500f, 120f, 550f)))
+        // Near the top of the view there's no room above: below, from 10 under the note.
+        assertEquals(IntOffset(90, 210), above(Rect(100f, 150f, 120f, 200f)))
+    }
+
     private companion object {
         const val INSET = 10
         const val GAP = 10

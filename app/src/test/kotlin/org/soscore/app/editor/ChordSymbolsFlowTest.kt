@@ -26,7 +26,8 @@ import org.soscore.model.DirectionContent
 
 /**
  * A lead sheet's chord symbols, as a person reads them: reached with the arrows after the notes at their moment,
- * heard in words, and removed with Delete or their menu, which the keyboard and a long press both open.
+ * heard in words, and removed with Delete or their menu, which the keyboard and a long press both open. Entering and
+ * changing them is [ChordEntryTest]'s.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -99,16 +100,22 @@ class ChordSymbolsFlowTest {
     fun `Delete removes a chord symbol, and its menu and actions do too`() {
         selectChord(1)
         val ref = viewModel.state.value.selection.single()
-        assertEquals(listOf("Remove", "Play from here"), viewModel.editing.actionsFor(ref).map { it.label })
+        assertEquals(
+            listOf("Remove", "Change chord symbol", "Play from here"),
+            viewModel.editing.actionsFor(ref).map { it.label },
+        )
         keys { pressKey(Key.Delete) }
         status("Removed chord symbol, B flat half-diminished, over F")
         waitFor { chords().size == 1 }
         keys { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
         waitFor { chords().size == 2 }
-        // Its menu, from the keyboard (or a long press): nothing to change yet, but it can be removed.
+        // Its menu, from the keyboard (or a long press), changes it in its field, or removes it.
         selectChord(0)
         keys { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
-        assertEquals(listOf("Remove", "Play from here"), viewModel.menus.items(ref).map { it.label })
+        assertEquals(
+            listOf("Change chord symbol", "Remove", "Play from here"),
+            viewModel.menus.items(ref).map { it.label },
+        )
         compose.onNode(hasText("Remove") and hasAnyAncestor(isPopup())).performClick()
         status("Removed chord symbol, C major")
         waitFor { chords().map { it.kind.name } == listOf("HALF_DIMINISHED") }

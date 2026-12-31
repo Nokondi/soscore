@@ -123,7 +123,7 @@ internal object ChordText {
      * The bass of [c]'s inversion, drawn as a slash chord: its third, fifth or seventh above [root], spelled from the
      * root's letter; null in root position, or where the chord has no such note (a triad's third inversion).
      */
-    private fun inversionBass(c: ChordSymbol, root: ChordNote): ChordNote? {
+    internal fun inversionBass(c: ChordSymbol, root: ChordNote): ChordNote? {
         // The third, fifth or seventh: that many letters above the root.
         val (steps, semitones) = when (c.inversion) {
             FIRST -> THIRD_STEPS to third(c.kind)
@@ -200,7 +200,7 @@ internal object ChordText {
     private val DEGREE_SIGNS = mapOf(-2 to "♭♭", -1 to "♭", 0 to "", 1 to "♯", 2 to "♯♯")
 
     /** Each kind as most lead sheets abbreviate it, where the file doesn't say. */
-    private val KINDS = mapOf(
+    internal val KINDS = mapOf(
         ChordKind.MAJOR to "",
         ChordKind.MINOR to "m",
         ChordKind.AUGMENTED to "+",

@@ -83,7 +83,7 @@ class EditSession(score: Score, private val limit: Int = HISTORY, private val id
             if (undos.size > limit) undos.removeFirst()
             redos.clear()
             show(after)
-            sentence(result.done)
+            result.where?.let { "${result.done}. $it" } ?: sentence(result.done)
         }
     }
 

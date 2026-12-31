@@ -36,8 +36,8 @@ internal fun markMenu(score: Score, ref: ElementRef): MarkMenu? {
     if (!MarkEdits.isMark(ref)) return null
     val lengths = HairpinEdits.available(score, setOf(ref)) + PedalEdits.available(score, setOf(ref))
     val change = changeOf(score, ref)
-    // An ending or a chord symbol has nothing to change from here (a chord symbol's field is step 4 of Phase 9), but
-    // its menu still removes it and plays from it.
+    // An ending has nothing to change from here, nor a chord symbol from a panel (its menu opens its field instead),
+    // but its menu still removes it and plays from it.
     val plain = ref is ElementRef.EndingRef || ref is ElementRef.DirectionRef
     if (change == null && lengths.isEmpty() && !plain) return null
     return MarkMenu(change, lengths, MarkEdits.available(score, setOf(ref)).isNotEmpty())

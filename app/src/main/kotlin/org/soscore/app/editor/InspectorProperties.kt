@@ -138,8 +138,7 @@ internal fun DirectionProperties(content: DirectionContent, actions: InspectorAc
     // Said in full above; lengthened and shortened from its menu, actions and keys.
     is DirectionContent.Pedal -> Unit
 
-    // Said in full above; changed in its field from step 4 of Phase 9.
-    is DirectionContent.ChordSymbol -> Unit
+    is DirectionContent.ChordSymbol -> ChordProperties(content, actions)
 }
 
 @Composable

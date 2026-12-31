@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import org.soscore.layout.ElementRef
 import org.soscore.model.ChordKind
 import org.soscore.model.ChordNote
@@ -66,5 +67,52 @@ class ChordSymbolEditsTest {
         // Beat 3 of the 4/4 measure is beat 1 of the second 2/4 one.
         assertEquals(listOf(c), result.measure(0).directions.map { it.content })
         assertEquals(listOf(0 to g7), result.measure(1).directions.map { it.offset to it.content })
+    }
+
+    @Test
+    fun `the field's place moves a beat at a time, across the barline, and stops at the ends of the staff`() {
+        val s = n.score("C5h D5h", "E5w")
+        val start = ChordEdits.place(s, ElementRef.NoteRef(s.find("C5h").id, 0))
+        assertEquals(ChordPlace(0, 0, 0, 0), start)
+        val beats = generateSequence(start) { ChordEdits.next(s, it) }.toList()
+        assertEquals(8, beats.size)
+        assertEquals(ChordPlace(0, 0, 1, 3 * quarter), beats.last())
+        assertEquals("beat 2, measure 1", ChordEdits.where(s, beats[1]))
+        // Beat 2 falls in the half note: the field shows by it.
+        assertEquals(ElementRef.NoteRef(s.find("C5h").id, 0), ChordEdits.anchor(s, beats[1]))
+        assertEquals(ChordPlace(0, 0, 0, 3 * quarter), ChordEdits.previous(s, ChordPlace(0, 0, 1, 0)))
+        assertEquals(ChordPlace(0, 0, 0, quarter), ChordEdits.previous(s, ChordPlace(0, 0, 0, quarter + 1)))
+        assertNull(ChordEdits.previous(s, ChordPlace(0, 0, 0, 0)))
+    }
+
+    @Test
+    fun `a chord symbol is put at a moment, changed there, and taken away by nothing`() {
+        val s = n.score("C5w")
+        val place = ChordPlace(0, 0, 0, 2 * quarter)
+        val next = ChordPlace(0, 0, 0, 3 * quarter)
+        val added = done(ChordEdits.set(place, g7, next, "beat 4, measure 1"), s)
+        assertEquals(listOf(2 * quarter to g7), added.score.measure(0).directions.map { it.offset to it.content })
+        assertEquals("Added chord symbol, G seven", added.done)
+        assertEquals("beat 4, measure 1", added.where)
+        val changed = done(ChordEdits.set(place, c), added.score)
+        assertEquals("Changed to chord symbol, C major", changed.done)
+        val id = added.score.measure(0).directions.single().id
+        assertEquals(setOf(ElementRef.DirectionRef(id)), changed.selection, "the same mark, still selected")
+        val removed = done(ChordEdits.set(place, null), changed.score)
+        assertEquals(emptyList(), removed.score.measure(0).directions)
+        assertEquals("Removed chord symbol, C major", removed.done)
+        assertEquals(false, ChordEdits.changes(removed.score, place, null))
+    }
+
+    @Test
+    fun `a selected chord symbol is changed by its name typed, or refused saying what was read`() {
+        val s = leadSheet()
+        val selected = setOf(ElementRef.DirectionRef(ElementId("g7")))
+        val changed = done(ChordEdits.typed("Bbm7b5/F"), s, selected)
+        assertEquals("Changed to chord symbol, B flat half-diminished, over F", changed.done)
+        val refusal = assertIs<EditResult.Refused>(ChordEdits.typed("G7x").apply(s, selected, IdSource.counting()))
+        assertEquals("I can read G seven, but not \"x\". Try G7.", refusal.reason)
+        val removed = done(ChordEdits.typed(""), s, selected)
+        assertEquals(listOf(c), removed.score.measure(0).directions.map { it.content })
     }
 }

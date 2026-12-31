@@ -23,6 +23,7 @@ import org.soscore.app.files.ScoreSaver
 import org.soscore.app.sample.SampleScore
 import org.soscore.editing.ArpeggioEdits
 import org.soscore.editing.ArticulationEdits
+import org.soscore.editing.ChordEdits
 import org.soscore.editing.Cursors
 import org.soscore.editing.Edit
 import org.soscore.editing.EditSession
@@ -146,9 +147,15 @@ data class EditorUiState(
     val exportMidi: String? = null,
     /** The lyrics field, while it's open. */
     val lyricEntry: LyricEntry? = null,
+    /** The chord symbols field, while it's open. */
+    val chordEntry: ChordEntry? = null,
 ) {
-    /** Whether a sign panel, its dialog or the lyrics field has the keys, which go back to the score when it closes. */
-    val awayFromScore: Boolean get() = signPanel != null || signDialog != null || lyricEntry != null
+    /**
+     * Whether a sign panel, its dialog or the lyrics or chord symbols field has the keys, which go back to the score
+     * when it closes.
+     */
+    val awayFromScore: Boolean
+        get() = signPanel != null || signDialog != null || lyricEntry != null || chordEntry != null
 
     /** What the top bar calls the score: its title, else the file's name. */
     val title: String get() = score.metadata.title.ifBlank { fileName ?: "" }
@@ -258,11 +265,18 @@ class EditorViewModel : ViewModel() {
             selectOnly(ref)
             lyrics.open()
         },
+        enterChords = { ref ->
+            selectOnly(ref)
+            chords.open()
+        },
     )
 
     /** The lyrics field: entering a verse syllable by syllable. */
     val lyrics =
         LyricsEntering(state, ::update, { e, changes, otherwise -> editing.editIf(e, changes, otherwise) }, ::describe)
+
+    /** The chord symbols field: entering chord symbols beat by beat. */
+    val chords = ChordsEntering(state, ::update) { e, changes, otherwise -> editing.editIf(e, changes, otherwise) }
 
     /** Selects [ref] alone, without saying so: what an edit to it made by touch starts with. */
     private fun selectOnly(ref: ElementRef) = update { it.copy(selection = setOf(ref)) }
@@ -320,12 +334,17 @@ class EditorViewModel : ViewModel() {
                 update { it.copy(selection = selection) }
                 lyrics.open()
             }.takeIf { ref is ElementRef.LyricRef || Edits.selectedEvent(score, selection) is NoteEvent }
+            val chord = ChordEdits.chordOf(score, ref) != null
+            val enterChord = ScoreAction(if (chord) CHANGE_CHORD else ADD_CHORD) {
+                update { it.copy(selection = selection) }
+                chords.open()
+            }.takeIf { chord || Edits.selectedEvent(score, selection) != null }
             val read = ScoreAction("Read the verse") {
                 update { it.copy(selection = selection) }
                 selector.readVerse()
             }.takeIf { VerseReading.canRead(score, ref) }
             val all = (if (ref is ElementRef.RangeRef) edits + rangeActions() else edits) + panels
-            return all + listOfNotNull(enter, read, play)
+            return all + listOfNotNull(enter, enterChord, read, play)
         }
 
         /** Growing and shrinking a range, for those who can't use Shift and the arrows. */
@@ -912,8 +931,10 @@ class EditorViewModel : ViewModel() {
                 redoName = null,
                 cursor = InputCursor.START,
                 // What was under way on the score this replaces, which names its notes and symbols: the lyrics
-                // field's note, a slur or hairpin being entered, a symbol's menu, a sign panel or its dialog.
+                // or chord symbols field's place, a slur or hairpin being entered, a symbol's menu, a sign panel or its
+                // dialog.
                 lyricEntry = null,
+                chordEntry = null,
                 slurFrom = null,
                 hairpinFrom = null,
                 menu = null,
